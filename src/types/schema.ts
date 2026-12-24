@@ -30,6 +30,7 @@ export interface CanonicalTopic {
   tier: SubjectTier;
   title: string;
   subtopics: string[];
+  completedSubtopics?: string[];
   status: TopicStatus;
   confidence: 1 | 2 | 3;
   totalLoggedMinutes: number;

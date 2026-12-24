@@ -9,7 +9,7 @@ export function formatLocalStudyDate(date: Date): StudyDate {
 
 /**
  * Computes the logical study date using a local rollover hour (default 04:00 AM).
- * Prevents UTC shift bugs from Date.toISOString().slice(0, 10) and keeps late-night
+ * Prevents UTC midnight shift bugs from ISO string slicing and keeps late-night
  * sessions (e.g., 00:30 AM) attached to the same study day.
  */
 export function getLogicalStudyDate(epochMs: number = Date.now(), rolloverHour = 4): StudyDate {

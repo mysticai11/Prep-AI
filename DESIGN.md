@@ -18,38 +18,45 @@ platforms: ["android", "ios", "react-native"]
 
 ---
 
-## 2. Color Tokens (Cool Neutral Paper + Single Chrome Accent)
+## 2. Color Tokens (Obsidian / Paper + Hairline Dividers)
 
-### Light Mode (Default — Printed Paper & Morning Desk)
+### Light Mode (Crisp Paper)
 | Token | Hex / Value | Role |
 | :--- | :--- | :--- |
-| `canvas` | `#F7F9FA` | Screen background |
-| `surface` | `#FFFFFF` | Primary cards, bottom sheets, active controls |
-| `subtle` | `#EEF2F5` | Recessed pills, period selectors, secondary buttons |
-| `hairline` | `#E4E9ED` | `1px` dividers and card borders (`rgba(17,24,28,0.08)`) |
-| `textPrimary` | `#11181C` | Headlines, task titles, primary metrics (`16.4:1` AAA) |
-| `textSecondary` | `#4C5862` | Subtitles, supporting labels (`7.1:1` AAA) |
-| `textMuted` | `#7A8793` | Secondary durations, inactive tab icons |
-| `accent` | `#0F766E` | Deep Spruce-Teal: active tabs, primary light CTA (`5.4:1` with white), lead chart line |
-| `accentSoft` | `#E6F4F1` | Soft selection tint |
-| `success` | `#15803D` | Target met / blind-solve cleared |
-| `warning` | `#B45309` | Missed work recovery / pacing alert |
-| `danger` | `#BE123C` | `>12` wrong-answer cap / `<35 WPM` disqualification gate |
+| `canvas` | `#F7F8F7` | Screen background (borderless list canvas) |
+| `surface` | `#FFFFFF` | Single focal hero instrument per screen & bottom sheets |
+| `subtle` | `#ECEFED` | Recessed segmented tracks & secondary pills |
+| `hairline` | `rgba(0,0,0,0.07)` | `StyleSheet.hairlineWidth` dividers between rows |
+| `text1` | `#090B0C` | Headlines, task titles, primary metrics |
+| `text2` | `#52525B` | Wrapping subtitles, supporting labels |
+| `muted` | `#71717A` | `12px` uppercase section headers (`letterSpacing: 0.8`), inactive icons |
+| `accent` | `#0F766E` | Deep Spruce-Teal: active progress & primary CTAs |
+| `accentSoft` | `rgba(15,118,110,0.10)` | Soft selection wash |
+| `success` | `#0F766E` | Target met / blind-solve cleared |
+| `warn` | `#D97706` | Warnings / missed backlog |
+| `danger` | `#DC2626` | `>12` wrong-answer cap / `<35 WPM` typing fail cliff |
 
-### Dark Mode (Night Study)
+### Dark Mode (Matte Obsidian — Default Flagship Craft)
 | Token | Hex / Value | Role |
 | :--- | :--- | :--- |
-| `canvas` | `#0E1113` | Screen background |
-| `surface` | `#161A1E` | Elevated cards and sheets |
-| `subtle` | `#1E242A` | Recessed controls and secondary pills |
-| `hairline` | `#262D34` | `1px` dividers (`rgba(255,255,255,0.08)`) |
-| `textPrimary` | `#ECEFF2` | Primary text |
-| `textSecondary` | `#9BA6B0` | Supporting text |
-| `textMuted` | `#697580` | Muted captions |
-| `accent` | `#2DD4BF` | Crisp Spruce-Mint: active indicators and lead chart curve |
-| `accentSoft` | `#112A28` | Active selection wash |
-| `primaryButtonBg` | `#ECEFF2` | Off-white primary CTA background (`#0E1113` ink) — never glowing neon buttons |
-| `danger` | `#FB7185` | Threshold alerts |
+| `canvas` | `#090B0C` | Screen background (borderless list canvas) |
+| `surface` | `#111417` | Single focal hero instrument per screen & bottom sheets |
+| `subtle` | `#181C20` | Recessed segmented tracks and secondary pills |
+| `hairline` | `rgba(255,255,255,0.08)` | `StyleSheet.hairlineWidth` dividers between rows |
+| `text1` | `#F4F4F5` | Primary text |
+| `text2` | `#9CA3AF` | Wrapping 13px subtitles |
+| `muted` | `#71717A` | `12px` uppercase section headers (`letterSpacing: 0.8`) |
+| `accent` | `#14B8A6` | Crisp Spruce-Teal: active progress & primary CTAs |
+| `accentSoft` | `rgba(20,184,166,0.14)` | Active selection wash |
+| `warn` | `#F59E0B` | Warnings / backlog |
+| `danger` | `#EF4444` | `>12` wrong-answer guardrail or `<35 WPM` typing fail cliff |
+
+### Typography, Motion & Anti-AI-Slop Rules
+- **Hero telemetry** (`61/80`, `00:00:01`, `46 WPM`, `0m / 4h`): `38–44px`, bold, `letterSpacing: -1.2`, `fontVariant: ['tabular-nums']`.
+- **Section headers**: `12px` uppercase, `letterSpacing: 0.8`, `#71717A`.
+- **Task & topic rows**: `15–16px` medium title, `13px` muted wrapping subtitle (no `...` truncation).
+- **Mastery indicator**: Subtle 3-dot indicator (`●○○` / `●●○` / `●●●`) that only tints when tapped.
+- **Gestures & Motion**: Sliding spring pill on segmented controls, `LinearTransition.springify()` on list/accordion changes, swipe-right to complete & swipe-left to defer on Today's tasks with `expo-haptics`.
 
 ### Chart Series Palette (Restricted Exclusively to Charts & 4-Subject Progress Bar)
 - `Computers`: `#0F766E` (Light) / `#2DD4BF` (Dark)
