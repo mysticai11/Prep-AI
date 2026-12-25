@@ -305,13 +305,15 @@ export function buildAutoRebalanceBlocks(params: {
   currentDayIndex: number;
   topicDiagnostics: TopicDiagnosticResult[];
   topicTitleById: Record<string, string>;
+  maxDay?: number;
 }): DbStudyBlockRow[] {
-  const { workspaceId, currentDayIndex, topicDiagnostics, topicTitleById } = params;
+  const { workspaceId, currentDayIndex, topicDiagnostics, topicTitleById, maxDay } = params;
   const targets = topicDiagnostics.filter(
     (td) => td.band === 'WEAKNESS' || td.band === 'SPEED_GAP',
   );
+  const capDay = maxDay ?? Math.max(62, currentDayIndex + 7);
   return targets.slice(0, 7).map((td, idx) => {
-    const day = Math.min(62, currentDayIndex + 1 + idx);
+    const day = Math.min(capDay, currentDayIndex + 1 + idx);
     const title = topicTitleById[td.canonicalTopicId] ?? td.subject;
     return {
       id: `diag_reb_${Date.now()}_${idx}`,

@@ -198,8 +198,12 @@ export default function TodayScreen() {
     const titleLower = block.title.toLowerCase();
     if (titleLower.includes('omr mock')) {
       setShowOmr(true);
-    } else if (titleLower.includes('typing endurance') || titleLower.includes('typing run')) {
+    } else if (titleLower.includes('typing')) {
       setShowTyping(true);
+    } else if (titleLower.includes('quick grind') || titleLower.includes('quick drills')) {
+      setDrillState({ visible: true, deck: 'MENTAL_MATHS' });
+    } else if (titleLower.includes('blind mistake') || titleLower.includes('mistake review') || titleLower.includes('review mistakes')) {
+      setShowRecall(true);
     } else {
       setFocusState({ visible: true, block, mode: 'COUNTDOWN' });
     }
@@ -447,7 +451,7 @@ export default function TodayScreen() {
                       maxFontSizeMultiplier={1.2}
                       style={[
                         styles.railDow,
-                        { color: active ? '#FFFFFF' : t.soft },
+                        { color: active ? t.onInk : t.soft },
                       ]}
                     >
                       {lbl.dow}
@@ -456,7 +460,7 @@ export default function TodayScreen() {
                       maxFontSizeMultiplier={1.2}
                       style={[
                         SWISS_TYPE.dayNum,
-                        { color: active ? '#FFFFFF' : allDone ? t.ink : t.text },
+                        { color: active ? t.onInk : allDone ? t.ink : t.text },
                       ]}
                     >
                       {lbl.num}
@@ -817,7 +821,7 @@ export default function TodayScreen() {
                   },
                 ]}
               >
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                   {label}
                 </Text>
               </Pressable>
@@ -834,7 +838,7 @@ export default function TodayScreen() {
               { borderColor: t.rule, backgroundColor: reducedMotion ? t.ink : 'transparent' },
             ]}
           >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: reducedMotion ? '#FFFFFF' : t.text }}>
+            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: reducedMotion ? t.onInk : t.text }}>
               {reducedMotion ? 'ON' : 'OFF'}
             </Text>
           </Pressable>
@@ -858,7 +862,7 @@ export default function TodayScreen() {
                 { borderColor: t.rule, backgroundColor: sfxEnabled ? t.ink : 'transparent' },
               ]}
             >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: sfxEnabled ? '#FFFFFF' : t.text }}>
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: sfxEnabled ? t.onInk : t.text }}>
                 {sfxEnabled ? 'ON' : 'OFF'}
               </Text>
             </Pressable>

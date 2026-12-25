@@ -11,6 +11,8 @@ export interface SwissTokens {
   line: string;
   wash: string;
   donebg: string;
+  onInk: string;
+  onRose: string;
   // Fixed semantic tokens across all 3 themes
   nextBg: '#B4265A';
   nextFg: '#FFFFFF';
@@ -32,6 +34,8 @@ export const LIGHT_SWISS: SwissTokens = {
   line: '#D8DBF0',
   wash: '#F1F2FB',
   donebg: '#2B3FCB',
+  onInk: '#FFFFFF',
+  onRose: '#FFFFFF',
   nextBg: '#B4265A',
   nextFg: '#FFFFFF',
   doneFg: '#FFFFFF',
@@ -52,6 +56,8 @@ export const MIDNIGHT_SWISS: SwissTokens = {
   line: '#283063',
   wash: '#171D48',
   donebg: '#2A3796',
+  onInk: '#0B0F2A',
+  onRose: '#0B0F2A',
   nextBg: '#B4265A',
   nextFg: '#FFFFFF',
   doneFg: '#FFFFFF',
@@ -72,6 +78,8 @@ export const AMOLED_SWISS: SwissTokens = {
   line: '#1F2445',
   wash: '#0E122B',
   donebg: '#2434A8',
+  onInk: '#000000',
+  onRose: '#000000',
   nextBg: '#B4265A',
   nextFg: '#FFFFFF',
   doneFg: '#FFFFFF',

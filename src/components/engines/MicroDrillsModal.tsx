@@ -128,7 +128,7 @@ export function MicroDrillsModal({
                 >
                   <Text
                     numberOfLines={1}
-                    style={[styles.deckPillText, { color: active ? '#FFFFFF' : t.text }]}
+                    style={[styles.deckPillText, { color: active ? t.onInk : t.text }]}
                   >
                     {d.label}
                   </Text>
@@ -158,7 +158,7 @@ export function MicroDrillsModal({
                 }}
                 style={[styles.primaryBtn, { backgroundColor: t.ink }]}
               >
-                <Text style={styles.primaryText}>Practice again</Text>
+                <Text style={[styles.primaryText, { color: t.onInk }]}>Practice again</Text>
               </Pressable>
             </View>
           ) : (
@@ -198,7 +198,7 @@ export function MicroDrillsModal({
                 <View style={[styles.explainBox, { borderColor: t.rule, backgroundColor: t.wash }]}>
                   <Text style={[SWISS_TYPE.body, { color: t.text }]}>{card.explanation}</Text>
                   <Pressable onPress={handleNext} style={[styles.primaryBtn, { backgroundColor: t.ink }]}>
-                    <Text style={styles.primaryText}>
+                    <Text style={[styles.primaryText, { color: t.onInk }]}>
                       {idx + 1 >= cards.length ? 'Finish Sprint' : 'Next →'}
                     </Text>
                   </Pressable>

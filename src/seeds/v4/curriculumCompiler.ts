@@ -62,7 +62,7 @@ export function compileProgressiveCurriculum(opts: CompileCurriculumOptions): Db
   const isGeneral = workspace.is_dated === 0;
   const totalDays = isGeneral
     ? 14
-    : Math.max(28, Math.min(120, opts.horizonDays ?? Math.max(60, workspace.pace_weeks * 7)));
+    : Math.max(28, Math.min(365, opts.horizonDays ?? Math.max(60, workspace.pace_weeks * 7)));
   const taperDays = isGeneral ? 0 : Math.min(14, Math.max(5, workspace.taper_days || 10));
   const taperStartDay = totalDays - taperDays + 1;
 

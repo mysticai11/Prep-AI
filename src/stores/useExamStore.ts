@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import {
   deleteCustomTopicById,
   deleteStudyBlockRow,
@@ -211,6 +212,8 @@ interface ExamStoreState {
   rebuildProgressivePlan: () => void;
   stepVocab: (field: 'words' | 'idioms', delta: number) => void;
   setPaceWeeks: (weeks: number) => void;
+  setWorkspaceExamDate: (examDate: string | null) => void;
+  appendMaintenanceLoopWeek: () => void;
   toggleEmergencyMode: () => void;
   setWorkspaceStartDate: (startDate: string) => void;
   cycleTopicMastery: (topicId: string) => void;
@@ -755,7 +758,49 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     updateWorkspaceRow(nextWs);
     set({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
-      toastMessage: `Pace updated to ${weeks} weeks.`,
+      toastMessage: `Core Prep sprint set to ${weeks} weeks. Tap Auto-plan to apply.`,
+    });
+  },
+
+  setWorkspaceExamDate: (examDate) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const trimmed = examDate?.trim() || null;
+    const nextWs: DbWorkspaceRow = { ...ws, exam_date: trimmed };
+    updateWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: trimmed
+        ? `Exam countdown set to ${trimmed}.`
+        : 'Exam countdown cleared.',
+    });
+  },
+
+  appendMaintenanceLoopWeek: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+    const maxDay = wsBlocks.reduce((m, b) => Math.max(m, b.day_index), 0);
+    const startDayIndex = maxDay + 1;
+    const existingMlWeeks = new Set(
+      wsBlocks
+        .filter((b) => b.id.startsWith(`ml_${ws.id}_`))
+        .map((b) => b.id.split('_')[2]),
+    ).size;
+    const loopBlocks = buildMaintenanceLoopWeek({
+      workspace: ws,
+      startDayIndex,
+      canonicalTopics: s.canonicalTopics,
+      workspaceTopics: s.workspaceTopics,
+      weekNumber: existingMlWeeks + 1,
+    });
+    const combined = [...wsBlocks, ...loopBlocks];
+    upsertStudyBlocksForWorkspace(ws.id, combined);
+    set({
+      studyBlocks: [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...combined],
+      toastMessage: `Added Mocks & Revision Week (Days ${startDayIndex}–${startDayIndex + 6}).`,
     });
   },
 

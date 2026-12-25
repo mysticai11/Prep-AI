@@ -185,7 +185,7 @@ export default function ScoresScreen() {
             accessibilityLabel="Open OMR sheet"
             style={[styles.launchBtn, { backgroundColor: t.ink }]}
           >
-            <Text style={styles.launchText}>OMR Sheet</Text>
+            <Text style={[styles.launchText, { color: t.onInk }]}>OMR Sheet</Text>
           </Pressable>
         </View>
         <View style={styles.launcherRow}>
@@ -232,7 +232,7 @@ export default function ScoresScreen() {
                       style={{
                         fontFamily: ANEK_FONTS.bold,
                         fontSize: 12,
-                        color: active ? '#FFFFFF' : t.text,
+                        color: active ? t.onInk : t.text,
                       }}
                     >
                       {b === 0 ? 'None' : b === 4 ? 'A (+4)' : b === 6 ? 'B (+6)' : 'C (+10)'}
@@ -376,7 +376,7 @@ export default function ScoresScreen() {
               }
               style={[styles.boostBtn, { backgroundColor: t.ink }]}
             >
-              <Text style={styles.launchText}>Add 35m practice tomorrow</Text>
+              <Text style={[styles.launchText, { color: t.onInk }]}>Add 35m practice tomorrow</Text>
             </Pressable>
           </View>
         ) : null}
@@ -398,10 +398,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderBottomWidth: RULE_WIDTH,
   },
-  body: { padding: 16, gap: 14, paddingBottom: 32 },
+  body: { padding: 18, gap: 16, paddingBottom: 36 },
   kpiSplit: { flexDirection: 'row', borderWidth: RULE_WIDTH },
-  kpiHalf: { flex: 1, padding: 14 },
-  panel: { borderWidth: RULE_WIDTH, padding: 14, gap: 8 },
+  kpiHalf: { flex: 1, padding: 16 },
+  panel: { borderWidth: RULE_WIDTH, padding: 16, gap: 10 },
   launcherRow: { flexDirection: 'row', gap: 8 },
   launchBtn: {
     flex: 1,

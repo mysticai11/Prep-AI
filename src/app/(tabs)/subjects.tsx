@@ -22,6 +22,7 @@ import {
 import { PlanSubjectSheet } from '../../components/subjects/PlanSubjectSheet';
 import { CbtPyqMockModal } from '../../components/engines/CbtPyqMockModal';
 import { useSakugaStore } from '../../stores/useSakugaStore';
+import { computeSharedAndDeltaCounts } from '../../core/maintenanceLoop';
 import {
   computeCrossExamReadinessPct,
   projectWorkspaceTopics,
@@ -66,6 +67,7 @@ export default function SubjectsScreen() {
   const segment = subjectsSegment;
   const setSegment = setSubjectsSegment;
   const [sortByYield, setSortByYield] = useState(true);
+  const [deltaOnly, setDeltaOnly] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState<string>('ALL');
   const [expandedTopicId, setExpandedTopicId] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
@@ -108,13 +110,25 @@ export default function SubjectsScreen() {
     [activeWorkspaceId, canonicalTopics, workspaceTopics, sortByYield],
   );
   const readiness = useMemo(() => computeCrossExamReadinessPct(enriched), [enriched]);
+  const sharedDelta = useMemo(
+    () =>
+      computeSharedAndDeltaCounts({
+        workspaceId: activeWorkspaceId,
+        canonicalTopics,
+        workspaceTopics,
+      }),
+    [activeWorkspaceId, canonicalTopics, workspaceTopics],
+  );
 
   const activeTopics = useMemo(
     () =>
       enriched.filter(
-        (e) => e.topic.skipped !== 1 && (selectedSubject === 'ALL' || e.topic.subject === selectedSubject),
+        (e) =>
+          e.topic.skipped !== 1 &&
+          (selectedSubject === 'ALL' || e.topic.subject === selectedSubject) &&
+          (!deltaOnly || e.isDelta),
       ),
-    [enriched, selectedSubject],
+    [enriched, selectedSubject, deltaOnly],
   );
   const skippedTopics = useMemo(
     () => enriched.filter((e) => e.topic.skipped === 1),
@@ -192,8 +206,10 @@ export default function SubjectsScreen() {
           <Text style={[SWISS_TYPE.headerTitle, { color: t.text }]}>
             {ws?.name}
           </Text>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
-            {readiness.done} of {readiness.total} topics done ({readiness.pct}%)
+          <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 3 }]}>
+            {sharedDelta.deltaTotal > 0
+              ? `${sharedDelta.sharedDone}/${sharedDelta.sharedTotal} shared done · ${sharedDelta.deltaDone}/${sharedDelta.deltaTotal} extra for this exam`
+              : `${readiness.done} of ${readiness.total} shared topics done (${readiness.pct}%)`}
           </Text>
         </View>
         <Pressable
@@ -257,7 +273,7 @@ export default function SubjectsScreen() {
                   style={{
                     fontFamily: ANEK_FONTS.bold,
                     fontSize: 13.5,
-                    color: active ? '#FFFFFF' : t.text,
+                    color: active ? t.onInk : t.text,
                   }}
                 >
                   {tab.label}
@@ -326,7 +342,7 @@ export default function SubjectsScreen() {
                       numberOfLines={1}
                       style={[
                         styles.subPillText,
-                        { color: active ? '#FFFFFF' : t.text },
+                        { color: active ? t.onRose : t.text },
                       ]}
                     >
                       {s.label}
@@ -397,9 +413,25 @@ export default function SubjectsScreen() {
               >
                 <Text
                   numberOfLines={1}
-                  style={[styles.subPillText, { color: sortByYield ? '#FFFFFF' : t.ink }]}
+                  style={[styles.subPillText, { color: sortByYield ? t.onInk : t.ink }]}
                 >
                   {sortByYield ? 'Important first' : 'My order'}
+                </Text>
+              </Pressable>
+            ) : null}
+            {segment === 'SYLLABUS' && sharedDelta.deltaTotal > 0 ? (
+              <Pressable
+                onPress={() => setDeltaOnly((v) => !v)}
+                style={[
+                  styles.subPill,
+                  { borderColor: t.rose, backgroundColor: deltaOnly ? t.rose : 'transparent' },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.subPillText, { color: deltaOnly ? t.onRose : t.rose }]}
+                >
+                  Extra ({sharedDelta.deltaTotal})
                 </Text>
               </Pressable>
             ) : null}
@@ -417,7 +449,7 @@ export default function SubjectsScreen() {
                   onPress={() => setBbPassFilter(p)}
                   style={[styles.subPill, { borderColor: p === 3 ? t.rose : t.rule, backgroundColor: active ? (p === 3 ? t.rose : t.ink) : 'transparent' }]}
                 >
-                  <Text numberOfLines={1} style={[styles.subPillText, { color: active ? '#FFFFFF' : t.text }]}>
+                  <Text numberOfLines={1} style={[styles.subPillText, { color: active ? (p === 3 ? t.onRose : t.onInk) : t.text }]}>
                     {lbl}
                   </Text>
                 </Pressable>
@@ -467,7 +499,7 @@ export default function SubjectsScreen() {
               onPress={toggleUrduPaper2}
               style={[styles.subPill, { borderColor: t.rule, backgroundColor: ws.urdu_paper2_enabled === 1 ? t.ink : 'transparent' }]}
             >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: ws.urdu_paper2_enabled === 1 ? '#FFFFFF' : t.text }}>
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: ws.urdu_paper2_enabled === 1 ? t.onInk : t.text }}>
                 {ws.urdu_paper2_enabled === 1 ? 'Active' : 'Deferred'}
               </Text>
             </Pressable>
@@ -780,7 +812,7 @@ export default function SubjectsScreen() {
                       onPress={() => setPyqFormatFilter(f.id)}
                       style={[styles.subPill, { borderColor: t.rule, backgroundColor: active ? t.ink : 'transparent' }]}
                     >
-                      <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                      <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                         {f.label}
                       </Text>
                     </Pressable>
@@ -788,7 +820,7 @@ export default function SubjectsScreen() {
                 })}
               </ScrollView>
               <Pressable onPress={() => setShowCbt(true)} style={[styles.launchBtn, { backgroundColor: t.rose }]}>
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: '#FFFFFF' }}>
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.onRose }}>
                   Start Practice Test
                 </Text>
               </Pressable>
@@ -951,18 +983,18 @@ const styles = StyleSheet.create({
   cheatStrip: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: RULE_WIDTH },
   urduRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   list: { paddingBottom: 40 },
-  topicBlock: { paddingHorizontal: 16, paddingVertical: 15 },
+  topicBlock: { paddingHorizontal: 18, paddingVertical: 17 },
   topicRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 5 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   statusPill: { borderWidth: RULE_WIDTH, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8, minWidth: 82, alignItems: 'center', flexShrink: 0 },
-  expandBox: { padding: 14, marginTop: 12, gap: 10 },
-  subItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 5 },
+  expandBox: { padding: 16, marginTop: 12, gap: 10 },
+  subItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   checkSq: { width: 20, height: 20, borderWidth: RULE_WIDTH, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   checkGlyph: { color: '#FFFFFF', fontFamily: ANEK_FONTS.bold, fontSize: 12, lineHeight: 14 },
   expandActions: { flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' },
-  skippedHeader: { paddingHorizontal: 16, paddingVertical: 14 },
-  atlasCard: { paddingHorizontal: 16, paddingVertical: 18, gap: 8 },
-  bbItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 15 },
+  skippedHeader: { paddingHorizontal: 18, paddingVertical: 16 },
+  atlasCard: { paddingHorizontal: 18, paddingVertical: 20, gap: 10 },
+  bbItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 17 },
   pyqBar: { padding: 12, gap: 10, borderBottomWidth: RULE_WIDTH },
   launchBtn: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, alignSelf: 'flex-start' },
   sheetInput: { borderWidth: RULE_WIDTH, minHeight: 180, padding: 12, textAlignVertical: 'top', fontFamily: ANEK_FONTS.regular, fontSize: 14, lineHeight: 20 },

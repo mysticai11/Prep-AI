@@ -977,7 +977,7 @@ const TOPIC_BLUEPRINTS: TopicBlueprint[] = [
   },
   {
     id: 't_gk_jk_cult',
-    title: 'J&K Culture, Folk Dances, 25 GI Tags & Tourism',
+    title: 'J&K Culture, Folk Dances, Key GI Tags & Tourism',
     subject: 'GK & J&K',
     yield_marks: 5.0,
     est_hours: 2.5,

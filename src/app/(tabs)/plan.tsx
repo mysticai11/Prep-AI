@@ -1,12 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { GlobalSearchModal } from '../../components/GlobalSearchModal';
 import { PlanSubjectSheet } from '../../components/subjects/PlanSubjectSheet';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
+import { buildExamCountdown } from '../../core/maintenanceLoop';
 import { computePeakEnergyWindow, isDayInTaperWindow } from '../../core/schedule';
+import { getLogicalStudyDate } from '../../core/time/studyDate';
 import type { DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -23,6 +25,8 @@ export default function PlanScreen() {
   const telemetrySessions = useExamStore((s) => s.telemetrySessions);
 
   const setPaceWeeks = useExamStore((s) => s.setPaceWeeks);
+  const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
+  const appendMaintenanceLoopWeek = useExamStore((s) => s.appendMaintenanceLoopWeek);
   const toggleEmergencyMode = useExamStore((s) => s.toggleEmergencyMode);
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
   const rebuildProgressivePlan = useExamStore((s) => s.rebuildProgressivePlan);
@@ -30,6 +34,7 @@ export default function PlanScreen() {
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [showSearch, setShowSearch] = useState(false);
   const [showPlanSubject, setShowPlanSubject] = useState(false);
+  const [examDateDraft, setExamDateDraft] = useState('');
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const [blockEditor, setBlockEditor] = useState<{
     visible: boolean;
@@ -39,6 +44,25 @@ export default function PlanScreen() {
   }>({ visible: false, mode: 'CREATE', dayIndex: 1, block: null });
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  useEffect(() => {
+    setExamDateDraft(ws?.exam_date ?? '');
+  }, [ws?.id, ws?.exam_date]);
+  const countdown = useMemo(
+    () => buildExamCountdown(ws?.exam_date, getLogicalStudyDate(Date.now())),
+    [ws?.exam_date],
+  );
+  const handleSaveExamDate = () => {
+    const cleaned = examDateDraft.trim();
+    if (!cleaned) {
+      setWorkspaceExamDate(null);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
+      Alert.alert('Use YYYY-MM-DD', 'Example: 2027-06-15');
+      return;
+    }
+    setWorkspaceExamDate(cleaned);
+  };
   const subjects: string[] = useMemo(() => {
     try {
       return JSON.parse(ws?.subjects_json ?? '["Computers","Maths","GK & J&K","English"]');
@@ -97,7 +121,7 @@ export default function PlanScreen() {
               onPress={() => setShowPlanSubject(true)}
               style={[styles.headerActionBtn, { borderColor: t.ink, backgroundColor: t.ink, alignSelf: 'flex-start', marginTop: 4 }]}
             >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: '#FFFFFF' }}>
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: t.onInk }}>
                 Load a Subject Day-by-Day
               </Text>
             </Pressable>
@@ -171,9 +195,12 @@ export default function PlanScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.body}>
-        {/* Study Duration */}
+        {/* Core Prep Sprint */}
         <View style={[styles.panel, { borderColor: t.rule }]}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Study Duration</Text>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Core Prep Sprint</Text>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+            Finish syllabus once, then add repeatable Mocks & Revision weeks.
+          </Text>
           <View style={styles.paceRow}>
             {PACE_WEEKS.map((wk) => {
               const active = ws?.pace_weeks === wk || (wk === 8 && ws?.pace_weeks === 9);
@@ -192,13 +219,74 @@ export default function PlanScreen() {
                     },
                   ]}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? '#FFFFFF' : t.text }}>
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
                     {wk === 6 ? '6 wks' : wk === 8 ? '2 mos' : wk === 12 ? '3 mos' : '4 mos'}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
+        </View>
+
+        {/* Repeatable Mocks & Revision Loop */}
+        <View style={[styles.panel, { borderColor: t.ink, backgroundColor: t.wash }]}>
+          <View style={styles.rowBetween}>
+            <View style={styles.flex1}>
+              <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>Mocks & Revision Loop</Text>
+              <Text style={[SWISS_TYPE.body, { color: t.soft, marginTop: 2 }]}>
+                Mon–Fri weak areas, Quick Grind & typing log · Sat blind retest · Sun full mock.
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                appendMaintenanceLoopWeek();
+              }}
+              style={[styles.emgBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
+            >
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.onInk }}>
+                + 1 Week
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Optional Exam Date Countdown */}
+        <View style={[styles.panel, { borderColor: countdown.suggestTaper ? t.rose : t.rule }]}>
+          <Text style={[SWISS_TYPE.meta, { color: countdown.suggestTaper ? t.rose : t.soft }]}>
+            Optional Exam Date · {countdown.label}
+          </Text>
+          <View style={styles.dateRow}>
+            <TextInput
+              value={examDateDraft}
+              onChangeText={setExamDateDraft}
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={t.soft}
+              style={[styles.dateInput, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+            />
+            <Pressable
+              onPress={handleSaveExamDate}
+              style={[styles.miniPillBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
+            >
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.onInk }}>Save</Text>
+            </Pressable>
+            {ws?.exam_date ? (
+              <Pressable
+                onPress={() => {
+                  setExamDateDraft('');
+                  setWorkspaceExamDate(null);
+                }}
+                style={[styles.miniPillBtn, { borderColor: t.rule }]}
+              >
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.soft }}>Clear</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {countdown.suggestTaper ? (
+            <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>
+              Exam is within 10 days — consider Last-Minute Mode below.
+            </Text>
+          ) : null}
         </View>
 
         {/* 7-Day Emergency Mode */}
@@ -227,7 +315,7 @@ export default function PlanScreen() {
                 style={{
                   fontFamily: ANEK_FONTS.bold,
                   fontSize: 12,
-                  color: ws?.emergency_mode === 1 ? '#FFFFFF' : t.rose,
+                  color: ws?.emergency_mode === 1 ? t.onRose : t.rose,
                 }}
               >
                 {ws?.emergency_mode === 1 ? 'ACTIVE' : 'Enable'}
@@ -318,7 +406,7 @@ export default function PlanScreen() {
                   { borderColor: t.rule, backgroundColor: active ? t.ink : 'transparent' },
                 ]}
               >
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? '#FFFFFF' : t.text }}>
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
                   Week {wk}
                 </Text>
               </Pressable>
@@ -461,8 +549,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
-  body: { padding: 16, gap: 14, paddingBottom: 32 },
-  panel: { borderWidth: RULE_WIDTH, padding: 14, gap: 10 },
+  body: { padding: 18, gap: 16, paddingBottom: 36 },
+  panel: { borderWidth: RULE_WIDTH, padding: 16, gap: 10 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dateInput: {
+    flex: 1,
+    borderWidth: RULE_WIDTH,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontFamily: ANEK_FONTS.medium,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+  },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   paceRow: { flexDirection: 'row', gap: 8 },
   paceBtn: { flex: 1, paddingVertical: 9, borderWidth: RULE_WIDTH, alignItems: 'center' },
