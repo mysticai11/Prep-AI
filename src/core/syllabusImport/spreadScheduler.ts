@@ -1,0 +1,199 @@
+import type {
+  DbCanonicalTopicRow,
+  DbCourseClassRow,
+  DbStudyBlockRow,
+  DbSubjectConfigRow,
+  DbWorkspaceTopicRow,
+} from '../../db/repository';
+
+export interface SpreadScheduleParams {
+  workspaceId: string;
+  subjects: string[];
+  canonicalTopics: DbCanonicalTopicRow[];
+  workspaceTopics: DbWorkspaceTopicRow[];
+  subjectConfigs?: DbSubjectConfigRow[];
+  courseClasses?: DbCourseClassRow[];
+  existingBlocks: DbStudyBlockRow[];
+  startDay: number;
+  topicsPerDay: number;
+  minsPerTopic: number;
+  includeWeekends: boolean;
+  subjectFilter?: string | null;
+}
+
+export interface SpreadScheduleResult {
+  blocks: DbStudyBlockRow[];
+  startDay: number;
+  endDay: number;
+  addedCount: number;
+}
+
+function advanceDay(day: number, includeWeekends: boolean): number {
+  if (includeWeekends) return day + 1;
+  let next = day + 1;
+  while (((next - 1) % 7) >= 5) {
+    next++;
+  }
+  return next;
+}
+
+export function normalizeFirstStudyDay(day: number, includeWeekends: boolean): number {
+  const safe = Math.max(1, Math.floor(day));
+  if (includeWeekends) return safe;
+  let cur = safe;
+  while (((cur - 1) % 7) >= 5) cur++;
+  return cur;
+}
+
+export function computeSpreadEndDay(
+  startDay: number,
+  itemCount: number,
+  itemsPerDay: number,
+  includeWeekends: boolean,
+): number {
+  const safeStart = normalizeFirstStudyDay(startDay, includeWeekends);
+  if (itemCount <= 0) return safeStart;
+  const perDay = Math.max(1, Math.floor(itemsPerDay));
+  const totalSlots = Math.ceil(itemCount / perDay);
+  let cur = safeStart;
+  for (let i = 1; i < totalSlots; i++) {
+    cur = advanceDay(cur, includeWeekends);
+  }
+  return cur;
+}
+
+/**
+ * Pure TypeScript Multi-Subject Day Scheduler (NO 4-subject cap!).
+ * - Respects user priority_order
+ * - Skips skipped===1 and already-mastered SOLID topics
+ * - Honors Class Mode (classes_per_day) alongside Topic Mode
+ * - Accurately skips weekends when includeWeekends===false
+ * - Preserves ALL DONE and custom blocks untouched
+ */
+export function buildMultiSubjectSchedule(params: SpreadScheduleParams): SpreadScheduleResult {
+  const {
+    workspaceId,
+    subjects,
+    canonicalTopics,
+    workspaceTopics,
+    subjectConfigs = [],
+    courseClasses = [],
+    existingBlocks,
+    topicsPerDay,
+    minsPerTopic,
+    includeWeekends,
+    subjectFilter = null,
+  } = params;
+
+  const targetSubs = subjectFilter
+    ? subjects.filter((s) => s === subjectFilter)
+    : subjects;
+
+  const linkSet = new Set(
+    workspaceTopics
+      .filter((wt) => wt.workspace_id === workspaceId)
+      .map((wt) => wt.topic_id),
+  );
+
+  // Build ordered queue per subject (round-robin across ALL subjects so none get dropped)
+  const queues = new Map<string, Array<{ topicId: string | null; classNumber: number | null; subject: string; title: string }>>();
+  for (const sub of targetSubs) {
+    const clsCfg = subjectConfigs.find(
+      (c) => c.workspace_id === workspaceId && c.subject_id === sub && c.tracking_mode === 'class_based',
+    );
+    if (clsCfg) {
+      const pending = courseClasses
+        .filter((c) => c.workspace_id === workspaceId && c.subject_id === sub && c.status === 'PENDING')
+        .sort((a, b) => a.class_number - b.class_number);
+      queues.set(
+        sub,
+        pending.map((c) => ({
+          topicId: null,
+          classNumber: c.class_number,
+          subject: sub,
+          title: c.title
+            ? `${clsCfg.course_name || sub} — Class ${String(c.class_number).padStart(2, '0')}: ${c.title}`
+            : `${clsCfg.course_name || sub} — Class ${String(c.class_number).padStart(2, '0')}`,
+        })),
+      );
+      continue;
+    }
+
+    const pendingTopics = canonicalTopics
+      .filter((t) => t.subject === sub && linkSet.has(t.id) && t.skipped !== 1 && t.mastery_status !== 'SOLID')
+      .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
+
+    queues.set(
+      sub,
+      pendingTopics.map((t) => ({
+        topicId: t.id,
+        classNumber: null,
+        subject: sub,
+        title: t.title,
+      })),
+    );
+  }
+
+  // Round-robin interleave across ALL active subjects (zero slice(0, 4) cap!)
+  const interleaved: Array<{ topicId: string | null; classNumber: number | null; subject: string; title: string }> = [];
+  const cursors = new Map<string, number>();
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const sub of targetSubs) {
+      const q = queues.get(sub) ?? [];
+      const cur = cursors.get(sub) ?? 0;
+      if (cur < q.length) {
+        interleaved.push(q[cur]);
+        cursors.set(sub, cur + 1);
+        progressed = true;
+      }
+    }
+  }
+
+  const preserved = existingBlocks.filter((b) => {
+    if (b.workspace_id !== workspaceId) return false;
+    if (b.status === 'DONE' || (b.is_custom ?? 0) === 1) return true;
+    if (subjectFilter && b.subject !== subjectFilter) return true;
+    return false;
+  });
+
+  const startDay = normalizeFirstStudyDay(params.startDay, includeWeekends);
+  const perDay = Math.max(1, Math.min(8, Math.floor(topicsPerDay)));
+  const mins = Math.max(15, Math.min(240, Math.round(minsPerTopic)));
+
+  const generated: DbStudyBlockRow[] = [];
+  let curDay = startDay;
+  let slotInDay = 0;
+  const nowStamp = Date.now();
+
+  interleaved.forEach((item, idx) => {
+    if (slotInDay >= perDay) {
+      curDay = advanceDay(curDay, includeWeekends);
+      slotInDay = 0;
+    }
+    generated.push({
+      id: `sp_${workspaceId}_d${curDay}_${idx}_${nowStamp}`,
+      workspace_id: workspaceId,
+      day_index: curDay,
+      topic_id: item.topicId,
+      title: item.title,
+      subject: item.subject,
+      mins,
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      class_number: item.classNumber,
+      is_custom: 0,
+    });
+    slotInDay++;
+  });
+
+  const endDay = interleaved.length > 0 ? curDay : startDay;
+  return {
+    blocks: [...preserved, ...generated],
+    startDay,
+    endDay,
+    addedCount: generated.length,
+  };
+}
