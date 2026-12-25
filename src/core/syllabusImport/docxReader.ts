@@ -149,7 +149,7 @@ export function parseDocxBytes(
  */
 export function stripRtf(raw: string): string {
   return String(raw ?? '')
-    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|pict|object|header|footer)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, '')
+    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|pict|object|header|footer)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, ' ')
     .replace(/\\par[d]?\b/gi, '\n')
     .replace(/\\line\b/gi, '\n')
     .replace(/\\tab\b/gi, ' ')

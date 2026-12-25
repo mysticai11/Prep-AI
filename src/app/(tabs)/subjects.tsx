@@ -367,9 +367,14 @@ export default function SyllabusScreen() {
         {/* Class Matrix if active subject is Class-Based */}
         {activeClassConfig ? (
           <ClassMatrixPanel
-            workspaceId={activeWorkspaceId}
             config={activeClassConfig}
-            onCustomize={() => setCustomizeSub(activeClassConfig.subject_id)}
+            classes={courseClasses.filter(
+              (c) =>
+                c.workspace_id === activeWorkspaceId &&
+                c.subject_id === activeClassConfig.subject_id,
+            )}
+            subjectTopics={activeTopics}
+            onOpenCustomize={() => setCustomizeSub(activeClassConfig.subject_id)}
           />
         ) : null}
 

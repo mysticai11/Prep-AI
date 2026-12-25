@@ -96,7 +96,6 @@ import {
   type CbtAnalysisReport,
   type TopicDiagnosticResult,
 } from '../core/diagnosticEngine';
-import { getLogicalStudyDate } from '../core/time/studyDate';
 import { buildStarterPyqData, validateImportedPyqPackJson } from '../seeds/pyqPacks/starterPyqPacks';
 import { buildV2SeedSnapshot } from '../seeds/v2AcademicSeeds';
 import { buildCanonicalGraphV4 } from '../seeds/v4/canonicalGraphV4';
@@ -1796,7 +1795,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         };
         upsertSubjectConfigRow(cfg);
         newConfigs.push(cfg);
-        const clsRows = buildInitialCourseClasses(targetWsId, subName, cfg.total_classes);
+        const clsRows = buildInitialCourseClasses(cfg);
         upsertCourseClassBatch(clsRows);
         newClasses.push(...clsRows);
       }

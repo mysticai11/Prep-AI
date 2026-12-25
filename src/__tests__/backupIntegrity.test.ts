@@ -78,15 +78,17 @@ function seedRichUserDb(db: AdapterDb) {
   db.runSync('INSERT INTO app_prefs (key, value) VALUES (?, ?);', ['if_then_cue', 'Tea then Maths']);
   db.runSync('INSERT INTO app_prefs (key, value) VALUES (?, ?);', ['reduced_motion', '1']);
   db.runSync('INSERT INTO app_prefs (key, value) VALUES (?, ?);', ['sfx_enabled', '1']);
+  db.runSync('INSERT INTO app_prefs (key, value) VALUES (?, ?);', ['sakuga_enabled', '0']);
 
-  // All 16 user tables populated with v2-v4 columns
+  // All 17 user tables populated with v2-v6 columns
   db.runSync(
     `INSERT INTO workspaces
      (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
       total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
-      ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    ['jkssb', 'JKSSB Junior Assistant', 1, '2027-01-01', '2027-11-01', 9, 0, 10, 80, 80, 1, 0.25, 68, 35, '["Computers","Maths"]', 6, '{"Computers":900}', '{"Computers":{"maxMarks":20}}', 1],
+      ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
+      is_custom, is_customized, source_filename, imported_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['jkssb', 'JKSSB Junior Assistant', 1, '2027-01-01', '2027-11-01', 9, 0, 10, 80, 80, 1, 0.25, 68, 35, '["Computers","Maths"]', 6, '{"Computers":900}', '{"Computers":{"maxMarks":20}}', 1, 0, 1, 'syllabus.docx', 1798000008000],
   );
   db.runSync(
     `INSERT INTO canonical_topics
@@ -160,6 +162,12 @@ function seedRichUserDb(db: AdapterDb) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     ['pai_1', 'mock_1', 'q_1', 't_excel', 1, 1, 45, 'SURE', 1, null],
   );
+  db.runSync(
+    `INSERT INTO drill_sessions
+     (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['drl_1', '2026-12-25', 'MENTAL_MATHS', 1798000009000, 9, 10, 95, 9.5, 'KEYPAD'],
+  );
 }
 
 function readAllUserData(db: AdapterDb) {
@@ -183,6 +191,7 @@ function readAllUserData(db: AdapterDb) {
     pyqPassages: db.getAllSync('SELECT * FROM pyq_passages ORDER BY id ASC;'),
     pyqQuestions: db.getAllSync('SELECT * FROM pyq_questions ORDER BY id ASC;'),
     pyqAttemptItems: db.getAllSync('SELECT * FROM pyq_attempt_items ORDER BY id ASC;'),
+    drillSessions: db.getAllSync('SELECT * FROM drill_sessions ORDER BY id ASC;'),
     blackbookProgress: db.getAllSync<BlackbookProgressRow>(
       'SELECT id, pass_level, reviewed_count, last_reviewed_at FROM blackbook_items ORDER BY id ASC;',
     ),
@@ -191,7 +200,7 @@ function readAllUserData(db: AdapterDb) {
 }
 
 describe('Phase 1 — Atomic SQLite Backup Integrity (node:sqlite)', () => {
-  it('export -> wipe -> restore returns identical rows across all user tables & v2-v4 columns', () => {
+  it('export -> wipe -> restore returns identical rows across all user tables & v2-v6 columns', () => {
     const db = createMemoryKuonDb();
     seedRichUserDb(db);
     const before = readAllUserData(db);
@@ -204,6 +213,7 @@ describe('Phase 1 — Atomic SQLite Backup Integrity (node:sqlite)', () => {
       DELETE FROM fsrs_cards; DELETE FROM mock_attempts; DELETE FROM typing_sessions;
       DELETE FROM telemetry_sessions; DELETE FROM subject_configs; DELETE FROM course_classes;
       DELETE FROM pyq_attempt_items; DELETE FROM pyq_questions; DELETE FROM pyq_passages; DELETE FROM pyq_packs;
+      DELETE FROM drill_sessions;
       UPDATE blackbook_items SET pass_level = 1, reviewed_count = 0, last_reviewed_at = NULL;
       UPDATE app_prefs SET value = 'LIGHT' WHERE key = 'theme';
       UPDATE app_prefs SET value = '0' WHERE key = 'sfx_enabled';

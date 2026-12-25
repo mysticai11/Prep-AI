@@ -9,7 +9,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as FileSystem from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
+import * as Sharing from 'expo-sharing';
 import { router } from 'expo-router';
 import { SheetModal } from '../../components/SheetModal';
 import { SwissSwipeBlock } from '../../components/SwissSwipeBlock';
@@ -17,7 +19,6 @@ import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
-import { shareBackupJsonFile } from '../../core/native/notificationsAndBackup';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import type { DbStudyBlockRow } from '../../db/repository';
@@ -157,10 +158,21 @@ export default function TodayScreen() {
   const handleExportBackup = async () => {
     const raw = exportBackupJson();
     setBackupDraft(raw);
-    const ok = await shareBackupJsonFile(raw);
-    if (!ok) {
-      Alert.alert('Backup ready', 'Backup JSON is shown in the text box below so you can copy it.');
+    try {
+      const today = getLogicalStudyDate(Date.now());
+      const file = new FileSystem.File(FileSystem.Paths.cache, `kuon-backup-${today}.json`);
+      file.write(raw);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'application/json',
+          dialogTitle: 'Save Kuon backup file',
+        });
+        return;
+      }
+    } catch {
+      // Fallback below shows JSON in box for manual copy.
     }
+    Alert.alert('Backup ready', 'Backup JSON is shown in the text box below so you can copy it.');
   };
 
   const handleRestoreBackup = () => {
