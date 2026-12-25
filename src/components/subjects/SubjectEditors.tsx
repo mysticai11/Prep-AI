@@ -1,0 +1,582 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SheetModal } from '../SheetModal';
+import type {
+  DbCanonicalTopicRow,
+  DbStudyBlockRow,
+  DbSubjectConfigRow,
+} from '../../db/repository';
+import { useExamStore } from '../../stores/useExamStore';
+import { useTokens } from '../../theme/ThemeProvider';
+import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+
+export function CustomizeSubjectSheet({
+  visible,
+  subjectId,
+  existingConfig,
+  onAddTopic,
+  onClose,
+}: {
+  visible: boolean;
+  subjectId: string | null;
+  existingConfig?: DbSubjectConfigRow | null;
+  onAddTopic: (sub: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTokens();
+  const configureSubjectMode = useExamStore((s) => s.configureSubjectMode);
+
+  const [mode, setMode] = useState<'topic_based' | 'class_based'>('topic_based');
+  const [courseName, setCourseName] = useState('');
+  const [totalClasses, setTotalClasses] = useState('90');
+  const [perDay, setPerDay] = useState('1');
+
+  useEffect(() => {
+    if (!visible || !subjectId) return;
+    setMode(existingConfig?.tracking_mode ?? 'topic_based');
+    setCourseName(existingConfig?.course_name ?? (subjectId === 'Maths' ? 'Maths Hero' : `${subjectId} Course`));
+    setTotalClasses(String(existingConfig?.total_classes ?? 90));
+    setPerDay(String(existingConfig?.classes_per_day ?? 1));
+  }, [visible, subjectId, existingConfig]);
+
+  return (
+    <SheetModal
+      visible={visible}
+      title={`Customize ${subjectId ?? 'Subject'}`}
+      onClose={onClose}
+    >
+      <View style={styles.body}>
+        <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Tracking Mode</Text>
+        <View style={styles.row}>
+          {(
+            [
+              ['topic_based', 'Topic-Based'],
+              ['class_based', 'Class-Based'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = mode === id;
+            return (
+              <Pressable
+                key={id}
+                onPress={() => setMode(id)}
+                style={[
+                  styles.segBtn,
+                  {
+                    borderColor: active ? t.ink : t.rule,
+                    backgroundColor: active ? t.ink : 'transparent',
+                  },
+                ]}
+              >
+                <Text style={[styles.segText, { color: active ? '#FFFFFF' : t.text }]}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {mode === 'class_based' ? (
+          <>
+            <View style={styles.field}>
+              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Course Name</Text>
+              <TextInput
+                value={courseName}
+                onChangeText={setCourseName}
+                placeholder="e.g. Maths Hero"
+                placeholderTextColor={t.soft}
+                style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+              />
+            </View>
+            <View style={styles.row}>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Total Classes</Text>
+                <TextInput
+                  value={totalClasses}
+                  onChangeText={setTotalClasses}
+                  keyboardType="number-pad"
+                  style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
+                />
+              </View>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Classes / Day</Text>
+                <TextInput
+                  value={perDay}
+                  onChangeText={setPerDay}
+                  keyboardType="number-pad"
+                  style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
+                />
+              </View>
+            </View>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+              Existing completed classes, notes, PDFs, and topic tags are always preserved when resizing.
+            </Text>
+          </>
+        ) : (
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+            Schedules sequential syllabus topics sorted by pts/hr yield across weekday blocks.
+          </Text>
+        )}
+
+        <Pressable
+          onPress={() => {
+            if (!subjectId) return;
+            configureSubjectMode({
+              subjectId,
+              trackingMode: mode,
+              courseName,
+              totalClasses: Number(totalClasses) || 90,
+              classesPerDay: Number(perDay) || 1,
+            });
+            onClose();
+          }}
+          style={[styles.primaryBtn, { backgroundColor: t.donebg }]}
+        >
+          <Text style={styles.primaryText}>Save Mode</Text>
+        </Pressable>
+
+        {subjectId ? (
+          <Pressable
+            onPress={() => {
+              onClose();
+              onAddTopic(subjectId);
+            }}
+            style={[styles.outlineBtn, { borderColor: t.rule }]}
+          >
+            <Text style={[styles.segText, { color: t.ink }]}>+ Add Custom Topic to {subjectId}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </SheetModal>
+  );
+}
+
+export function TopicEditorSheet({
+  visible,
+  mode,
+  defaultSubject,
+  subjects,
+  topic,
+  isDeltaInitial,
+  onClose,
+}: {
+  visible: boolean;
+  mode: 'CREATE' | 'EDIT';
+  defaultSubject: string;
+  subjects: string[];
+  topic: DbCanonicalTopicRow | null;
+  isDeltaInitial?: boolean;
+  onClose: () => void;
+}) {
+  const t = useTokens();
+  const addCustomTopic = useExamStore((s) => s.addCustomTopic);
+  const updateTopicDetails = useExamStore((s) => s.updateTopicDetails);
+  const moveTopicPriority = useExamStore((s) => s.moveTopicPriority);
+  const deleteCustomTopic = useExamStore((s) => s.deleteCustomTopic);
+
+  const [title, setTitle] = useState('');
+  const [subject, setSubject] = useState(defaultSubject);
+  const [yieldMarks, setYieldMarks] = useState('3');
+  const [estHours, setEstHours] = useState('3');
+  const [subtopicsText, setSubtopicsText] = useState('');
+  const [courseGuidance, setCourseGuidance] = useState('');
+  const [isHighYield, setIsHighYield] = useState(false);
+  const [isDelta, setIsDelta] = useState(false);
+  const [skipped, setSkipped] = useState(0);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (mode === 'EDIT' && topic) {
+      setTitle(topic.title);
+      setSubject(topic.subject);
+      setYieldMarks(String(topic.yield_marks));
+      setEstHours(String(topic.est_hours));
+      try {
+        const arr = JSON.parse(topic.subtopics_json || '[]') as string[];
+        setSubtopicsText(arr.join('\n'));
+      } catch {
+        setSubtopicsText('');
+      }
+      setCourseGuidance(topic.course_guidance ?? '');
+      setIsHighYield(topic.is_high_yield === 1);
+      setIsDelta(Boolean(isDeltaInitial));
+      setSkipped(topic.skipped);
+    } else {
+      setTitle('');
+      setSubject(defaultSubject || subjects[0] || 'Computers');
+      setYieldMarks('3');
+      setEstHours('3');
+      setSubtopicsText('');
+      setCourseGuidance('');
+      setIsHighYield(false);
+      setIsDelta(false);
+      setSkipped(0);
+    }
+  }, [visible, mode, topic, defaultSubject, subjects, isDeltaInitial]);
+
+  const handleSave = () => {
+    if (!title.trim()) {
+      Alert.alert('Title required', 'Enter a topic name.');
+      return;
+    }
+    const subtopics = subtopicsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (mode === 'EDIT' && topic) {
+      updateTopicDetails({
+        topicId: topic.id,
+        title,
+        subject,
+        yieldMarks: Number(yieldMarks) || topic.yield_marks,
+        estHours: Number(estHours) || topic.est_hours,
+        subtopics,
+        courseGuidance: courseGuidance.trim() || null,
+        isHighYield,
+        isDelta,
+        skipped,
+      });
+    } else {
+      addCustomTopic({
+        title,
+        subject,
+        yieldMarks: Number(yieldMarks) || 3,
+        estHours: Number(estHours) || 3,
+        subtopics,
+        courseGuidance: courseGuidance.trim() || null,
+        isHighYield,
+        isDelta,
+      });
+    }
+    onClose();
+  };
+
+  return (
+    <SheetModal
+      visible={visible}
+      title={mode === 'EDIT' ? 'Edit Topic' : 'Add Custom Topic'}
+      onClose={onClose}
+    >
+      <View style={styles.body}>
+        <View style={styles.field}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Topic Title</Text>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="e.g. J&K Panchayati Raj Act 1989"
+            placeholderTextColor={t.soft}
+            style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Subject</Text>
+          <View style={styles.wrapRow}>
+            {subjects.map((sub) => {
+              const active = subject === sub;
+              return (
+                <Pressable
+                  key={sub}
+                  onPress={() => setSubject(sub)}
+                  style={[
+                    styles.chip,
+                    { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
+                  ]}
+                >
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                    {sub}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <View style={[styles.field, styles.flex1]}>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Marks Weightage</Text>
+            <TextInput
+              value={yieldMarks}
+              onChangeText={setYieldMarks}
+              keyboardType="decimal-pad"
+              style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
+            />
+          </View>
+          <View style={[styles.field, styles.flex1]}>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Est. Hours</Text>
+            <TextInput
+              value={estHours}
+              onChangeText={setEstHours}
+              keyboardType="decimal-pad"
+              style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <Pressable
+            onPress={() => setIsHighYield((v) => !v)}
+            style={[styles.segBtn, { borderColor: isHighYield ? t.ink : t.rule, backgroundColor: isHighYield ? t.wash : 'transparent' }]}
+          >
+            <Text style={[styles.segText, { color: isHighYield ? t.ink : t.text }]}>
+              {isHighYield ? 'High-Yield ✓' : 'High-Yield'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setIsDelta((v) => !v)}
+            style={[styles.segBtn, { borderColor: isDelta ? t.rose : t.rule, backgroundColor: isDelta ? t.wash : 'transparent' }]}
+          >
+            <Text style={[styles.segText, { color: isDelta ? t.rose : t.text }]}>
+              {isDelta ? 'Exam-Delta ✓' : 'Exam-Delta'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {mode === 'EDIT' && topic ? (
+          <View style={styles.row}>
+            <Pressable
+              onPress={() => moveTopicPriority(topic.id, 'UP')}
+              style={[styles.segBtn, { borderColor: t.rule }]}
+            >
+              <Text style={[styles.segText, { color: t.text }]}>↑ Priority</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => moveTopicPriority(topic.id, 'DOWN')}
+              style={[styles.segBtn, { borderColor: t.rule }]}
+            >
+              <Text style={[styles.segText, { color: t.text }]}>↓ Priority</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSkipped((v) => (v === 1 ? 0 : 1))}
+              style={[styles.segBtn, { borderColor: skipped === 1 ? t.rose : t.rule }]}
+            >
+              <Text style={[styles.segText, { color: skipped === 1 ? t.rose : t.text }]}>
+                {skipped === 1 ? 'Restore' : 'Skip'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={styles.field}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Subtopics (one per line)</Text>
+          <TextInput
+            value={subtopicsText}
+            onChangeText={setSubtopicsText}
+            multiline
+            placeholder={'Section 1\nSection 2\nKey Amendments'}
+            placeholderTextColor={t.soft}
+            style={[styles.input, styles.multiInput, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Course / Keep-Skip note</Text>
+          <TextInput
+            value={courseGuidance}
+            onChangeText={setCourseGuidance}
+            placeholder="e.g. KEEP — Chapter 4"
+            placeholderTextColor={t.soft}
+            style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+          />
+        </View>
+
+        <Pressable onPress={handleSave} style={[styles.primaryBtn, { backgroundColor: t.donebg }]}>
+          <Text style={styles.primaryText}>{mode === 'EDIT' ? 'Save Changes' : 'Add Topic'}</Text>
+        </Pressable>
+
+        {mode === 'EDIT' && topic && (topic.is_custom ?? 0) === 1 ? (
+          <Pressable
+            onPress={() => {
+              Alert.alert('Delete custom topic?', `Remove "${topic.title}" permanently?`, [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete',
+                  style: 'destructive',
+                  onPress: () => {
+                    deleteCustomTopic(topic.id);
+                    onClose();
+                  },
+                },
+              ]);
+            }}
+            style={[styles.outlineBtn, { borderColor: t.rose }]}
+          >
+            <Text style={[styles.segText, { color: t.rose }]}>Delete Custom Topic</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </SheetModal>
+  );
+}
+
+export function StudyBlockEditorSheet({
+  visible,
+  mode,
+  defaultDayIndex,
+  subjects,
+  block,
+  onClose,
+}: {
+  visible: boolean;
+  mode: 'CREATE' | 'EDIT';
+  defaultDayIndex: number;
+  subjects: string[];
+  block: DbStudyBlockRow | null;
+  onClose: () => void;
+}) {
+  const t = useTokens();
+  const addCustomStudyBlock = useExamStore((s) => s.addCustomStudyBlock);
+  const updateStudyBlock = useExamStore((s) => s.updateStudyBlock);
+  const deleteStudyBlock = useExamStore((s) => s.deleteStudyBlock);
+
+  const [title, setTitle] = useState('');
+  const [subject, setSubject] = useState(subjects[0] ?? 'Computers');
+  const [mins, setMins] = useState('45');
+  const [dayIndex, setDayIndex] = useState(String(defaultDayIndex));
+
+  useEffect(() => {
+    if (!visible) return;
+    if (mode === 'EDIT' && block) {
+      setTitle(block.title);
+      setSubject(block.subject);
+      setMins(String(block.mins));
+      setDayIndex(String(block.day_index));
+    } else {
+      setTitle('');
+      setSubject(subjects[0] ?? 'Computers');
+      setMins('45');
+      setDayIndex(String(defaultDayIndex));
+    }
+  }, [visible, mode, block, defaultDayIndex, subjects]);
+
+  return (
+    <SheetModal
+      visible={visible}
+      title={mode === 'EDIT' ? 'Edit Study Block' : `Add Block (Day ${defaultDayIndex})`}
+      onClose={onClose}
+    >
+      <View style={styles.body}>
+        <View style={styles.field}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Block Title</Text>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="e.g. Revision: Excel Formulas + 20 PYQs"
+            placeholderTextColor={t.soft}
+            style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+          />
+        </View>
+
+        <View style={styles.field}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Subject</Text>
+          <View style={styles.wrapRow}>
+            {subjects.map((sub) => {
+              const active = subject === sub;
+              return (
+                <Pressable
+                  key={sub}
+                  onPress={() => setSubject(sub)}
+                  style={[
+                    styles.chip,
+                    { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
+                  ]}
+                >
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                    {sub}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.row}>
+          <View style={[styles.field, styles.flex1]}>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Minutes</Text>
+            <TextInput
+              value={mins}
+              onChangeText={setMins}
+              keyboardType="number-pad"
+              style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
+            />
+          </View>
+          <View style={[styles.field, styles.flex1]}>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Day #</Text>
+            <TextInput
+              value={dayIndex}
+              onChangeText={setDayIndex}
+              keyboardType="number-pad"
+              style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
+            />
+          </View>
+        </View>
+
+        <View style={styles.wrapRow}>
+          {[20, 30, 45, 60, 90].map((m) => (
+            <Pressable
+              key={m}
+              onPress={() => setMins(String(m))}
+              style={[styles.chip, { borderColor: Number(mins) === m ? t.ink : t.rule }]}
+            >
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: Number(mins) === m ? t.ink : t.text }}>
+                {m}m
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <Pressable
+          onPress={() => {
+            if (mode === 'EDIT' && block) {
+              updateStudyBlock({
+                blockId: block.id,
+                title,
+                subject,
+                mins: Number(mins) || block.mins,
+                dayIndex: Number(dayIndex) || block.day_index,
+              });
+            } else {
+              addCustomStudyBlock({
+                dayIndex: Number(dayIndex) || defaultDayIndex,
+                subject,
+                title,
+                mins: Number(mins) || 45,
+              });
+            }
+            onClose();
+          }}
+          style={[styles.primaryBtn, { backgroundColor: t.donebg }]}
+        >
+          <Text style={styles.primaryText}>{mode === 'EDIT' ? 'Save Block' : 'Add Block'}</Text>
+        </Pressable>
+
+        {mode === 'EDIT' && block ? (
+          <Pressable
+            onPress={() => {
+              deleteStudyBlock(block.id);
+              onClose();
+            }}
+            style={[styles.outlineBtn, { borderColor: t.rose }]}
+          >
+            <Text style={[styles.segText, { color: t.rose }]}>Delete Block</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </SheetModal>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: { gap: 14 },
+  row: { flexDirection: 'row', gap: 8 },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  flex1: { flex: 1 },
+  field: { gap: 6 },
+  segBtn: { flex: 1, height: 42, borderWidth: RULE_WIDTH, alignItems: 'center', justifyContent: 'center' },
+  segText: { fontFamily: ANEK_FONTS.bold, fontSize: 13 },
+  chip: { borderWidth: RULE_WIDTH, paddingHorizontal: 10, paddingVertical: 6 },
+  input: { borderWidth: RULE_WIDTH, paddingHorizontal: 12, paddingVertical: 10, fontFamily: ANEK_FONTS.regular, fontSize: 15 },
+  multiInput: { minHeight: 88, textAlignVertical: 'top' },
+  primaryBtn: { height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 15, color: '#FFFFFF' },
+  outlineBtn: { height: 42, borderWidth: RULE_WIDTH, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+});

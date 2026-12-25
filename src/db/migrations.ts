@@ -1,0 +1,368 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+const MIGRATION_V1 = `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  is_dated INTEGER NOT NULL,
+  start_date TEXT,
+  exam_date TEXT,
+  pace_weeks INTEGER NOT NULL,
+  emergency_mode INTEGER NOT NULL DEFAULT 0,
+  taper_days INTEGER NOT NULL DEFAULT 10,
+  total_questions INTEGER NOT NULL DEFAULT 80,
+  max_marks INTEGER NOT NULL DEFAULT 80,
+  pos_mark REAL NOT NULL DEFAULT 1,
+  neg_mark REAL NOT NULL DEFAULT 0.25,
+  target_cutoff REAL NOT NULL DEFAULT 68,
+  typing_benchmark_wpm INTEGER NOT NULL DEFAULT 35,
+  subjects_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS canonical_topics (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  yield_marks REAL NOT NULL,
+  est_hours REAL NOT NULL,
+  mastery_status TEXT NOT NULL DEFAULT 'TODO',
+  skipped INTEGER NOT NULL DEFAULT 0,
+  pdf_uri TEXT,
+  pdf_page INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS workspace_topics (
+  workspace_id TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  is_delta INTEGER NOT NULL DEFAULT 0,
+  exam_weight REAL NOT NULL DEFAULT 1,
+  PRIMARY KEY (workspace_id, topic_id)
+);
+
+CREATE TABLE IF NOT EXISTS study_blocks (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  day_index INTEGER NOT NULL,
+  topic_id TEXT,
+  title TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  mins INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  completed_at INTEGER,
+  pushed_from_day INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_blocks_ws_day ON study_blocks (workspace_id, day_index);
+
+CREATE TABLE IF NOT EXISTS vocab_daily (
+  date_iso TEXT PRIMARY KEY,
+  words_count INTEGER NOT NULL DEFAULT 0,
+  idioms_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS cheat_sheets (
+  subject_id TEXT PRIMARY KEY,
+  markdown_content TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fsrs_cards (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  photo_uri TEXT,
+  stability REAL NOT NULL,
+  difficulty REAL NOT NULL,
+  due_at INTEGER NOT NULL,
+  reps INTEGER NOT NULL,
+  lapses INTEGER NOT NULL,
+  state INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_fsrs_due ON fsrs_cards (due_at);
+
+CREATE TABLE IF NOT EXISTS mock_attempts (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  taken_at INTEGER NOT NULL,
+  score REAL NOT NULL,
+  max_marks REAL NOT NULL,
+  pass1_sec INTEGER NOT NULL,
+  pass2_sec INTEGER NOT NULL,
+  sure_correct INTEGER NOT NULL,
+  sure_total INTEGER NOT NULL,
+  fifty_correct INTEGER NOT NULL,
+  fifty_total INTEGER NOT NULL,
+  guess_correct INTEGER NOT NULL,
+  guess_total INTEGER NOT NULL,
+  autopsy_json TEXT NOT NULL,
+  sectional_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS typing_sessions (
+  id TEXT PRIMARY KEY,
+  taken_at INTEGER NOT NULL,
+  mode TEXT NOT NULL,
+  strict_no_backspace INTEGER NOT NULL,
+  net_wpm REAL NOT NULL,
+  accuracy REAL NOT NULL,
+  weak_keys_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS telemetry_sessions (
+  id TEXT PRIMARY KEY,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER NOT NULL,
+  block_id TEXT,
+  completion_hour INTEGER NOT NULL,
+  completed INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_prefs (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`;
+
+function addColumnIfMissing(
+  db: SQLiteDatabase,
+  table: string,
+  column: string,
+  definition: string,
+): void {
+  const cols = db.getAllSync<{ name: string }>(`PRAGMA table_info(${table});`);
+  if (!cols.some((c) => c.name === column)) {
+    db.execSync(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
+const MIGRATION_V2_TABLES = `
+CREATE TABLE IF NOT EXISTS pyq_packs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  source_note TEXT,
+  imported_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pyq_questions (
+  id TEXT PRIMARY KEY,
+  pack_id TEXT NOT NULL,
+  workspace_ids_json TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  canonical_topic_id TEXT NOT NULL,
+  pyq_exam TEXT NOT NULL,
+  pyq_year INTEGER NOT NULL,
+  difficulty TEXT NOT NULL,
+  stem TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  correct_index INTEGER NOT NULL,
+  explanation TEXT NOT NULL,
+  shortcut_tip TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pyq_pack ON pyq_questions (pack_id);
+CREATE INDEX IF NOT EXISTS idx_pyq_topic ON pyq_questions (canonical_topic_id);
+
+CREATE TABLE IF NOT EXISTS pyq_attempt_items (
+  id TEXT PRIMARY KEY,
+  attempt_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  canonical_topic_id TEXT NOT NULL,
+  selected_index INTEGER,
+  is_correct INTEGER NOT NULL,
+  time_spent_sec INTEGER NOT NULL,
+  confidence TEXT NOT NULL,
+  pass_num INTEGER NOT NULL,
+  autopsy_bucket TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_pyq_attempt ON pyq_attempt_items (attempt_id);
+`;
+
+const MIGRATION_V3_TABLES = `
+CREATE TABLE IF NOT EXISTS pyq_passages (
+  id TEXT PRIMARY KEY,
+  pack_id TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  format TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body_markdown TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS atlas_chapters (
+  id TEXT PRIMARY KEY,
+  workspace_ids_json TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  canonical_topic_id TEXT,
+  title TEXT NOT NULL,
+  tag_label TEXT NOT NULL,
+  markdown_body TEXT NOT NULL,
+  high_yield_rank INTEGER NOT NULL DEFAULT 100
+);
+
+CREATE INDEX IF NOT EXISTS idx_atlas_subject ON atlas_chapters (subject);
+
+CREATE TABLE IF NOT EXISTS blackbook_items (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL,
+  term TEXT NOT NULL,
+  meaning TEXT NOT NULL,
+  synonyms_antonyms TEXT,
+  exam_example TEXT NOT NULL,
+  repeat_tier TEXT NOT NULL,
+  pass_level INTEGER NOT NULL DEFAULT 1,
+  reviewed_count INTEGER NOT NULL DEFAULT 0,
+  last_reviewed_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_bb_cat_pass ON blackbook_items (category, pass_level);
+
+CREATE TABLE IF NOT EXISTS search_documents (
+  doc_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  title TEXT NOT NULL,
+  snippet TEXT NOT NULL,
+  body TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_search_kind_title ON search_documents (kind, title);
+`;
+
+const MIGRATION_V4_TABLES = `
+CREATE TABLE IF NOT EXISTS subject_configs (
+  workspace_id TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  tracking_mode TEXT NOT NULL DEFAULT 'topic_based',
+  course_name TEXT NOT NULL DEFAULT '',
+  total_classes INTEGER NOT NULL DEFAULT 90,
+  classes_per_day INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (workspace_id, subject_id)
+);
+
+CREATE TABLE IF NOT EXISTS course_classes (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  class_number INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  revised INTEGER NOT NULL DEFAULT 0,
+  linked_topic_ids_json TEXT NOT NULL DEFAULT '[]',
+  pdf_uri TEXT,
+  pdf_page INTEGER,
+  completed_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_classes_ws_sub ON course_classes (workspace_id, subject_id, class_number);
+`;
+
+export function runMigrations(db: SQLiteDatabase): void {
+  db.execSync(
+    'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);',
+  );
+  const row = db.getFirstSync<{ version: number }>(
+    'SELECT MAX(version) as version FROM schema_migrations;',
+  );
+  let current = row?.version ?? 0;
+  if (current < 1) {
+    db.withTransactionSync(() => {
+      db.execSync(MIGRATION_V1);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        1,
+        Date.now(),
+      ]);
+    });
+    current = 1;
+  }
+  if (current < 2) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'workspaces', 'ncc_bonus', 'REAL NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'workspaces', 'sectional_locks_json', 'TEXT');
+      addColumnIfMissing(db, 'workspaces', 'section_weights_json', 'TEXT');
+      addColumnIfMissing(db, 'workspaces', 'urdu_paper2_enabled', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'canonical_topics', 'diagnostic_band', 'TEXT');
+      db.execSync(MIGRATION_V2_TABLES);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        2,
+        Date.now(),
+      ]);
+    });
+    current = 2;
+  }
+  if (current < 3) {
+    db.withTransactionSync(() => {
+      // canonical_topics v4 extensions
+      addColumnIfMissing(db, 'canonical_topics', 'subtopics_json', "TEXT NOT NULL DEFAULT '[]'");
+      addColumnIfMissing(db, 'canonical_topics', 'subtopics_done_json', "TEXT NOT NULL DEFAULT '[]'");
+      addColumnIfMissing(db, 'canonical_topics', 'pyq_frequency_label', 'TEXT');
+      addColumnIfMissing(db, 'canonical_topics', 'trap_2026_note', 'TEXT');
+      addColumnIfMissing(db, 'canonical_topics', 'course_guidance', 'TEXT');
+      // pyq_questions v4 extensions
+      addColumnIfMissing(db, 'pyq_questions', 'question_format', "TEXT NOT NULL DEFAULT 'SINGLE'");
+      addColumnIfMissing(db, 'pyq_questions', 'passage_id', 'TEXT');
+      addColumnIfMissing(db, 'pyq_questions', 'trap_clue', 'TEXT');
+      // fsrs_cards v4 extensions
+      addColumnIfMissing(db, 'fsrs_cards', 'canonical_topic_id', 'TEXT');
+      addColumnIfMissing(db, 'fsrs_cards', 'is_hypercorrection', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'fsrs_cards', 'trap_tag', 'TEXT');
+      // mock_attempts v4 extensions
+      addColumnIfMissing(db, 'mock_attempts', 'shift_difficulty', "TEXT NOT NULL DEFAULT 'MODERATE'");
+      addColumnIfMissing(db, 'mock_attempts', 'platform_percentile', 'REAL');
+      addColumnIfMissing(db, 'mock_attempts', 'unseen_easy_tail_count', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'mock_attempts', 'ckt_score', 'REAL');
+      // typing_sessions v4 extensions
+      addColumnIfMissing(db, 'typing_sessions', 'eval_profile', "TEXT NOT NULL DEFAULT 'JKSSB_JA'");
+      addColumnIfMissing(db, 'typing_sessions', 'full_mistakes', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'typing_sessions', 'half_mistakes', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'typing_sessions', 'error_pct', 'REAL NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'typing_sessions', 'key_depressions', 'INTEGER NOT NULL DEFAULT 0');
+
+      db.execSync(MIGRATION_V3_TABLES);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        3,
+        Date.now(),
+      ]);
+    });
+    // Capability-checked FTS5 virtual table (outside main ALTER tx so unsupported builds never roll back v3)
+    try {
+      db.execSync(
+        `CREATE VIRTUAL TABLE IF NOT EXISTS search_index_fts USING fts5(
+          doc_id UNINDEXED,
+          kind UNINDEXED,
+          subject UNINDEXED,
+          title,
+          body,
+          tokenize='unicode61'
+        );`,
+      );
+    } catch {
+      // Vendor SQLite without FTS5 falls back cleanly to search_documents LIKE queries
+    }
+    current = 3;
+  }
+  if (current < 4) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'canonical_topics', 'is_custom', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'canonical_topics', 'is_customized', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'canonical_topics', 'is_high_yield', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'canonical_topics', 'priority_order', 'INTEGER NOT NULL DEFAULT 100');
+      addColumnIfMissing(db, 'study_blocks', 'class_number', 'INTEGER');
+      addColumnIfMissing(db, 'study_blocks', 'is_custom', 'INTEGER NOT NULL DEFAULT 0');
+      db.execSync(MIGRATION_V4_TABLES);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        4,
+        Date.now(),
+      ]);
+    });
+  }
+}

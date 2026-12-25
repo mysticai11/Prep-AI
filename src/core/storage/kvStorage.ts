@@ -25,7 +25,7 @@ function getBackend() {
 }
 
 export function createNamespacedKvStorage(namespace: string): StateStorage {
-  const prefix = `examos.${namespace}.`;
+  const prefix = `kuon.${namespace}.`;
   return {
     getItem(name: string): string | null {
       const key = prefix + name;

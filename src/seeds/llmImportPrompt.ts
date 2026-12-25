@@ -1,4 +1,4 @@
-export const EXAMOS_LLM_EXTRACTION_PROMPT = `You are a competitive exam strategist. Convert the exam syllabus I paste below into valid JSON strictly matching this ExamOS schema (return JSON only, no markdown commentary):
+export const KUON_LLM_EXTRACTION_PROMPT = `You are a competitive exam strategist. Convert the exam syllabus I paste below into valid JSON strictly matching this Kuon schema (return JSON only, no markdown commentary):
 
 {
   "name": "Exam Name",

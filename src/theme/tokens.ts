@@ -1,166 +1,155 @@
-export type ThemeMode = 'LIGHT' | 'DARK';
+export type SwissThemeMode = 'LIGHT' | 'MIDNIGHT' | 'AMOLED';
 
-export interface ExamOsTokens {
-  mode: ThemeMode;
-  canvas: string;
-  surface: string;
-  subtle: string;
-  hairline: string;
-  text1: string;
-  text2: string;
-  muted: string;
-  accent: string;
-  accentSoft: string;
-  btnBg: string;
-  btnFg: string;
-  studioTop: string;
-  studioBot: string;
-  studioRim: string;
-  studioText: string;
-  studioSub: string;
-  studioAccent: string;
-  success: string;
-  warn: string;
-  danger: string;
-  charts: {
-    comp: string;
-    math: string;
-    eng: string;
-    gk: string;
-  };
-  radius: {
-    control: number;
-    card: number;
-    studio: number;
-    sheet: number;
-    full: number;
-  };
-  space: {
-    xs: number;
-    sm: number;
-    md: number;
-    lg: number;
-    xl: number;
-  };
+export interface SwissTokens {
+  mode: SwissThemeMode;
+  paper: string;
+  text: string;
+  soft: string;
+  ink: string;
+  rose: string;
+  rule: string;
+  line: string;
+  wash: string;
+  donebg: string;
+  // Fixed semantic tokens across all 3 themes
+  nextBg: '#B4265A';
+  nextFg: '#FFFFFF';
+  doneFg: '#FFFFFF';
+  startPillBg: '#FFFFFF';
+  startPillFg: '#9E1E50';
+  scrim: 'rgba(5, 7, 24, 0.55)';
+  isDark: boolean;
 }
 
-export const LIGHT_TOKENS: ExamOsTokens = {
+export const LIGHT_SWISS: SwissTokens = {
   mode: 'LIGHT',
-  canvas: '#F7F8F7',
-  surface: '#FFFFFF',
-  subtle: '#ECEFED',
-  hairline: 'rgba(0, 0, 0, 0.07)',
-  text1: '#090B0C',
-  text2: '#52525B',
-  muted: '#71717A',
-  accent: '#0F766E',
-  accentSoft: 'rgba(15, 118, 110, 0.10)',
-  btnBg: '#0F766E',
-  btnFg: '#FFFFFF',
-  studioTop: '#FFFFFF',
-  studioBot: '#F9FBFA',
-  studioRim: 'rgba(0, 0, 0, 0.08)',
-  studioText: '#090B0C',
-  studioSub: '#52525B',
-  studioAccent: '#0F766E',
-  success: '#0F766E',
-  warn: '#D97706',
-  danger: '#DC2626',
-  charts: {
-    comp: '#0F766E',
-    math: '#2563EB',
-    eng: '#6366F1',
-    gk: '#D97706',
-  },
-  radius: {
-    control: 10,
-    card: 16,
-    studio: 20,
-    sheet: 24,
-    full: 9999,
-  },
-  space: {
-    xs: 4,
-    sm: 8,
-    md: 16,
-    lg: 20,
-    xl: 24,
-  },
+  paper: '#FFFFFF',
+  text: '#0D1030',
+  soft: '#464C73',
+  ink: '#2436B8',
+  rose: '#B4265A',
+  rule: '#0D1030',
+  line: '#D8DBF0',
+  wash: '#F1F2FB',
+  donebg: '#2B3FCB',
+  nextBg: '#B4265A',
+  nextFg: '#FFFFFF',
+  doneFg: '#FFFFFF',
+  startPillBg: '#FFFFFF',
+  startPillFg: '#9E1E50',
+  scrim: 'rgba(5, 7, 24, 0.55)',
+  isDark: false,
 };
 
-export const DARK_TOKENS: ExamOsTokens = {
-  mode: 'DARK',
-  canvas: '#090B0C',
-  surface: '#111417',
-  subtle: '#181C20',
-  hairline: 'rgba(255, 255, 255, 0.08)',
-  text1: '#F4F4F5',
-  text2: '#9CA3AF',
-  muted: '#71717A',
-  accent: '#14B8A6',
-  accentSoft: 'rgba(20, 184, 166, 0.14)',
-  btnBg: '#14B8A6',
-  btnFg: '#061311',
-  studioTop: '#13171B',
-  studioBot: '#0E1114',
-  studioRim: 'rgba(255, 255, 255, 0.10)',
-  studioText: '#F4F4F5',
-  studioSub: '#9CA3AF',
-  studioAccent: '#14B8A6',
-  success: '#14B8A6',
-  warn: '#F59E0B',
-  danger: '#EF4444',
-  charts: {
-    comp: '#14B8A6',
-    math: '#60A5FA',
-    eng: '#818CF8',
-    gk: '#F59E0B',
-  },
-  radius: {
-    control: 10,
-    card: 16,
-    studio: 20,
-    sheet: 24,
-    full: 9999,
-  },
-  space: {
-    xs: 4,
-    sm: 8,
-    md: 16,
-    lg: 20,
-    xl: 24,
-  },
+export const MIDNIGHT_SWISS: SwissTokens = {
+  mode: 'MIDNIGHT',
+  paper: '#0B0F2A',
+  text: '#F7F8FF',
+  soft: '#B8BEE6',
+  ink: '#B6C7FF',
+  rose: '#FF94B7',
+  rule: '#495294',
+  line: '#283063',
+  wash: '#171D48',
+  donebg: '#2A3796',
+  nextBg: '#B4265A',
+  nextFg: '#FFFFFF',
+  doneFg: '#FFFFFF',
+  startPillBg: '#FFFFFF',
+  startPillFg: '#9E1E50',
+  scrim: 'rgba(5, 7, 24, 0.55)',
+  isDark: true,
 };
 
-export const FONTS = {
-  regular: 'PlusJakartaSans_400Regular',
-  medium: 'PlusJakartaSans_500Medium',
-  semibold: 'PlusJakartaSans_600SemiBold',
-  mono: 'IBMPlexMono_400Regular',
-  monoMedium: 'IBMPlexMono_500Medium',
+export const AMOLED_SWISS: SwissTokens = {
+  mode: 'AMOLED',
+  paper: '#000000',
+  text: '#FFFFFF',
+  soft: '#B2B8DE',
+  ink: '#8FA8FF',
+  rose: '#FF78A8',
+  rule: '#3B4275',
+  line: '#1F2445',
+  wash: '#0E122B',
+  donebg: '#2434A8',
+  nextBg: '#B4265A',
+  nextFg: '#FFFFFF',
+  doneFg: '#FFFFFF',
+  startPillBg: '#FFFFFF',
+  startPillFg: '#9E1E50',
+  scrim: 'rgba(5, 7, 24, 0.55)',
+  isDark: true,
+};
+
+export function getSwissTokens(mode: SwissThemeMode): SwissTokens {
+  if (mode === 'MIDNIGHT') return MIDNIGHT_SWISS;
+  if (mode === 'AMOLED') return AMOLED_SWISS;
+  return LIGHT_SWISS;
+}
+
+export const ANEK_FONTS = {
+  regular: 'AnekLatin_400Regular',
+  medium: 'AnekLatin_500Medium',
+  semibold: 'AnekLatin_600SemiBold',
+  bold: 'AnekLatin_700Bold',
+  condensedBold: 'AnekLatinCondensed_700Bold',
 } as const;
 
-export const TYPE = {
-  heroTelemetry: {
-    fontFamily: FONTS.semibold,
-    fontSize: 40,
-    letterSpacing: -1.2,
+export const SWISS_TYPE = {
+  wordmark: {
+    fontFamily: ANEK_FONTS.condensedBold,
+    fontSize: 28,
+    letterSpacing: 0.9,
+    lineHeight: 30,
+  },
+  headerTitle: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 21,
+    letterSpacing: -0.4,
+    lineHeight: 26,
+  },
+  progressCount: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 34,
+    letterSpacing: -0.8,
+    lineHeight: 38,
     fontVariant: ['tabular-nums'] as ['tabular-nums'],
   },
-  sectionLabel: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase' as const,
+  blockTitle: {
+    fontFamily: ANEK_FONTS.semibold,
+    fontSize: 18,
+    letterSpacing: -0.35,
+    lineHeight: 23,
   },
-  taskTitle: {
-    fontFamily: FONTS.medium,
+  dayNum: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 16,
+    letterSpacing: -0.2,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'] as ['tabular-nums'],
+  },
+  tabularClock: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 56,
+    letterSpacing: -1.0,
+    fontVariant: ['tabular-nums'] as ['tabular-nums'],
+  },
+  body: {
+    fontFamily: ANEK_FONTS.regular,
     fontSize: 15,
-    lineHeight: 21,
+    lineHeight: 22,
   },
-  taskSub: {
-    fontFamily: FONTS.regular,
+  meta: {
+    fontFamily: ANEK_FONTS.medium,
     fontSize: 13,
     lineHeight: 18,
   },
+  eyebrow: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.7,
+    lineHeight: 16,
+  },
 } as const;
+
+export const RULE_WIDTH = 1.5;

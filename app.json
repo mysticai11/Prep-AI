@@ -1,25 +1,26 @@
 {
   "expo": {
-    "name": "ExamOS",
-    "slug": "examos",
-    "scheme": "examos",
+    "name": "Kuon",
+    "slug": "kuon",
+    "scheme": "kuon",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
-      "image": "./assets/images/adaptive-icon.png",
+      "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#13161A"
+      "backgroundColor": "#0B0F2A"
     },
     "ios": {
       "supportsTablet": true
     },
     "android": {
-      "package": "com.personal.examos",
+      "package": "com.personal.kuon",
       "adaptiveIcon": {
-        "backgroundColor": "#13161A",
-        "foregroundImage": "./assets/images/adaptive-icon.png"
+        "backgroundColor": "#0B0F2A",
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "monochromeImage": "./assets/images/monochrome-icon.png"
       },
       "predictiveBackGestureEnabled": true
     },

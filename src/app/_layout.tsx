@@ -1,54 +1,41 @@
 import React, { useEffect } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import {
+  AnekLatin_400Regular,
+  AnekLatin_500Medium,
+  AnekLatin_600SemiBold,
+  AnekLatin_700Bold,
+  useFonts,
+} from '@expo-google-fonts/anek-latin';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import {
-  PlusJakartaSans_400Regular,
-  PlusJakartaSans_500Medium,
-  PlusJakartaSans_600SemiBold,
-  useFonts,
-} from '@expo-google-fonts/plus-jakarta-sans';
-import {
-  IBMPlexMono_400Regular,
-  IBMPlexMono_500Medium,
-} from '@expo-google-fonts/ibm-plex-mono';
-import { FocusOverlay } from '../components/FocusOverlay';
-import { useCoreStore } from '../stores/useCoreStore';
-import { useTimerStore } from '../stores/useTimerStore';
+import { SakugaOverlay } from '../components/SakugaOverlay';
+import { useExamStore } from '../stores/useExamStore';
+import { useSakugaStore } from '../stores/useSakugaStore';
 import { ThemeProvider, useTokens } from '../theme/ThemeProvider';
-import { FONTS } from '../theme/tokens';
+import { ANEK_FONTS, getSwissTokens, RULE_WIDTH } from '../theme/tokens';
 
 class StartupErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { error: Error | null }
 > {
-  state: { error: Error | null } = { error: null };
-
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
-
   render() {
     if (this.state.error) {
       return (
-        <View style={{ flex: 1, backgroundColor: '#0A0E10', padding: 24, justifyContent: 'center' }}>
-          <Text style={{ color: '#FB7185', fontSize: 18, fontWeight: '600', marginBottom: 8 }}>
-            ExamOS hit a startup error
-          </Text>
-          <ScrollView style={{ maxHeight: 360 }}>
-            <Text selectable style={{ color: '#EEF2F5', fontSize: 13, lineHeight: 20 }}>
-              {String(this.state.error.message || this.state.error)}
-              {'\n\n'}
-              {String(this.state.error.stack || '')}
-            </Text>
-          </ScrollView>
-          <Pressable
-            onPress={() => this.setState({ error: null })}
-            style={{ marginTop: 18, backgroundColor: '#0F766E', padding: 14, borderRadius: 12, alignItems: 'center' }}
-          >
-            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '600' }}>Try again</Text>
+        <View style={errStyles.wrap}>
+          <Text style={errStyles.title}>Kuon hit a startup error</Text>
+          <Text style={errStyles.msg}>{this.state.error.message}</Text>
+          <Pressable onPress={() => this.setState({ error: null })} style={errStyles.btn}>
+            <Text style={errStyles.btnText}>Try again</Text>
           </Pressable>
         </View>
       );
@@ -57,46 +44,46 @@ class StartupErrorBoundary extends React.Component<
   }
 }
 
+const errStyles = StyleSheet.create({
+  wrap: { flex: 1, backgroundColor: '#0B0F2A', padding: 24, justifyContent: 'center', gap: 16 },
+  title: { fontSize: 20, fontWeight: '700', color: '#FF8FB3' },
+  msg: { fontSize: 13, color: '#F2F3FF', lineHeight: 20 },
+  btn: { backgroundColor: '#2B3FCB', paddingVertical: 14, borderRadius: 24, alignItems: 'center' },
+  btnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+});
+
 function RootShell() {
   const t = useTokens();
-  const lastToast = useCoreStore((s) => s.lastToast);
-  const lastDeferredTask = useCoreStore((s) => s.lastDeferredTask);
-  const clearToast = useCoreStore((s) => s.clearToast);
-  const undoLastDefer = useCoreStore((s) => s.undoLastDefer);
-  const checkRunawayOnResume = useTimerStore((s) => s.checkRunawayOnResume);
+  const toastMessage = useExamStore((s) => s.toastMessage);
+  const lastUndoPush = useExamStore((s) => s.lastUndoPush);
+  const clearToast = useExamStore((s) => s.clearToast);
+  const undoLastPush = useExamStore((s) => s.undoLastPush);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') checkRunawayOnResume();
-    });
-    return () => sub.remove();
-  }, [checkRunawayOnResume]);
-
-  useEffect(() => {
-    if (!lastToast) return;
-    const id = setTimeout(clearToast, 3200);
+    if (!toastMessage) return;
+    const id = setTimeout(clearToast, 3400);
     return () => clearTimeout(id);
-  }, [lastToast, clearToast]);
+  }, [toastMessage, clearToast]);
 
   return (
-    <View style={[styles.flex, { backgroundColor: t.canvas }]}>
-      <StatusBar style={t.mode === 'DARK' ? 'light' : 'dark'} />
+    <View style={[styles.flex, { backgroundColor: t.paper }]}>
+      <StatusBar style={t.isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
         <Stack.Screen name="(tabs)" />
       </Stack>
-      <FocusOverlay />
-      {lastToast ? (
-        <View style={[styles.toast, { backgroundColor: t.surface, borderColor: t.hairline }]}>
-          <Pressable onPress={clearToast} style={styles.toastTextWrap}>
-            <Text style={[styles.toastText, { color: t.text1 }]}>{lastToast}</Text>
+      <SakugaOverlay />
+      {toastMessage ? (
+        <View style={[styles.toast, { backgroundColor: t.paper, borderColor: t.rule }]}>
+          <Pressable onPress={clearToast} style={styles.flex}>
+            <Text style={[styles.toastText, { color: t.text }]}>{toastMessage}</Text>
           </Pressable>
-          {lastDeferredTask ? (
+          {lastUndoPush ? (
             <Pressable
-              onPress={undoLastDefer}
+              onPress={undoLastPush}
+              style={[styles.undoBtn, { backgroundColor: t.ink }]}
               hitSlop={8}
-              style={[styles.undoBtn, { backgroundColor: t.accentSoft }]}
             >
-              <Text style={[styles.undoText, { color: t.accent }]}>Undo</Text>
+              <Text style={styles.undoText}>Undo</Text>
             </Pressable>
           ) : null}
         </View>
@@ -107,20 +94,47 @@ function RootShell() {
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
-    PlusJakartaSans_400Regular,
-    PlusJakartaSans_500Medium,
-    PlusJakartaSans_600SemiBold,
-    IBMPlexMono_400Regular,
-    IBMPlexMono_500Medium,
+    AnekLatin_400Regular,
+    AnekLatin_500Medium,
+    AnekLatin_600SemiBold,
+    AnekLatin_700Bold,
+    AnekLatinCondensed_700Bold: require('../../assets/fonts/AnekLatinCondensed_700Bold.ttf'),
   });
 
-  if (!fontsLoaded) return null;
+  const theme = useExamStore((s) => s.theme);
+  const hydrated = useExamStore((s) => s.hydrated);
+  const hydrate = useExamStore((s) => s.hydrate);
+  const hydrateSakuga = useSakugaStore((s) => s.hydratePrefs);
+
+  useEffect(() => {
+    hydrate();
+    hydrateSakuga();
+  }, [hydrate, hydrateSakuga]);
+
+  if (!fontsLoaded || !hydrated) {
+    const tokens = getSwissTokens(theme);
+    return (
+      <View
+        style={[
+          styles.flex,
+          { backgroundColor: tokens.paper, alignItems: 'center', justifyContent: 'center', gap: 10 },
+        ]}
+      >
+        <Text style={{ fontSize: 28, fontWeight: '800', letterSpacing: 2, color: tokens.rose }}>
+          KUON
+        </Text>
+        <Text style={{ fontSize: 13, fontWeight: '600', color: tokens.soft }}>
+          Loading your study plan…
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <StartupErrorBoundary>
       <GestureHandlerRootView style={styles.flex}>
         <SafeAreaProvider>
-          <ThemeProvider>
+          <ThemeProvider mode={theme}>
             <RootShell />
           </ThemeProvider>
         </SafeAreaProvider>
@@ -133,32 +147,29 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   toast: {
     position: 'absolute',
-    bottom: 82,
-    left: 20,
-    right: 20,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    bottom: 78,
+    left: 16,
+    right: 16,
+    borderWidth: RULE_WIDTH,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
-  toastTextWrap: {
-    flex: 1,
-  },
   toastText: {
-    fontFamily: FONTS.medium,
+    fontFamily: ANEK_FONTS.medium,
     fontSize: 13,
   },
   undoBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
   },
   undoText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: ANEK_FONTS.bold,
     fontSize: 12,
+    color: '#FFFFFF',
   },
 });

@@ -18,7 +18,7 @@ import type {
 export const BackupEnvelopeSchema = z.object({
   schemaVersion: z.literal(1),
   exportedAtIso: z.string().min(1),
-  appName: z.literal('ExamOS'),
+  appName: z.literal('Kuon'),
   core: z.object({
     activeProfileId: z.string().min(1),
     theme: z.enum(['LIGHT', 'DARK']),
@@ -43,7 +43,7 @@ export const BackupEnvelopeSchema = z.object({
 export interface PortableBackupPayload {
   schemaVersion: 1;
   exportedAtIso: string;
-  appName: 'ExamOS';
+  appName: 'Kuon';
   core: {
     activeProfileId: string;
     theme: 'LIGHT' | 'DARK';
@@ -68,7 +68,7 @@ export interface PortableBackupPayload {
 export function createBackupJson(payload: Omit<PortableBackupPayload, 'schemaVersion' | 'appName' | 'exportedAtIso'>): string {
   const full: PortableBackupPayload = {
     schemaVersion: 1,
-    appName: 'ExamOS',
+    appName: 'Kuon',
     exportedAtIso: new Date().toISOString(),
     ...payload,
   };
@@ -93,7 +93,7 @@ export function parseAndValidateBackupJson(rawJson: string):
     return {
       ok: false,
       errorMessage:
-        'Backup file is missing required ExamOS fields. Your current study data was not changed. Choose a valid backup file.',
+        'Backup file is missing required Kuon fields. Your current study data was not changed. Choose a valid backup file.',
     };
   }
 

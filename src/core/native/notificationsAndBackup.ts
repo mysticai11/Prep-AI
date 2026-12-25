@@ -123,16 +123,16 @@ export async function exportPortableBackupFile(): Promise<{ ok: boolean; message
     });
 
     const today = getLogicalStudyDate();
-    const file = new FileSystem.File(FileSystem.Paths.cache, `examos-backup-${today}.json`);
+    const file = new FileSystem.File(FileSystem.Paths.cache, `kuon-backup-${today}.json`);
     file.write(json);
 
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(file.uri, {
         mimeType: 'application/json',
-        dialogTitle: 'Save ExamOS backup file',
+        dialogTitle: 'Save Kuon backup file',
       });
     }
-    return { ok: true, message: `Backup ready: examos-backup-${today}.json` };
+    return { ok: true, message: `Backup ready: kuon-backup-${today}.json` };
   } catch {
     return { ok: false, message: 'Could not create backup file. Try again.' };
   }

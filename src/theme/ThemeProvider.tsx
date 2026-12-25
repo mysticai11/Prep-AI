@@ -1,15 +1,19 @@
 import React, { createContext, useContext } from 'react';
-import { useCoreStore } from '../stores/useCoreStore';
-import { DARK_TOKENS, LIGHT_TOKENS, type ExamOsTokens } from './tokens';
+import { getSwissTokens, type SwissThemeMode, type SwissTokens } from './tokens';
 
-const ThemeContext = createContext<ExamOsTokens>(LIGHT_TOKENS);
+const ThemeContext = createContext<SwissTokens>(getSwissTokens('LIGHT'));
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const theme = useCoreStore((s) => s.theme);
-  const tokens = theme === 'DARK' ? DARK_TOKENS : LIGHT_TOKENS;
+export function ThemeProvider({
+  mode,
+  children,
+}: {
+  mode: SwissThemeMode;
+  children: React.ReactNode;
+}) {
+  const tokens = getSwissTokens(mode);
   return <ThemeContext.Provider value={tokens}>{children}</ThemeContext.Provider>;
 }
 
-export function useTokens(): ExamOsTokens {
+export function useTokens(): SwissTokens {
   return useContext(ThemeContext);
 }

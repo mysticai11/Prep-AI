@@ -7,7 +7,7 @@ const errors = [];
 // 1. Verify .gitignore covers critical outputs & secrets
 const gitignorePath = path.join(ROOT, '.gitignore');
 const gitignore = fs.existsSync(gitignorePath) ? fs.readFileSync(gitignorePath, 'utf8') : '';
-for (const req of ['node_modules/', '*.apk', '*.jks', 'keystore.properties', '*.db', 'examos-backup-*.json']) {
+for (const req of ['node_modules/', '*.apk', '*.jks', 'keystore.properties', '*.db', 'kuon-backup-*.json']) {
   if (!gitignore.includes(req)) {
     errors.push(`.gitignore missing required entry: ${req}`);
   }
@@ -64,7 +64,7 @@ for (const file of walk(path.join(ROOT, 'src'))) {
   if (/toISOString\s*\(\s*\)\s*\.slice\s*\(\s*0\s*,\s*10\s*\)/.test(content)) {
     errors.push(`UTC date-slice bug found in ${path.relative(ROOT, file)} — use src/core/time/studyDate.ts`);
   }
-  if (/use(?:Core|Logs|Timer)Store\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>[^;\n]*\?\?\s*[\{\[]/.test(content)) {
+  if (/use(?:Core|Logs|Timer|Exam|Sakuga)Store\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>[^;\n]*\?\?\s*[\{\[]/.test(content)) {
     errors.push(`Unstable fallback literal in Zustand selector in ${path.relative(ROOT, file)} — use a module-level constant`);
   }
 }

@@ -1,0 +1,1496 @@
+import { create } from 'zustand';
+import {
+  deleteCustomTopicById,
+  deleteStudyBlockRow,
+  getPref,
+  getThemePref,
+  insertMockAttemptRow,
+  insertPyqAttemptItems,
+  insertStudyBlockRow,
+  insertTelemetryRow,
+  insertTypingSessionRow,
+  isDatabaseSeeded,
+  loadFullSnapshot,
+  restoreFullSnapshot,
+  seedInitialDatabase,
+  setPref,
+  syncReferenceCatalog,
+  syncReferenceCatalogV4,
+  trimPendingCourseClassesAbove,
+  updateBlackbookItemRow,
+  updateCanonicalTopicDetails,
+  updateCanonicalTopicDiagnosticBand,
+  updateCanonicalTopicRow,
+  updateCanonicalTopicSubtopicsDone,
+  updateStudyBlockRow,
+  updateTopicsPriorityOrderBatch,
+  updateWorkspaceNccAndUrdu,
+  updateWorkspaceRow,
+  updateWorkspaceTopicDelta,
+  upsertCheatSheetRow,
+  upsertCourseClassBatch,
+  upsertCourseClassRow,
+  upsertCustomCanonicalTopic,
+  upsertFsrsCardRow,
+  upsertPyqPackAndQuestions,
+  upsertStudyBlocksForWorkspace,
+  upsertSubjectConfigRow,
+  upsertVocabRow,
+  type DbAtlasChapterRow,
+  type DbBlackbookItemRow,
+  type DbCanonicalTopicRow,
+  type DbCheatSheetRow,
+  type DbCourseClassRow,
+  type DbFsrsCardRow,
+  type DbMockAttemptRow,
+  type DbPyqAttemptItemRow,
+  type DbPyqPackRow,
+  type DbPyqPassageRow,
+  type DbPyqQuestionRow,
+  type DbStudyBlockRow,
+  type DbSubjectConfigRow,
+  type DbTelemetrySessionRow,
+  type DbTypingSessionRow,
+  type DbVocabDailyRow,
+  type DbWorkspaceRow,
+  type DbWorkspaceTopicRow,
+  type FullSqliteSnapshot,
+} from '../db/repository';
+import { rebuildOfflineSearchIndex, type SearchDocInput } from '../db/searchRepository';
+import {
+  absorbMissedThisWeek,
+  applySevenDayEmergencyPrune,
+  buildCourseClassId,
+  buildInitialCourseClasses,
+  compressDayToTwoHours,
+  createBoostTomorrowBlock,
+  formatCourseClassTitle,
+  getWorkspaceMaxDay,
+  reconcileFutureClassBlocks,
+  reorderTopicPriorityList,
+  rippleBlocksForward,
+  scheduleSubjectTopicsDayWise,
+  type ManualDayPlanEntry,
+} from '../core/schedule';
+import {
+  cycleMasteryStatus,
+  getTop60HighYieldTopicIds,
+  projectWorkspaceTopics,
+} from '../core/knowledgeGraph';
+import { createFsrsMistakeRow, gradeFsrsCard, type RecallGradeKey } from '../core/fsrs';
+import {
+  buildAutoRebalanceBlocks,
+  type CbtAnalysisReport,
+  type TopicDiagnosticResult,
+} from '../core/diagnosticEngine';
+import { getLogicalStudyDate } from '../core/time/studyDate';
+import { buildStarterPyqData, validateImportedPyqPackJson } from '../seeds/pyqPacks/starterPyqPacks';
+import { buildV2SeedSnapshot } from '../seeds/v2AcademicSeeds';
+import { buildCanonicalGraphV4 } from '../seeds/v4/canonicalGraphV4';
+import { compileProgressiveCurriculum } from '../seeds/v4/curriculumCompiler';
+import { ATLAS_CHAPTERS_V4 } from '../seeds/v4/atlasSeedV4';
+import { BLACKBOOK_ITEMS_V4 } from '../seeds/v4/blackbookSeedV4';
+import { buildV4PyqBundle } from '../seeds/v4/pyqBankV4';
+import type { SwissThemeMode } from '../theme/tokens';
+
+interface ExamStoreState {
+  hydrated: boolean;
+  theme: SwissThemeMode;
+  activeWorkspaceId: string;
+  selectedDayIndex: number;
+  subjectsViewMode: 'PROGRESS' | 'FULL_SYLLABUS';
+  subjectsSegment: 'SYLLABUS' | 'ATLAS' | 'BLACKBOOK' | 'PYQ';
+  isTwoHourDay: boolean;
+  preTwoHourMins: Record<string, number>;
+  lastUndoPush: { blockId: string; prevDay: number } | null;
+  toastMessage: string | null;
+
+  workspaces: DbWorkspaceRow[];
+  canonicalTopics: DbCanonicalTopicRow[];
+  workspaceTopics: DbWorkspaceTopicRow[];
+  studyBlocks: DbStudyBlockRow[];
+  subjectConfigs: DbSubjectConfigRow[];
+  courseClasses: DbCourseClassRow[];
+  vocabDaily: DbVocabDailyRow[];
+  cheatSheets: DbCheatSheetRow[];
+  fsrsCards: DbFsrsCardRow[];
+  mockAttempts: DbMockAttemptRow[];
+  typingSessions: DbTypingSessionRow[];
+  telemetrySessions: DbTelemetrySessionRow[];
+  pyqPacks: DbPyqPackRow[];
+  pyqPassages: DbPyqPassageRow[];
+  pyqQuestions: DbPyqQuestionRow[];
+  pyqAttemptItems: DbPyqAttemptItemRow[];
+  atlasChapters: DbAtlasChapterRow[];
+  blackbookItems: DbBlackbookItemRow[];
+  ifThenCue: string;
+
+  hydrate: () => void;
+  clearToast: () => void;
+  setTheme: (mode: SwissThemeMode) => void;
+  setIfThenCue: (cue: string) => void;
+  setActiveWorkspace: (workspaceId: string) => void;
+  setSelectedDayIndex: (dayIndex: number) => void;
+  setSubjectsViewMode: (mode: 'PROGRESS' | 'FULL_SYLLABUS') => void;
+  setSubjectsSegment: (seg: 'SYLLABUS' | 'ATLAS' | 'BLACKBOOK' | 'PYQ') => void;
+  configureSubjectMode: (params: {
+    subjectId: string;
+    trackingMode: 'topic_based' | 'class_based';
+    courseName: string;
+    totalClasses: number;
+    classesPerDay: number;
+  }) => void;
+  updateCourseClass: (params: {
+    classId: string;
+    title?: string;
+    notes?: string;
+    status?: 'PENDING' | 'DONE';
+    revised?: number;
+    linkedTopicIds?: string[];
+    pdfUri?: string | null;
+    pdfPage?: number | null;
+  }) => void;
+  addCustomTopic: (params: {
+    title: string;
+    subject: string;
+    yieldMarks: number;
+    estHours: number;
+    subtopics?: string[];
+    courseGuidance?: string | null;
+    isHighYield?: boolean;
+    isDelta?: boolean;
+  }) => void;
+  updateTopicDetails: (params: {
+    topicId: string;
+    title: string;
+    subject: string;
+    yieldMarks: number;
+    estHours: number;
+    subtopics?: string[];
+    courseGuidance?: string | null;
+    isHighYield?: boolean;
+    isDelta?: boolean;
+    skipped?: number;
+  }) => void;
+  moveTopicPriority: (topicId: string, direction: 'UP' | 'DOWN') => void;
+  deleteCustomTopic: (topicId: string) => void;
+  addCustomStudyBlock: (params: {
+    dayIndex: number;
+    subject: string;
+    title: string;
+    mins: number;
+  }) => void;
+  updateStudyBlock: (params: {
+    blockId: string;
+    title: string;
+    subject: string;
+    mins: number;
+    dayIndex: number;
+  }) => void;
+  deleteStudyBlock: (blockId: string) => void;
+  applySubjectDayWisePlan: (params: {
+    subject: string;
+    entries: ManualDayPlanEntry[];
+    startDay: number;
+    topicsPerDay: number;
+    minsPerBlock: number;
+    includeWeekends: boolean;
+    replacePendingForSubject: boolean;
+  }) => { startDay: number; endDay: number; count: number };
+  rebuildSearchIndex: () => void;
+  toggleTwoHourDay: () => void;
+  toggleBlockDone: (blockId: string) => { allDayDone: boolean; dayIndex: number };
+  pushBlockToTomorrow: (blockId: string) => void;
+  undoLastPush: () => void;
+  absorbWeek: (currentDay: number) => void;
+  rippleDates: (currentDay: number) => void;
+  rebuildProgressivePlan: () => void;
+  stepVocab: (field: 'words' | 'idioms', delta: number) => void;
+  setPaceWeeks: (weeks: number) => void;
+  toggleEmergencyMode: () => void;
+  setWorkspaceStartDate: (startDate: string) => void;
+  cycleTopicMastery: (topicId: string) => void;
+  toggleTopicSubtopicDone: (topicId: string, subtopic: string) => void;
+  toggleTopicSkipped: (topicId: string) => void;
+  attachTopicPdf: (topicId: string, pdfUri: string, pdfPage: number | null) => void;
+  saveCheatSheet: (subjectId: string, markdown: string) => void;
+  cycleBlackbookPass: (itemId: string, markReviewed?: boolean) => void;
+  addMistakeCard: (params: {
+    subject: string;
+    bucket: string;
+    prompt: string;
+    answer: string;
+    photoUri?: string | null;
+    canonicalTopicId?: string | null;
+    isHypercorrection?: boolean;
+    trapTag?: string | null;
+  }) => void;
+  gradeRecallCard: (cardId: string, grade: RecallGradeKey) => void;
+  logMockAttempt: (row: DbMockAttemptRow) => void;
+  logTypingSession: (row: DbTypingSessionRow) => void;
+  logTelemetry: (startedAt: number, endedAt: number, blockId: string | null, completed: boolean) => void;
+  boostTomorrow: (subject: string, title: string, currentDay: number) => void;
+  completeCbtDiagnosticAttempt: (attemptId: string, report: CbtAnalysisReport) => void;
+  applyDiagnosticAutoRebalance: (topicDiagnostics: TopicDiagnosticResult[]) => void;
+  importPyqPackJson: (raw: string) => { ok: boolean; message: string };
+  setWorkspaceNccBonus: (bonus: number) => void;
+  toggleUrduPaper2: () => void;
+  exportBackupJson: () => string;
+  importBackupJson: (raw: string) => { ok: boolean; message: string };
+}
+
+export const useExamStore = create<ExamStoreState>((set, get) => ({
+  hydrated: false,
+  theme: 'LIGHT',
+  activeWorkspaceId: 'jkssb',
+  selectedDayIndex: 1,
+  subjectsViewMode: 'PROGRESS',
+  subjectsSegment: 'SYLLABUS',
+  isTwoHourDay: false,
+  preTwoHourMins: {},
+  lastUndoPush: null,
+  toastMessage: null,
+
+  workspaces: [],
+  canonicalTopics: [],
+  workspaceTopics: [],
+  studyBlocks: [],
+  subjectConfigs: [],
+  courseClasses: [],
+  vocabDaily: [],
+  cheatSheets: [],
+  fsrsCards: [],
+  mockAttempts: [],
+  typingSessions: [],
+  telemetrySessions: [],
+  pyqPacks: [],
+  pyqPassages: [],
+  pyqQuestions: [],
+  pyqAttemptItems: [],
+  atlasChapters: [],
+  blackbookItems: [],
+  ifThenCue: 'Start with 5 minutes as soon as you sit down.',
+
+  hydrate: () => {
+    if (get().hydrated) return;
+    const seed = buildV2SeedSnapshot();
+    const pyqStarter = buildStarterPyqData();
+    const v4Graph = buildCanonicalGraphV4();
+    const v4Pyq = buildV4PyqBundle();
+
+    if (!isDatabaseSeeded()) {
+      seedInitialDatabase({ ...seed, pyqPacks: pyqStarter.packs, pyqQuestions: pyqStarter.questions });
+    } else {
+      syncReferenceCatalog(seed, pyqStarter.packs, pyqStarter.questions);
+    }
+
+    // Sync v4 monumental vault idempotently (preserves user mastery, PDFs, DONE blocks & Blackbook passes)
+    syncReferenceCatalogV4({
+      canonicalTopics: v4Graph.canonicalTopics,
+      workspaceTopics: v4Graph.workspaceTopics,
+      pyqPacks: v4Pyq.packs,
+      pyqPassages: v4Pyq.passages,
+      pyqQuestions: v4Pyq.questions,
+      atlasChapters: ATLAS_CHAPTERS_V4,
+      blackbookItems: BLACKBOOK_ITEMS_V4,
+    });
+
+    // One-time Smart Merge upgrade to Progressive 60–120d Curriculum (keeps every DONE block!)
+    const compiledFlag = getPref('v4_progressive_compiled', '0');
+    if (compiledFlag !== '1') {
+      const preSnap = loadFullSnapshot();
+      for (const ws of preSnap.workspaces) {
+        const merged = compileProgressiveCurriculum({
+          workspace: ws,
+          canonicalTopics: preSnap.canonicalTopics,
+          workspaceTopics: preSnap.workspaceTopics,
+          existingBlocks: preSnap.studyBlocks,
+          preserveDone: true,
+          startFromDay: 1,
+        });
+        upsertStudyBlocksForWorkspace(ws.id, merged);
+      }
+      setPref('v4_progressive_compiled', '1');
+    }
+
+    // One-time Kuon v4.2 Maths Hero Class-Based default seeding (blank titles, 0 fake completions)
+    const mathsHeroFlag = getPref('v42_maths_hero_seeded', '0');
+    if (mathsHeroFlag !== '1') {
+      const preSnap = loadFullSnapshot();
+      const existingCfgMap = new Set(
+        (preSnap.subjectConfigs ?? []).map((c) => `${c.workspace_id}::${c.subject_id}`),
+      );
+      for (const ws of preSnap.workspaces) {
+        let subs: string[] = [];
+        try {
+          subs = JSON.parse(ws.subjects_json);
+        } catch {
+          subs = [];
+        }
+        const mathsSub = subs.find((s) => s === 'Maths');
+        if (!mathsSub) continue;
+        const key = `${ws.id}::${mathsSub}`;
+        if (!existingCfgMap.has(key)) {
+          const cfg: DbSubjectConfigRow = {
+            workspace_id: ws.id,
+            subject_id: mathsSub,
+            tracking_mode: 'class_based',
+            course_name: 'Maths Hero',
+            total_classes: 90,
+            classes_per_day: 1,
+          };
+          upsertSubjectConfigRow(cfg);
+          const clsRows = buildInitialCourseClasses(cfg, preSnap.courseClasses ?? []);
+          upsertCourseClassBatch(clsRows);
+          const wsBlocks = preSnap.studyBlocks.filter((b) => b.workspace_id === ws.id);
+          const totalDays = getWorkspaceMaxDay(wsBlocks, ws);
+          const nextBlocks = reconcileFutureClassBlocks({
+            allBlocks: wsBlocks,
+            config: cfg,
+            classes: clsRows,
+            startFromDay: 1,
+            totalDays,
+            isDated: ws.is_dated === 1,
+            taperDays: ws.taper_days ?? 10,
+          });
+          upsertStudyBlocksForWorkspace(ws.id, nextBlocks);
+        }
+      }
+      setPref('v42_maths_hero_seeded', '1');
+    }
+
+    // One-time Kuon v4.3 clean plain-English block title refresh (preserves DONE & custom blocks!)
+    const cleanTitlesFlag = getPref('v43_clean_block_titles', '0');
+    if (cleanTitlesFlag !== '1') {
+      const preSnap = loadFullSnapshot();
+      for (const ws of preSnap.workspaces) {
+        const merged = compileProgressiveCurriculum({
+          workspace: ws,
+          canonicalTopics: preSnap.canonicalTopics,
+          workspaceTopics: preSnap.workspaceTopics,
+          existingBlocks: preSnap.studyBlocks,
+          preserveDone: true,
+          startFromDay: 1,
+          subjectConfigs: preSnap.subjectConfigs ?? [],
+          courseClasses: preSnap.courseClasses ?? [],
+        });
+        upsertStudyBlocksForWorkspace(ws.id, merged);
+      }
+      setPref('v43_clean_block_titles', '1');
+    }
+
+    const snap = loadFullSnapshot();
+
+    // Build unified FTS5 offline search index
+    try {
+      const docs: SearchDocInput[] = [
+        ...snap.canonicalTopics.map((ct) => ({
+          doc_id: ct.id,
+          kind: 'TOPIC' as const,
+          subject: ct.subject,
+          title: ct.title,
+          snippet: ct.trap_2026_note ?? ct.pyq_frequency_label ?? ct.subject,
+          body: `${ct.subject} ${ct.subtopics_json ?? ''} ${ct.trap_2026_note ?? ''} ${ct.course_guidance ?? ''}`,
+        })),
+        ...(snap.atlasChapters ?? []).map((ch) => ({
+          doc_id: ch.id,
+          kind: 'ATLAS' as const,
+          subject: ch.subject,
+          title: ch.title,
+          snippet: ch.markdown_body.split('\n')[0] ?? ch.tag_label,
+          body: `${ch.tag_label} ${ch.markdown_body}`,
+        })),
+        ...(snap.blackbookItems ?? []).map((bb) => ({
+          doc_id: bb.id,
+          kind: 'BLACKBOOK' as const,
+          subject: 'English',
+          title: `${bb.term} (${bb.category})`,
+          snippet: bb.meaning,
+          body: `${bb.meaning} ${bb.synonyms_antonyms ?? ''} ${bb.exam_example}`,
+        })),
+        ...(snap.pyqQuestions ?? []).map((q) => ({
+          doc_id: q.id,
+          kind: 'PYQ' as const,
+          subject: q.subject,
+          title: q.stem,
+          snippet: q.shortcut_tip || q.explanation,
+          body: `${q.pyq_exam} ${q.pyq_year} ${q.stem} ${q.explanation} ${q.shortcut_tip}`,
+        })),
+      ];
+      rebuildOfflineSearchIndex(docs);
+    } catch {
+      // Non-fatal if FTS table rebuild fails on an edge-case build
+    }
+
+    const theme = getThemePref();
+    const activeWorkspaceId = getPref('active_workspace', 'jkssb');
+    const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
+    const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
+    set({
+      hydrated: true,
+      theme,
+      activeWorkspaceId,
+      selectedDayIndex,
+      ifThenCue,
+      ...snap,
+      pyqPacks: snap.pyqPacks ?? [],
+      pyqPassages: snap.pyqPassages ?? [],
+      pyqQuestions: snap.pyqQuestions ?? [],
+      pyqAttemptItems: snap.pyqAttemptItems ?? [],
+      atlasChapters: snap.atlasChapters ?? [],
+      blackbookItems: snap.blackbookItems ?? [],
+      subjectConfigs: snap.subjectConfigs ?? [],
+      courseClasses: snap.courseClasses ?? [],
+    });
+  },
+
+  setIfThenCue: (cue) => {
+    setPref('if_then_cue', cue);
+    set({ ifThenCue: cue });
+  },
+
+  setSubjectsViewMode: (mode) => set({ subjectsViewMode: mode }),
+
+  setSubjectsSegment: (seg) => set({ subjectsSegment: seg }),
+
+  rebuildSearchIndex: () => {
+    const s = get();
+    try {
+      const docs: SearchDocInput[] = [
+        ...s.canonicalTopics.map((ct) => ({
+          doc_id: ct.id,
+          kind: 'TOPIC' as const,
+          subject: ct.subject,
+          title: ct.title,
+          snippet: ct.trap_2026_note ?? ct.pyq_frequency_label ?? ct.subject,
+          body: `${ct.subject} ${ct.subtopics_json ?? ''} ${ct.trap_2026_note ?? ''} ${ct.course_guidance ?? ''}`,
+        })),
+        ...s.atlasChapters.map((ch) => ({
+          doc_id: ch.id,
+          kind: 'ATLAS' as const,
+          subject: ch.subject,
+          title: ch.title,
+          snippet: ch.markdown_body.split('\n')[0] ?? ch.tag_label,
+          body: `${ch.tag_label} ${ch.markdown_body}`,
+        })),
+        ...s.blackbookItems.map((bb) => ({
+          doc_id: bb.id,
+          kind: 'BLACKBOOK' as const,
+          subject: 'English',
+          title: `${bb.term} (${bb.category})`,
+          snippet: bb.meaning,
+          body: `${bb.meaning} ${bb.synonyms_antonyms ?? ''} ${bb.exam_example}`,
+        })),
+        ...s.pyqQuestions.map((q) => ({
+          doc_id: q.id,
+          kind: 'PYQ' as const,
+          subject: q.subject,
+          title: q.stem,
+          snippet: q.shortcut_tip || q.explanation,
+          body: `${q.pyq_exam} ${q.pyq_year} ${q.stem} ${q.explanation} ${q.shortcut_tip}`,
+        })),
+      ];
+      rebuildOfflineSearchIndex(docs);
+      set({ toastMessage: `Rebuilt offline search index (${docs.length} docs).` });
+    } catch {
+      set({ toastMessage: 'Could not rebuild search index.' });
+    }
+  },
+
+  clearToast: () => set({ toastMessage: null, lastUndoPush: null }),
+
+  setTheme: (mode) => {
+    setPref('theme', mode);
+    set({ theme: mode });
+  },
+
+  setActiveWorkspace: (workspaceId) => {
+    setPref('active_workspace', workspaceId);
+    setPref('selected_day', '1');
+    set({
+      activeWorkspaceId: workspaceId,
+      selectedDayIndex: 1,
+      isTwoHourDay: false,
+      toastMessage: 'Switched workspace.',
+    });
+  },
+
+  setSelectedDayIndex: (dayIndex) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    const maxDay = getWorkspaceMaxDay(s.studyBlocks, ws);
+    const clamped = Math.max(1, Math.min(maxDay, dayIndex));
+    setPref('selected_day', String(clamped));
+    set({ selectedDayIndex: clamped });
+  },
+
+  toggleTwoHourDay: () => {
+    const s = get();
+    const next = !s.isTwoHourDay;
+    if (next) {
+      const wsTopics = projectWorkspaceTopics({
+        workspaceId: s.activeWorkspaceId,
+        canonicalTopics: s.canonicalTopics,
+        workspaceTopics: s.workspaceTopics,
+      });
+      const highYieldIds = getTop60HighYieldTopicIds(wsTopics);
+      const dayBlocks = s.studyBlocks.filter(
+        (b) => b.workspace_id === s.activeWorkspaceId && b.day_index === s.selectedDayIndex,
+      );
+      const savedMins: Record<string, number> = { ...s.preTwoHourMins };
+      for (const b of dayBlocks) {
+        if (b.status === 'PENDING' && savedMins[b.id] === undefined) {
+          savedMins[b.id] = b.mins;
+        }
+      }
+      const compressed = compressDayToTwoHours(dayBlocks, highYieldIds, 120);
+      const map = new Map(compressed.blocks.map((b) => [b.id, b]));
+      const updated = s.studyBlocks.map((b) => {
+        const nextB = map.get(b.id);
+        if (nextB && nextB.mins !== b.mins) {
+          updateStudyBlockRow(nextB);
+          return nextB;
+        }
+        return b;
+      });
+      set({
+        isTwoHourDay: true,
+        preTwoHourMins: savedMins,
+        studyBlocks: updated,
+        toastMessage: `2h day active (${compressed.totalMins}m scheduled).`,
+      });
+    } else {
+      const saved = s.preTwoHourMins;
+      const updated = s.studyBlocks.map((b) => {
+        const origMins = saved[b.id];
+        if (origMins !== undefined && origMins !== b.mins) {
+          const restored = { ...b, mins: origMins };
+          updateStudyBlockRow(restored);
+          return restored;
+        }
+        return b;
+      });
+      set({
+        isTwoHourDay: false,
+        preTwoHourMins: {},
+        studyBlocks: updated,
+        toastMessage: 'Standard day schedule restored.',
+      });
+    }
+  },
+
+  toggleBlockDone: (blockId) => {
+    const s = get();
+    const target = s.studyBlocks.find((b) => b.id === blockId);
+    if (!target) return { allDayDone: false, dayIndex: s.selectedDayIndex };
+    const nextStatus = target.status === 'DONE' ? 'PENDING' : 'DONE';
+    const nextRow: DbStudyBlockRow = {
+      ...target,
+      status: nextStatus,
+      completed_at: nextStatus === 'DONE' ? Date.now() : null,
+    };
+    updateStudyBlockRow(nextRow);
+    let updated = s.studyBlocks.map((b) => (b.id === blockId ? nextRow : b));
+    let nextClasses = s.courseClasses;
+
+    // Sync Class-Based course_classes & auto-advance next class to tomorrow (keep Today clean)
+    if (target.class_number != null) {
+      const clsCfg = s.subjectConfigs.find(
+        (c) =>
+          c.workspace_id === target.workspace_id &&
+          c.subject_id === target.subject &&
+          c.tracking_mode === 'class_based',
+      );
+      if (clsCfg) {
+        const clsId = buildCourseClassId(target.workspace_id, target.subject, target.class_number);
+        const existingCls = s.courseClasses.find((c) => c.id === clsId);
+        if (existingCls) {
+          const updatedCls: DbCourseClassRow = {
+            ...existingCls,
+            status: nextStatus,
+            completed_at: nextStatus === 'DONE' ? Date.now() : null,
+          };
+          upsertCourseClassRow(updatedCls);
+          nextClasses = s.courseClasses.map((c) => (c.id === clsId ? updatedCls : c));
+        }
+        const ws = s.workspaces.find((w) => w.id === target.workspace_id);
+        const wsBlocks = updated.filter((b) => b.workspace_id === target.workspace_id);
+        const totalDays = getWorkspaceMaxDay(wsBlocks, ws);
+        const reconciled = reconcileFutureClassBlocks({
+          allBlocks: wsBlocks,
+          config: clsCfg,
+          classes: nextClasses,
+          startFromDay: target.day_index + 1,
+          totalDays,
+          isDated: ws?.is_dated === 1,
+          taperDays: ws?.taper_days ?? 10,
+          defaultMins: target.mins,
+        });
+        upsertStudyBlocksForWorkspace(target.workspace_id, reconciled);
+        updated = [...updated.filter((b) => b.workspace_id !== target.workspace_id), ...reconciled];
+      }
+    }
+
+    const dayBlocks = updated.filter(
+      (b) => b.workspace_id === target.workspace_id && b.day_index === target.day_index,
+    );
+    const allDayDone =
+      nextStatus === 'DONE' &&
+      dayBlocks.length > 0 &&
+      dayBlocks.every((b) => b.status === 'DONE');
+
+    if (nextStatus === 'DONE') {
+      get().logTelemetry(Date.now() - target.mins * 60_000, Date.now(), target.id, true);
+    }
+
+    set({
+      studyBlocks: updated,
+      courseClasses: nextClasses,
+      lastUndoPush: null,
+      toastMessage: allDayDone ? `Day ${target.day_index} cleared.` : null,
+    });
+    return { allDayDone, dayIndex: target.day_index };
+  },
+
+  pushBlockToTomorrow: (blockId) => {
+    const s = get();
+    const target = s.studyBlocks.find((b) => b.id === blockId);
+    if (!target) return;
+    const prevDay = target.day_index;
+    const ws = s.workspaces.find((w) => w.id === target.workspace_id);
+    const maxDay = getWorkspaceMaxDay(s.studyBlocks, ws);
+    const nextRow: DbStudyBlockRow = {
+      ...target,
+      day_index: Math.min(maxDay, prevDay + 1),
+      pushed_from_day: target.pushed_from_day ?? prevDay,
+    };
+    updateStudyBlockRow(nextRow);
+    set({
+      studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? nextRow : b)),
+      lastUndoPush: { blockId, prevDay },
+      toastMessage: `Pushed to Day ${nextRow.day_index}.`,
+    });
+  },
+
+  undoLastPush: () => {
+    const s = get();
+    if (!s.lastUndoPush) return;
+    const { blockId, prevDay } = s.lastUndoPush;
+    const target = s.studyBlocks.find((b) => b.id === blockId);
+    if (!target) return;
+    const restored: DbStudyBlockRow = { ...target, day_index: prevDay };
+    updateStudyBlockRow(restored);
+    set({
+      studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? restored : b)),
+      lastUndoPush: null,
+      toastMessage: 'Restored block.',
+    });
+  },
+
+  absorbWeek: (currentDay) => {
+    const s = get();
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId);
+    const absorbed = absorbMissedThisWeek(wsBlocks, currentDay);
+    upsertStudyBlocksForWorkspace(s.activeWorkspaceId, absorbed);
+    const others = s.studyBlocks.filter((b) => b.workspace_id !== s.activeWorkspaceId);
+    set({
+      studyBlocks: [...others, ...absorbed],
+      toastMessage: 'Absorbed missed blocks across remaining days this week.',
+    });
+  },
+
+  rippleDates: (currentDay) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId);
+    const maxDay = getWorkspaceMaxDay(wsBlocks, ws);
+    const rippled = rippleBlocksForward(wsBlocks, currentDay, maxDay);
+    upsertStudyBlocksForWorkspace(s.activeWorkspaceId, rippled);
+    const others = s.studyBlocks.filter((b) => b.workspace_id !== s.activeWorkspaceId);
+    set({
+      studyBlocks: [...others, ...rippled],
+      toastMessage: 'Rippled uncompleted blocks forward by 1 day.',
+    });
+  },
+
+  stepVocab: (field, delta) => {
+    const s = get();
+    const todayIso = getLogicalStudyDate();
+    const cur = s.vocabDaily.find((v) => v.date_iso === todayIso) ?? {
+      date_iso: todayIso,
+      words_count: 0,
+      idioms_count: 0,
+    };
+    const next: DbVocabDailyRow = {
+      date_iso: todayIso,
+      words_count:
+        field === 'words' ? Math.max(0, cur.words_count + delta) : cur.words_count,
+      idioms_count:
+        field === 'idioms' ? Math.max(0, cur.idioms_count + delta) : cur.idioms_count,
+    };
+    upsertVocabRow(next);
+    const exists = s.vocabDaily.some((v) => v.date_iso === todayIso);
+    set({
+      vocabDaily: exists
+        ? s.vocabDaily.map((v) => (v.date_iso === todayIso ? next : v))
+        : [...s.vocabDaily, next],
+    });
+  },
+
+  setPaceWeeks: (weeks) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const nextWs: DbWorkspaceRow = { ...ws, pace_weeks: weeks };
+    updateWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: `Pace updated to ${weeks} weeks.`,
+    });
+  },
+
+  toggleEmergencyMode: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const nextVal = ws.emergency_mode === 1 ? 0 : 1;
+    const nextWs: DbWorkspaceRow = { ...ws, emergency_mode: nextVal };
+    updateWorkspaceRow(nextWs);
+
+    let nextBlocks = s.studyBlocks;
+    if (nextVal === 1) {
+      const enriched = projectWorkspaceTopics({
+        workspaceId: ws.id,
+        canonicalTopics: s.canonicalTopics,
+        workspaceTopics: s.workspaceTopics,
+      });
+      const top60 = getTop60HighYieldTopicIds(enriched);
+      const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+      const pruned = applySevenDayEmergencyPrune(wsBlocks, top60, s.selectedDayIndex);
+      upsertStudyBlocksForWorkspace(ws.id, pruned);
+      nextBlocks = [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...pruned];
+    }
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      studyBlocks: nextBlocks,
+      toastMessage:
+        nextVal === 1
+          ? '7-Day Emergency Mode active: pruned to top 60% High-Yield Core.'
+          : 'Emergency Mode turned off.',
+    });
+  },
+
+  setWorkspaceStartDate: (startDate) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const nextWs: DbWorkspaceRow = { ...ws, start_date: startDate };
+    updateWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: `Start date updated to ${startDate}.`,
+    });
+  },
+
+  cycleTopicMastery: (topicId) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!topic) return;
+    const nextStatus = cycleMasteryStatus(topic.mastery_status);
+    const nextTopic: DbCanonicalTopicRow = { ...topic, mastery_status: nextStatus };
+    updateCanonicalTopicRow(nextTopic);
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? nextTopic : t)),
+    });
+  },
+
+  toggleTopicSkipped: (topicId) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!topic) return;
+    const nextTopic: DbCanonicalTopicRow = {
+      ...topic,
+      skipped: topic.skipped === 1 ? 0 : 1,
+    };
+    updateCanonicalTopicRow(nextTopic);
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? nextTopic : t)),
+    });
+  },
+
+  attachTopicPdf: (topicId, pdfUri, pdfPage) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!topic) return;
+    const nextTopic: DbCanonicalTopicRow = {
+      ...topic,
+      pdf_uri: pdfUri,
+      pdf_page: pdfPage,
+    };
+    updateCanonicalTopicRow(nextTopic);
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? nextTopic : t)),
+      toastMessage: pdfPage ? `Linked PDF at p.${pdfPage}.` : 'Linked local PDF.',
+    });
+  },
+
+  saveCheatSheet: (subjectId, markdown) => {
+    const s = get();
+    const row: DbCheatSheetRow = {
+      subject_id: subjectId,
+      markdown_content: markdown,
+      updated_at: Date.now(),
+    };
+    upsertCheatSheetRow(row);
+    const exists = s.cheatSheets.some((c) => c.subject_id === subjectId);
+    set({
+      cheatSheets: exists
+        ? s.cheatSheets.map((c) => (c.subject_id === subjectId ? row : c))
+        : [...s.cheatSheets, row],
+      toastMessage: `Saved ${subjectId} cheat sheet offline.`,
+    });
+  },
+
+  rebuildProgressivePlan: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const merged = compileProgressiveCurriculum({
+      workspace: ws,
+      canonicalTopics: s.canonicalTopics,
+      workspaceTopics: s.workspaceTopics,
+      existingBlocks: s.studyBlocks,
+      preserveDone: true,
+      startFromDay: s.selectedDayIndex,
+      subjectConfigs: s.subjectConfigs,
+      courseClasses: s.courseClasses,
+    });
+    upsertStudyBlocksForWorkspace(ws.id, merged);
+    set({
+      studyBlocks: [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...merged],
+      toastMessage: 'Rebuilt progressive plan (DONE & custom blocks preserved).',
+    });
+  },
+
+  configureSubjectMode: ({ subjectId, trackingMode, courseName, totalClasses, classesPerDay }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const safeTotal = Math.max(1, Math.min(500, Math.floor(totalClasses || 90)));
+    const safePace = Math.max(1, Math.min(6, Math.floor(classesPerDay || 1)));
+    const cfg: DbSubjectConfigRow = {
+      workspace_id: ws.id,
+      subject_id: subjectId,
+      tracking_mode: trackingMode,
+      course_name: courseName.trim(),
+      total_classes: safeTotal,
+      classes_per_day: safePace,
+    };
+    upsertSubjectConfigRow(cfg);
+
+    const othersCfg = s.subjectConfigs.filter(
+      (c) => !(c.workspace_id === ws.id && c.subject_id === subjectId),
+    );
+    const nextConfigs = [...othersCfg, cfg];
+    let nextClasses = s.courseClasses;
+    let nextBlocks = s.studyBlocks;
+
+    if (trackingMode === 'class_based') {
+      const existingForSub = s.courseClasses.filter(
+        (c) => c.workspace_id === ws.id && c.subject_id === subjectId,
+      );
+      const generated = buildInitialCourseClasses(cfg, existingForSub);
+      upsertCourseClassBatch(generated);
+      trimPendingCourseClassesAbove(ws.id, subjectId, safeTotal);
+      const keptCls = s.courseClasses.filter(
+        (c) =>
+          !(c.workspace_id === ws.id && c.subject_id === subjectId) ||
+          c.class_number <= safeTotal ||
+          c.status === 'DONE',
+      );
+      const mergedMap = new Map<string, DbCourseClassRow>();
+      for (const c of keptCls) mergedMap.set(c.id, c);
+      for (const c of generated) {
+        if (!mergedMap.has(c.id)) mergedMap.set(c.id, c);
+      }
+      nextClasses = Array.from(mergedMap.values()).sort((a, b) => a.class_number - b.class_number);
+
+      const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+      const totalDays = getWorkspaceMaxDay(wsBlocks, ws);
+      const reconciled = reconcileFutureClassBlocks({
+        allBlocks: wsBlocks,
+        config: cfg,
+        classes: nextClasses,
+        startFromDay: s.selectedDayIndex,
+        totalDays,
+        isDated: ws.is_dated === 1,
+        taperDays: ws.taper_days ?? 10,
+      });
+      upsertStudyBlocksForWorkspace(ws.id, reconciled);
+      nextBlocks = [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...reconciled];
+    } else {
+      const merged = compileProgressiveCurriculum({
+        workspace: ws,
+        canonicalTopics: s.canonicalTopics,
+        workspaceTopics: s.workspaceTopics,
+        existingBlocks: s.studyBlocks,
+        preserveDone: true,
+        startFromDay: s.selectedDayIndex,
+        subjectConfigs: nextConfigs,
+        courseClasses: nextClasses,
+      });
+      upsertStudyBlocksForWorkspace(ws.id, merged);
+      nextBlocks = [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...merged];
+    }
+
+    set({
+      subjectConfigs: nextConfigs,
+      courseClasses: nextClasses,
+      studyBlocks: nextBlocks,
+      toastMessage:
+        trackingMode === 'class_based'
+          ? `${subjectId} set to Class Mode (${cfg.course_name || subjectId} · ${safeTotal} classes).`
+          : `${subjectId} set to Topic Mode.`,
+    });
+  },
+
+  updateCourseClass: (params) => {
+    const s = get();
+    const prev = s.courseClasses.find((c) => c.id === params.classId);
+    if (!prev) return;
+    const nextRow: DbCourseClassRow = {
+      ...prev,
+      title: params.title !== undefined ? params.title.trim() : prev.title,
+      notes: params.notes !== undefined ? params.notes : prev.notes,
+      status: params.status !== undefined ? params.status : prev.status,
+      revised: params.revised !== undefined ? params.revised : prev.revised,
+      linked_topic_ids_json:
+        params.linkedTopicIds !== undefined
+          ? JSON.stringify(params.linkedTopicIds)
+          : prev.linked_topic_ids_json,
+      pdf_uri: params.pdfUri !== undefined ? params.pdfUri : prev.pdf_uri,
+      pdf_page: params.pdfPage !== undefined ? params.pdfPage : prev.pdf_page,
+      completed_at:
+        params.status !== undefined
+          ? params.status === 'DONE'
+            ? Date.now()
+            : null
+          : prev.completed_at,
+    };
+    upsertCourseClassRow(nextRow);
+    const nextClasses = s.courseClasses.map((c) => (c.id === prev.id ? nextRow : c));
+
+    let nextBlocks = s.studyBlocks;
+    const cfg = s.subjectConfigs.find(
+      (c) =>
+        c.workspace_id === prev.workspace_id &&
+        c.subject_id === prev.subject_id &&
+        c.tracking_mode === 'class_based',
+    );
+    if (cfg) {
+      // Update any existing pending block label for this exact class, and if status changed, reconcile future days
+      const formatted = formatCourseClassTitle(
+        cfg.course_name,
+        prev.subject_id,
+        prev.class_number,
+        nextRow.title,
+      );
+      if (params.title !== undefined) {
+        nextBlocks = s.studyBlocks.map((b) => {
+          if (
+            b.workspace_id === prev.workspace_id &&
+            b.subject === prev.subject_id &&
+            b.class_number === prev.class_number &&
+            b.status === 'PENDING' &&
+            (b.is_custom ?? 0) !== 1
+          ) {
+            const renamed = { ...b, title: formatted };
+            updateStudyBlockRow(renamed);
+            return renamed;
+          }
+          return b;
+        });
+      }
+      if (params.status !== undefined && params.status !== prev.status) {
+        const ws = s.workspaces.find((w) => w.id === prev.workspace_id);
+        const wsBlocks = nextBlocks
+          .filter((b) => b.workspace_id === prev.workspace_id)
+          .map((b) =>
+            b.subject === prev.subject_id && b.class_number === prev.class_number
+              ? {
+                  ...b,
+                  status: nextRow.status,
+                  completed_at: nextRow.completed_at,
+                }
+              : b,
+          );
+        const totalDays = getWorkspaceMaxDay(wsBlocks, ws);
+        const startDay = nextRow.status === 'DONE' ? s.selectedDayIndex + 1 : s.selectedDayIndex;
+        const reconciled = reconcileFutureClassBlocks({
+          allBlocks: wsBlocks,
+          config: cfg,
+          classes: nextClasses,
+          startFromDay: startDay,
+          totalDays,
+          isDated: ws?.is_dated === 1,
+          taperDays: ws?.taper_days ?? 10,
+        });
+        upsertStudyBlocksForWorkspace(prev.workspace_id, reconciled);
+        nextBlocks = [...nextBlocks.filter((b) => b.workspace_id !== prev.workspace_id), ...reconciled];
+      }
+    }
+
+    set({ courseClasses: nextClasses, studyBlocks: nextBlocks });
+  },
+
+  addCustomTopic: ({
+    title,
+    subject,
+    yieldMarks,
+    estHours,
+    subtopics = [],
+    courseGuidance = null,
+    isHighYield = false,
+    isDelta = false,
+  }) => {
+    const s = get();
+    const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const maxOrder = s.canonicalTopics
+      .filter((t) => t.subject === subject)
+      .reduce((m, t) => Math.max(m, t.priority_order ?? 100), 100);
+    const topic: DbCanonicalTopicRow = {
+      id,
+      title: title.trim(),
+      subject,
+      yield_marks: Math.max(0.5, Number(yieldMarks) || 2),
+      est_hours: Math.max(0.5, Number(estHours) || 2),
+      mastery_status: 'TODO',
+      skipped: 0,
+      pdf_uri: null,
+      pdf_page: null,
+      diagnostic_band: null,
+      subtopics_json: JSON.stringify(subtopics.map((x) => x.trim()).filter(Boolean)),
+      subtopics_done_json: '[]',
+      pyq_frequency_label: 'Custom',
+      trap_2026_note: null,
+      course_guidance: courseGuidance,
+      is_custom: 1,
+      is_customized: 1,
+      is_high_yield: isHighYield ? 1 : 0,
+      priority_order: maxOrder + 10,
+    };
+    const wt: DbWorkspaceTopicRow = {
+      workspace_id: s.activeWorkspaceId,
+      topic_id: id,
+      is_delta: isDelta ? 1 : 0,
+      exam_weight: 1,
+    };
+    upsertCustomCanonicalTopic(topic, s.activeWorkspaceId, wt.is_delta, 1);
+    set({
+      canonicalTopics: [...s.canonicalTopics, topic],
+      workspaceTopics: [...s.workspaceTopics, wt],
+      toastMessage: `Added topic "${topic.title}".`,
+    });
+  },
+
+  updateTopicDetails: ({
+    topicId,
+    title,
+    subject,
+    yieldMarks,
+    estHours,
+    subtopics,
+    courseGuidance,
+    isHighYield,
+    isDelta,
+    skipped,
+  }) => {
+    const s = get();
+    const prev = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!prev) return;
+    const nextTopic: DbCanonicalTopicRow = {
+      ...prev,
+      title: title.trim() || prev.title,
+      subject: subject || prev.subject,
+      yield_marks: Math.max(0.5, Number(yieldMarks) || prev.yield_marks),
+      est_hours: Math.max(0.5, Number(estHours) || prev.est_hours),
+      subtopics_json:
+        subtopics !== undefined
+          ? JSON.stringify(subtopics.map((x) => x.trim()).filter(Boolean))
+          : prev.subtopics_json,
+      course_guidance: courseGuidance !== undefined ? courseGuidance : prev.course_guidance,
+      is_high_yield: isHighYield !== undefined ? (isHighYield ? 1 : 0) : prev.is_high_yield,
+      skipped: skipped !== undefined ? skipped : prev.skipped,
+      is_customized: 1,
+    };
+    updateCanonicalTopicDetails(nextTopic);
+
+    let nextWt = s.workspaceTopics;
+    if (isDelta !== undefined) {
+      updateWorkspaceTopicDelta(s.activeWorkspaceId, topicId, isDelta ? 1 : 0);
+      nextWt = s.workspaceTopics.map((wt) =>
+        wt.workspace_id === s.activeWorkspaceId && wt.topic_id === topicId
+          ? { ...wt, is_delta: isDelta ? 1 : 0 }
+          : wt,
+      );
+    }
+
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? nextTopic : t)),
+      workspaceTopics: nextWt,
+      toastMessage: `Updated "${nextTopic.title}".`,
+    });
+  },
+
+  moveTopicPriority: (topicId, direction) => {
+    const s = get();
+    const target = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!target) return;
+    const linkedIds = new Set(
+      s.workspaceTopics
+        .filter((wt) => wt.workspace_id === s.activeWorkspaceId)
+        .map((wt) => wt.topic_id),
+    );
+    const sameSubject = s.canonicalTopics.filter(
+      (t) => t.subject === target.subject && linkedIds.has(t.id),
+    );
+    const updates = reorderTopicPriorityList(sameSubject, topicId, direction);
+    if (updates.length === 0) return;
+    updateTopicsPriorityOrderBatch(updates);
+    const map = new Map(updates.map((u) => [u.id, u.priority_order]));
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) =>
+        map.has(t.id) ? { ...t, priority_order: map.get(t.id), is_customized: 1 } : t,
+      ),
+    });
+  },
+
+  deleteCustomTopic: (topicId) => {
+    const s = get();
+    const target = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!target || (target.is_custom ?? 0) !== 1) return;
+    deleteCustomTopicById(topicId);
+    set({
+      canonicalTopics: s.canonicalTopics.filter((t) => t.id !== topicId),
+      workspaceTopics: s.workspaceTopics.filter((wt) => wt.topic_id !== topicId),
+      toastMessage: `Deleted custom topic "${target.title}".`,
+    });
+  },
+
+  addCustomStudyBlock: ({ dayIndex, subject, title, mins }) => {
+    const s = get();
+    const block: DbStudyBlockRow = {
+      id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspace_id: s.activeWorkspaceId,
+      day_index: Math.max(1, dayIndex),
+      topic_id: null,
+      title: title.trim() || `${subject} Study Block`,
+      subject,
+      mins: Math.max(10, Math.min(240, Math.round(Number(mins) || 45))),
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 1,
+    };
+    insertStudyBlockRow(block);
+    set({
+      studyBlocks: [...s.studyBlocks, block],
+      toastMessage: `Added block to Day ${block.day_index}.`,
+    });
+  },
+
+  updateStudyBlock: ({ blockId, title, subject, mins, dayIndex }) => {
+    const s = get();
+    const prev = s.studyBlocks.find((b) => b.id === blockId);
+    if (!prev) return;
+    const nextRow: DbStudyBlockRow = {
+      ...prev,
+      title: title.trim() || prev.title,
+      subject: subject || prev.subject,
+      mins: Math.max(10, Math.min(240, Math.round(Number(mins) || prev.mins))),
+      day_index: Math.max(1, Math.round(Number(dayIndex) || prev.day_index)),
+      is_custom: 1,
+    };
+    updateStudyBlockRow(nextRow);
+    set({
+      studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? nextRow : b)),
+      toastMessage: `Updated block on Day ${nextRow.day_index}.`,
+    });
+  },
+
+  deleteStudyBlock: (blockId) => {
+    const s = get();
+    deleteStudyBlockRow(blockId);
+    set({
+      studyBlocks: s.studyBlocks.filter((b) => b.id !== blockId),
+      toastMessage: 'Removed study block.',
+    });
+  },
+
+  applySubjectDayWisePlan: ({
+    subject,
+    entries,
+    startDay,
+    topicsPerDay,
+    minsPerBlock,
+    includeWeekends,
+    replacePendingForSubject,
+  }) => {
+    const s = get();
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId);
+    const res = scheduleSubjectTopicsDayWise({
+      allBlocks: wsBlocks,
+      workspaceId: s.activeWorkspaceId,
+      subject,
+      entries,
+      startDay,
+      topicsPerDay,
+      minsPerBlock,
+      includeWeekends,
+      replacePendingForSubject,
+    });
+    upsertStudyBlocksForWorkspace(s.activeWorkspaceId, res.blocks);
+    const others = s.studyBlocks.filter((b) => b.workspace_id !== s.activeWorkspaceId);
+    set({
+      studyBlocks: [...others, ...res.blocks],
+      toastMessage: `Scheduled ${res.count} ${subject} topics (Day ${res.startDay}–${res.endDay}).`,
+    });
+    return { startDay: res.startDay, endDay: res.endDay, count: res.count };
+  },
+
+  toggleTopicSubtopicDone: (topicId, subtopic) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!topic) return;
+    let done: string[] = [];
+    try {
+      done = JSON.parse(topic.subtopics_done_json ?? '[]');
+    } catch {
+      done = [];
+    }
+    const next = done.includes(subtopic) ? done.filter((x) => x !== subtopic) : [...done, subtopic];
+    updateCanonicalTopicSubtopicsDone(topicId, next);
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) =>
+        t.id === topicId ? { ...t, subtopics_done_json: JSON.stringify(next) } : t,
+      ),
+    });
+  },
+
+  cycleBlackbookPass: (itemId, markReviewed = true) => {
+    const s = get();
+    const item = s.blackbookItems.find((b) => b.id === itemId);
+    if (!item) return;
+    const nextPass = (item.pass_level === 1 ? 2 : item.pass_level === 2 ? 3 : 1) as 1 | 2 | 3;
+    const updated: DbBlackbookItemRow = {
+      ...item,
+      pass_level: nextPass,
+      reviewed_count: markReviewed ? item.reviewed_count + 1 : item.reviewed_count,
+      last_reviewed_at: markReviewed ? Date.now() : item.last_reviewed_at,
+    };
+    updateBlackbookItemRow(updated);
+    set({
+      blackbookItems: s.blackbookItems.map((b) => (b.id === itemId ? updated : b)),
+    });
+  },
+
+  addMistakeCard: (params) => {
+    const s = get();
+    const row = createFsrsMistakeRow({
+      id: `fsrs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      subject: params.subject,
+      bucket: params.bucket,
+      prompt: params.prompt,
+      answer: params.answer,
+      photoUri: params.photoUri ?? null,
+      canonicalTopicId: params.canonicalTopicId ?? null,
+      isHypercorrection: params.isHypercorrection,
+      trapTag: params.trapTag ?? null,
+    });
+    upsertFsrsCardRow(row);
+    set({
+      fsrsCards: [...s.fsrsCards, row],
+      toastMessage: 'Added mistake to FSRS Recall Vault.',
+    });
+  },
+
+  gradeRecallCard: (cardId, grade) => {
+    const s = get();
+    const card = s.fsrsCards.find((c) => c.id === cardId);
+    if (!card) return;
+    const next = gradeFsrsCard(card, grade);
+    upsertFsrsCardRow(next);
+    set({
+      fsrsCards: s.fsrsCards.map((c) => (c.id === cardId ? next : c)),
+    });
+  },
+
+  logMockAttempt: (row) => {
+    insertMockAttemptRow(row);
+    set((s) => ({
+      mockAttempts: [...s.mockAttempts, row],
+      toastMessage: `Saved OMR attempt (${row.score}/${row.max_marks}).`,
+    }));
+  },
+
+  logTypingSession: (row) => {
+    insertTypingSessionRow(row);
+    set((s) => ({
+      typingSessions: [...s.typingSessions, row],
+      toastMessage: `Saved typing run (${row.net_wpm} WPM · ${row.accuracy}%).`,
+    }));
+  },
+
+  logTelemetry: (startedAt, endedAt, blockId, completed) => {
+    const hour = new Date(endedAt).getHours();
+    const row: DbTelemetrySessionRow = {
+      id: `tel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      started_at: startedAt,
+      ended_at: endedAt,
+      block_id: blockId,
+      completion_hour: hour,
+      completed: completed ? 1 : 0,
+    };
+    insertTelemetryRow(row);
+    set((s) => ({
+      telemetrySessions: [...s.telemetrySessions, row],
+    }));
+  },
+
+  boostTomorrow: (subject, title, currentDay) => {
+    const s = get();
+    const block = createBoostTomorrowBlock({
+      workspaceId: s.activeWorkspaceId,
+      currentDayIndex: currentDay,
+      subject,
+      title,
+    });
+    insertStudyBlockRow(block);
+    set({
+      studyBlocks: [...s.studyBlocks, block],
+      toastMessage: `Added 35m ${subject} boost to Day ${currentDay + 1}.`,
+    });
+  },
+
+  completeCbtDiagnosticAttempt: (attemptId, report) => {
+    const s = get();
+    const attemptRow: DbMockAttemptRow = {
+      id: attemptId,
+      workspace_id: s.activeWorkspaceId,
+      taken_at: Date.now(),
+      score: report.score,
+      max_marks: report.maxMarks,
+      pass1_sec: Math.round(report.attemptItems.reduce((a, b) => a + b.time_spent_sec, 0) * 0.7),
+      pass2_sec: Math.round(report.attemptItems.reduce((a, b) => a + b.time_spent_sec, 0) * 0.3),
+      sure_correct: report.sureCorrect,
+      sure_total: report.sureTotal,
+      fifty_correct: report.fiftyCorrect,
+      fifty_total: report.fiftyTotal,
+      guess_correct: report.guessCorrect,
+      guess_total: report.guessTotal,
+      autopsy_json: JSON.stringify(report.autopsyCounts),
+      sectional_json: JSON.stringify(report.sectionalSummary),
+      unseen_easy_tail_count: report.unseenEasyTailCount,
+    };
+    insertMockAttemptRow(attemptRow);
+    insertPyqAttemptItems(report.attemptItems);
+
+    const bandMap = new Map(report.topicDiagnostics.map((td) => [td.canonicalTopicId, td.band]));
+    const updatedTopics = s.canonicalTopics.map((ct) => {
+      const band = bandMap.get(ct.id);
+      if (!band) return ct;
+      updateCanonicalTopicDiagnosticBand(ct.id, band);
+      const nextMastery =
+        band === 'STRENGTH' ? 'SOLID' : band === 'SHAKY' || band === 'SPEED_GAP' ? 'OKAY' : ct.mastery_status;
+      if (nextMastery !== ct.mastery_status) {
+        updateCanonicalTopicRow({ ...ct, mastery_status: nextMastery, diagnostic_band: band });
+      }
+      return { ...ct, diagnostic_band: band, mastery_status: nextMastery };
+    });
+
+    set({
+      mockAttempts: [...s.mockAttempts, attemptRow],
+      pyqAttemptItems: [...s.pyqAttemptItems, ...report.attemptItems],
+      canonicalTopics: updatedTopics,
+      toastMessage: `Saved CBT Diagnostic (${report.score}/${report.maxMarks}).`,
+    });
+  },
+
+  applyDiagnosticAutoRebalance: (topicDiagnostics) => {
+    const s = get();
+    const titleById = Object.fromEntries(s.canonicalTopics.map((t) => [t.id, t.title]));
+    const added = buildAutoRebalanceBlocks({
+      workspaceId: s.activeWorkspaceId,
+      currentDayIndex: s.selectedDayIndex,
+      topicDiagnostics,
+      topicTitleById: titleById,
+    });
+    if (added.length === 0) {
+      set({ toastMessage: 'No weaknesses or speed gaps to rebalance right now.' });
+      return;
+    }
+    for (const b of added) insertStudyBlockRow(b);
+    set({
+      studyBlocks: [...s.studyBlocks, ...added],
+      toastMessage: `Injected ${added.length} targeted repair blocks across next 7 days.`,
+    });
+  },
+
+  importPyqPackJson: (raw) => {
+    const res = validateImportedPyqPackJson(raw);
+    if (!res.ok) return res;
+    upsertPyqPackAndQuestions(res.pack, res.questions);
+    set((s) => ({
+      pyqPacks: [...s.pyqPacks, res.pack],
+      pyqQuestions: [...s.pyqQuestions, ...res.questions],
+      toastMessage: `Imported "${res.pack.name}" (${res.questions.length} Qs).`,
+    }));
+    return { ok: true, message: `Imported ${res.questions.length} PYQs into "${res.pack.name}".` };
+  },
+
+  setWorkspaceNccBonus: (bonus) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    updateWorkspaceNccAndUrdu(ws.id, bonus, ws.urdu_paper2_enabled ?? 0);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? { ...w, ncc_bonus: bonus } : w)),
+      toastMessage: `NCC Bonus set to +${bonus} marks.`,
+    });
+  },
+
+  toggleUrduPaper2: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const next = ws.urdu_paper2_enabled === 1 ? 0 : 1;
+    updateWorkspaceNccAndUrdu(ws.id, ws.ncc_bonus ?? 0, next);
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, urdu_paper2_enabled: next } : w,
+      ),
+    });
+  },
+
+  exportBackupJson: () => {
+    const snap = loadFullSnapshot();
+    return JSON.stringify({ version: 2, exportedAt: Date.now(), snapshot: snap }, null, 2);
+  },
+
+  importBackupJson: (raw) => {
+    try {
+      const parsed = JSON.parse(raw) as { version?: number; snapshot?: FullSqliteSnapshot };
+      if (!parsed?.snapshot?.workspaces || !Array.isArray(parsed.snapshot.studyBlocks)) {
+        return { ok: false, message: 'Invalid Kuon backup format.' };
+      }
+      restoreFullSnapshot(parsed.snapshot);
+      const snap = loadFullSnapshot();
+      set({ ...snap, toastMessage: 'Restored backup into SQLite cleanly.' });
+      return { ok: true, message: 'Restored backup cleanly.' };
+    } catch {
+      return { ok: false, message: 'Could not parse backup JSON.' };
+    }
+  },
+}));

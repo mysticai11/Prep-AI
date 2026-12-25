@@ -26,6 +26,7 @@ keystore.properties
 *.db
 *.db-wal
 *.db-shm
+kuon-backup-*.json
 examos-backup-*.json
 .env
 .env.local

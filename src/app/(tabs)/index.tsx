@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Linking,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,894 +8,997 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import {
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  Moon,
-  Plus,
-  SlidersHorizontal,
-  Sun,
-} from 'lucide-react-native';
+import { router } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
-import { GoalRing } from '../../components/GoalRing';
-import { OmrBubble } from '../../components/OmrBubble';
-import { PressableScale } from '../../components/PressableScale';
+import { GlobalSearchModal } from '../../components/GlobalSearchModal';
+import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
+import { FsrsRecallModal } from '../../components/engines/FsrsRecallModal';
+import { MicroDrillsModal } from '../../components/engines/MicroDrillsModal';
+import type { DrillDeckId } from '../../core/drills';
+import { OmrEngineModal } from '../../components/engines/OmrEngineModal';
+import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { SheetModal } from '../../components/SheetModal';
-import { StudioCard } from '../../components/StudioCard';
-import { SwipeableTaskRow } from '../../components/SwipeableTaskRow';
-import { getDueCheckpointsForToday } from '../../core/engine/memoryEngine';
-import { buildOpenMasteryDailyQueue } from '../../core/engine/openMasteryQueue';
-import { computeCrossExamReadiness } from '../../core/engine/planCompiler';
-import { detectMissedTasks } from '../../core/engine/rescheduler';
-import {
-  exportPortableBackupFile,
-  importPortableBackupFile,
-  scheduleDailyStudyReminders,
-} from '../../core/native/notificationsAndBackup';
-import {
-  addDays,
-  diffDays,
-  formatDurationCompact,
-  formatFriendlyDate,
-  getDayOfMonth,
-  getLogicalStudyDate,
-  getShortWeekday,
-} from '../../core/time/studyDate';
-import { useCoreStore } from '../../stores/useCoreStore';
-import { useLogsStore } from '../../stores/useLogsStore';
-import { useTimerStore } from '../../stores/useTimerStore';
+import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
+import { SwissSwipeBlock } from '../../components/SwissSwipeBlock';
+import { computeCrossExamReadinessPct, projectWorkspaceTopics } from '../../core/knowledgeGraph';
+import { getWorkspaceMaxDay } from '../../core/schedule';
+import { openPersistedPdf, pickAndPersistPdf, previewSfxBurst, shareBackupJsonFile } from '../../core/native/sfxAndPdf';
+import { addDays, formatFriendlyDate, getLogicalStudyDate } from '../../core/time/studyDate';
+import type { DbStudyBlockRow } from '../../db/repository';
+import { useExamStore } from '../../stores/useExamStore';
+import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, TYPE } from '../../theme/tokens';
-import type { RevisionCheckpoint, StudyDate } from '../../types/schema';
-
-const EMPTY_VOCAB = { words: 0, idioms: 0 } as const;
+import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE, type SwissThemeMode } from '../../theme/tokens';
 
 export default function TodayScreen() {
   const t = useTokens();
-  const realToday = useMemo(() => getLogicalStudyDate(), []);
-  const defaultDate = realToday < '2026-12-25' ? '2026-12-25' : realToday;
+  const todayIso = useMemo(() => getLogicalStudyDate(), []);
 
-  const [selectedDate, setSelectedDate] = useState(defaultDate);
-  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
-  const [showPresets, setShowPresets] = useState(false);
-  const [showSystem, setShowSystem] = useState(false);
-  const [showAddTask, setShowAddTask] = useState(false);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [newTaskMins, setNewTaskMins] = useState('45');
-  const [importJsonText, setImportJsonText] = useState('');
-  const [activeRecall, setActiveRecall] = useState<RevisionCheckpoint | null>(null);
-  const [recallRevealed, setRecallRevealed] = useState(false);
-  const [systemMsg, setSystemMsg] = useState<string | null>(null);
+  const theme = useExamStore((s) => s.theme);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const selectedDayIndex = useExamStore((s) => s.selectedDayIndex);
+  const isTwoHourDay = useExamStore((s) => s.isTwoHourDay);
+  const workspaces = useExamStore((s) => s.workspaces);
+  const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const workspaceTopics = useExamStore((s) => s.workspaceTopics);
+  const studyBlocks = useExamStore((s) => s.studyBlocks);
+  const vocabDaily = useExamStore((s) => s.vocabDaily);
+  const cheatSheets = useExamStore((s) => s.cheatSheets);
+  const fsrsCards = useExamStore((s) => s.fsrsCards);
+  const ifThenCue = useExamStore((s) => s.ifThenCue);
+  const setIfThenCue = useExamStore((s) => s.setIfThenCue);
+  const setSubjectsSegment = useExamStore((s) => s.setSubjectsSegment);
+  const rebuildSearchIndex = useExamStore((s) => s.rebuildSearchIndex);
 
-  const activeProfileId = useCoreStore((s) => s.activeProfileId);
-  const profiles = useCoreStore((s) => s.profiles);
-  const sections = useCoreStore((s) => s.sections);
-  const canonicalTopics = useCoreStore((s) => s.canonicalTopics);
-  const bindings = useCoreStore((s) => s.bindings);
-  const daySlots = useCoreStore((s) => s.daySlots);
-  const tasks = useCoreStore((s) => s.tasks);
-  const revisions = useCoreStore((s) => s.revisions);
+  const setTheme = useExamStore((s) => s.setTheme);
+  const setActiveWorkspace = useExamStore((s) => s.setActiveWorkspace);
+  const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
+  const toggleTwoHourDay = useExamStore((s) => s.toggleTwoHourDay);
+  const toggleBlockDone = useExamStore((s) => s.toggleBlockDone);
+  const pushBlockToTomorrow = useExamStore((s) => s.pushBlockToTomorrow);
+  const absorbWeek = useExamStore((s) => s.absorbWeek);
+  const rippleDates = useExamStore((s) => s.rippleDates);
+  const stepVocab = useExamStore((s) => s.stepVocab);
+  const setWorkspaceStartDate = useExamStore((s) => s.setWorkspaceStartDate);
+  const attachTopicPdf = useExamStore((s) => s.attachTopicPdf);
+  const importPyqPackJson = useExamStore((s) => s.importPyqPackJson);
+  const exportBackupJson = useExamStore((s) => s.exportBackupJson);
+  const importBackupJson = useExamStore((s) => s.importBackupJson);
 
-  const toggleTheme = useCoreStore((s) => s.toggleTheme);
-  const setActiveProfile = useCoreStore((s) => s.setActiveProfile);
-  const toggleTaskComplete = useCoreStore((s) => s.toggleTaskComplete);
-  const deferTaskToTomorrow = useCoreStore((s) => s.deferTaskToTomorrow);
-  const applyShortDay = useCoreStore((s) => s.applyShortDay);
-  const absorbBacklog = useCoreStore((s) => s.absorbBacklog);
-  const rippleBacklog = useCoreStore((s) => s.rippleBacklog);
-  const toggleMaintenanceMode = useCoreStore((s) => s.toggleMaintenanceMode);
-  const rebaseStartDate = useCoreStore((s) => s.rebaseStartDate);
-  const addQuickTask = useCoreStore((s) => s.addQuickTask);
-  const completeMemoryCheck = useCoreStore((s) => s.completeMemoryCheck);
-  const importExamFromDraft = useCoreStore((s) => s.importExamFromDraft);
+  const reducedMotion = useSakugaStore((s) => s.reducedMotion);
+  const sfxEnabled = useSakugaStore((s) => s.sfxEnabled);
+  const setReducedMotion = useSakugaStore((s) => s.setReducedMotion);
+  const setSfxEnabled = useSakugaStore((s) => s.setSfxEnabled);
+  const triggerSakuga = useSakugaStore((s) => s.trigger);
 
-  const dailyVocab = useLogsStore((s) => s.dailyVocab[selectedDate] ?? EMPTY_VOCAB);
-  const stepDailyVocab = useLogsStore((s) => s.stepDailyVocab);
-  const startSession = useTimerStore((s) => s.startSession);
+  const [showWorkspaces, setShowWorkspaces] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [detailBlock, setDetailBlock] = useState<DbStudyBlockRow | null>(null);
+  const [pdfPageInput, setPdfPageInput] = useState('');
+  const [cheatSheetSubject, setCheatSheetSubject] = useState<string | null>(null);
+  const [backupText, setBackupText] = useState('');
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [railHeight, setRailHeight] = useState(360);
+  const [blockEditor, setBlockEditor] = useState<{
+    visible: boolean;
+    mode: 'CREATE' | 'EDIT';
+    block: DbStudyBlockRow | null;
+  }>({ visible: false, mode: 'CREATE', block: null });
 
-  const profile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0];
-  const [draftStartDate, setDraftStartDate] = useState<StudyDate>(profile.startDate);
+  // Execution engine modals
+  const [focusState, setFocusState] = useState<{
+    visible: boolean;
+    block: DbStudyBlockRow | null;
+    mode: 'COUNTDOWN' | 'STOPWATCH';
+    overrideMins?: number | null;
+  }>({ visible: false, block: null, mode: 'COUNTDOWN', overrideMins: null });
+  const [showOmr, setShowOmr] = useState(false);
+  const [showTyping, setShowTyping] = useState(false);
+  const [showRecall, setShowRecall] = useState(false);
+  const [drillState, setDrillState] = useState<{
+    visible: boolean;
+    deck: DrillDeckId;
+  }>({ visible: false, deck: 'TABLES_40' });
 
-  const profileSections = useMemo(
-    () => sections.filter((s) => s.profileId === profile.id),
-    [sections, profile.id],
+  const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const isDated = ws?.is_dated === 1;
+  const maxDay = useMemo(
+    () => getWorkspaceMaxDay(studyBlocks, ws),
+    [studyBlocks, ws],
   );
-  const sectionById = useMemo(
-    () => Object.fromEntries(profileSections.map((s) => [s.id, s])),
-    [profileSections],
-  );
-  const profileTasks = useMemo(
-    () => tasks.filter((tk) => tk.profileId === profile.id),
-    [tasks, profile.id],
-  );
-  const bindingsByTopic = useMemo(
-    () =>
-      Object.fromEntries(
-        bindings
-          .filter((b) => b.profileId === profile.id)
-          .map((b) => [b.canonicalTopicId, b]),
-      ),
-    [bindings, profile.id],
-  );
-
-  const dayTasks = useMemo(
-    () => profileTasks.filter((tk) => tk.scheduledDate === selectedDate && tk.status !== 'RESCHEDULED'),
-    [profileTasks, selectedDate],
-  );
-
-  const openQueue = useMemo(() => {
-    if (profile.mode !== 'OPEN_MASTERY') return [];
-    return buildOpenMasteryDailyQueue({
-      sections: profileSections,
-      bindings: bindings.filter((b) => b.profileId === profile.id),
-      canonicalById: canonicalTopics,
-      revisions: revisions.filter((r) => r.profileId === profile.id),
-      weeklyLoggedBySection: {},
-      dailyBudgetMinutes: profile.dailyMinutes.floor,
-      today: selectedDate,
-    });
-  }, [profile, profileSections, bindings, canonicalTopics, revisions, selectedDate]);
-
-  const activeSlot = daySlots.find((d) => d.profileId === profile.id && d.date === selectedDate);
-  const goalMinutes = profile.isMaintenanceMode
-    ? profile.dailyMinutes.maintenance
-    : activeSlot?.targetMinutes ?? profile.dailyMinutes.floor;
-
-  const doneMinutes = dayTasks.reduce(
-    (sum, tk) => sum + (tk.status === 'COMPLETED' ? tk.plannedMinutes : tk.loggedMinutes),
-    0,
-  );
-  const completedCount = dayTasks.filter((tk) => tk.status === 'COMPLETED').length;
-  const pendingCount = dayTasks.length - completedCount;
-
-  const missedReport = useMemo(
-    () => detectMissedTasks(profileTasks, bindingsByTopic, defaultDate),
-    [profileTasks, bindingsByTopic, defaultDate],
-  );
-
-  // Never show phantom memory checks for uncompleted topics
-  const dueChecks = useMemo(() => {
-    const raw = getDueCheckpointsForToday(
-      revisions.filter((r) => r.profileId === profile.id),
-      selectedDate,
-    );
-    return raw.filter((r) => {
-      const topic = canonicalTopics[r.canonicalTopicId];
-      return topic && (topic.status === 'FIRST_PASS_DONE' || topic.status === 'MASTERED');
-    });
-  }, [revisions, profile.id, selectedDate, canonicalTopics]);
-
-  const railAnchor = defaultDate < profile.startDate ? profile.startDate : defaultDate;
-  const weekDates = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(railAnchor, i)),
-    [railAnchor],
-  );
-
-  const dayNumber = Math.max(1, diffDays(profile.startDate, selectedDate) + 1);
-  const totalHorizon = profile.horizonDays ?? 62;
-  const daysLeft = profile.targetDate ? Math.max(0, diffDays(selectedDate, profile.targetDate)) : null;
-
-  const nextTask = dayTasks.find((tk) => tk.status !== 'COMPLETED') ?? dayTasks[0];
-
-  const handleImportJson = () => {
+  const wsSubjects: string[] = useMemo(() => {
     try {
-      const parsed = JSON.parse(importJsonText);
-      const res = importExamFromDraft(parsed, defaultDate);
-      setSystemMsg(res.message);
-      if (res.ok) setImportJsonText('');
+      return JSON.parse(ws?.subjects_json ?? '["Computers","Maths","GK & J&K","English"]');
     } catch {
-      setSystemMsg('That text is not valid JSON. Copy the exact JSON output and try again.');
+      return ['Computers', 'Maths', 'GK & J&K', 'English'];
+    }
+  }, [ws?.subjects_json]);
+
+  const dayBlocks = useMemo(
+    () =>
+      studyBlocks.filter(
+        (b) =>
+          b.workspace_id === activeWorkspaceId &&
+          b.day_index === (isDated ? selectedDayIndex : 1),
+      ),
+    [studyBlocks, activeWorkspaceId, selectedDayIndex, isDated],
+  );
+
+  const doneCount = dayBlocks.filter((b) => b.status === 'DONE').length;
+  const nextPendingBlock = dayBlocks.find((b) => b.status === 'PENDING') ?? null;
+
+  const hasMissedPriorBlocks = useMemo(
+    () =>
+      isDated &&
+      studyBlocks.some(
+        (b) =>
+          b.workspace_id === activeWorkspaceId &&
+          b.day_index < selectedDayIndex &&
+          b.status === 'PENDING',
+      ),
+    [isDated, studyBlocks, activeWorkspaceId, selectedDayIndex],
+  );
+
+  const dueRecallCount = useMemo(() => {
+    const now = Date.now();
+    return fsrsCards.filter((c) => c.due_at <= now).length;
+  }, [fsrsCards]);
+
+  const todayVocab = vocabDaily.find((v) => v.date_iso === todayIso) ?? {
+    date_iso: todayIso,
+    words_count: 0,
+    idioms_count: 0,
+  };
+
+  // 7-day window anchored around current week (dynamic beyond 62 days!)
+  const weekStartDay = Math.floor((selectedDayIndex - 1) / 7) * 7 + 1;
+  const railDays = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => weekStartDay + i).filter((d) => d <= maxDay),
+    [weekStartDay, maxDay],
+  );
+
+  const scrubSelectByY = (y: number) => {
+    if (railHeight <= 0 || railDays.length === 0) return;
+    const idx = Math.max(
+      0,
+      Math.min(railDays.length - 1, Math.floor((y / railHeight) * railDays.length)),
+    );
+    const targetDay = railDays[idx];
+    if (targetDay && targetDay !== selectedDayIndex) {
+      Haptics.selectionAsync().catch(() => undefined);
+      setSelectedDayIndex(targetDay);
     }
   };
 
-  return (
-    <SafeAreaView style={[styles.root, { backgroundColor: t.canvas }]} edges={['top']}>
-      {/* Compact Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => setShowPresets(true)}
-          style={styles.presetBtn}
-          accessibilityLabel="Switch exam or study mode"
-        >
-          <View style={[styles.logoTile, { backgroundColor: t.mode === 'DARK' ? '#181C20' : '#090B0C' }]}>
-            <Svg viewBox="0 0 256 256" width={16} height={16}>
-              <Path fill="#6E7781" d="M 48 56 A 20 20 0 0 1 68 36 H 188 A 20 20 0 0 1 208 56 V 80 A 12 12 0 0 1 196 92 H 100 A 16 16 0 0 0 84 108 V 118 H 164 A 12 12 0 0 1 176 130 V 142 A 12 12 0 0 1 164 154 H 84 V 164 A 16 16 0 0 0 100 180 H 196 A 12 12 0 0 1 208 192 V 216 A 20 20 0 0 1 188 236 H 68 A 20 20 0 0 1 48 216 Z" />
-              <Path fill="#FFFFFF" d="M 48 48 A 20 20 0 0 1 68 28 H 188 A 20 20 0 0 1 208 48 V 72 A 12 12 0 0 1 196 84 H 100 A 16 16 0 0 0 84 100 V 110 H 164 A 12 12 0 0 1 176 122 V 134 A 12 12 0 0 1 164 146 H 84 V 156 A 16 16 0 0 0 100 172 H 196 A 12 12 0 0 1 208 184 V 208 A 20 20 0 0 1 188 228 H 68 A 20 20 0 0 1 48 208 Z" />
-            </Svg>
-          </View>
-          <View style={styles.presetTextCol}>
-            <View style={styles.presetTitleRow}>
-              <Text style={[styles.presetTitle, { color: t.text1 }]} numberOfLines={1}>
-                {profile.name}
-              </Text>
-              <ChevronDown color={t.muted} size={15} strokeWidth={1.6} />
-            </View>
-            <Text style={[styles.presetSub, { color: t.muted }]}>
-              {profile.mode === 'OPEN_MASTERY'
-                ? 'Open Mastery · No exam date'
-                : profile.isMaintenanceMode
-                ? '90m Maintenance Mode'
-                : `${formatFriendlyDate(selectedDate)} · ${daysLeft ?? 0}d left`}
-            </Text>
-          </View>
-        </Pressable>
+  const railPan = Gesture.Pan()
+    .activeOffsetY([-6, 6])
+    .onUpdate((e) => {
+      runOnJS(scrubSelectByY)(e.y);
+    });
 
-        <View style={styles.headerActions}>
+  const handleCompleteBlock = (block: DbStudyBlockRow, originY?: number) => {
+    const res = toggleBlockDone(block.id);
+    if (block.status !== 'DONE') {
+      if (res.allDayDone) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        triggerSakuga({ kind: 'DAY_CLEARED', nonce: Date.now(), dayNumber: res.dayIndex });
+      } else {
+        triggerSakuga({ kind: 'BLOCK_DONE', nonce: Date.now(), originY });
+      }
+    }
+  };
+
+  const launchContextualCta = (block: DbStudyBlockRow) => {
+    triggerSakuga({ kind: 'START_FOCUS', nonce: Date.now() });
+    const titleLower = block.title.toLowerCase();
+    if (titleLower.includes('omr mock')) {
+      setShowOmr(true);
+    } else if (titleLower.includes('typing endurance') || titleLower.includes('typing run')) {
+      setShowTyping(true);
+    } else {
+      setFocusState({ visible: true, block, mode: 'COUNTDOWN' });
+    }
+  };
+
+  const detailTopic = detailBlock?.topic_id
+    ? canonicalTopics.find((ct) => ct.id === detailBlock.topic_id) ?? null
+    : null;
+
+  const activeCheatSheet = cheatSheetSubject
+    ? cheatSheets.find((c) => c.subject_id === cheatSheetSubject)
+    : null;
+
+  const getRailDateLabel = (dayIdx: number) => {
+    if (!ws?.start_date) return { dow: `D${dayIdx}`, num: String(dayIdx) };
+    const iso = addDays(ws.start_date as `${number}-${string}-${string}`, dayIdx - 1);
+    const parts = iso.split('-').map(Number);
+    const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+    const dow = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][dt.getDay()];
+    return { dow, num: String(parts[2]) };
+  };
+
+  return (
+    <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
+      {/* Breathable 2-Tier Swiss-Editorial Masthead */}
+      <View style={[styles.header, { borderBottomColor: t.rule }]}>
+        <View style={styles.brandRow}>
+          <Text style={[SWISS_TYPE.wordmark, { color: t.rose }]}>KUON</Text>
+          <View style={styles.headerRight}>
+            <Pressable
+              onPress={() => setShowSearch(true)}
+              style={[styles.iconPill, { borderColor: t.rule }]}
+              accessibilityLabel="Search offline vault"
+            >
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 15, color: t.text }}>⌕</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                const next = !sfxEnabled;
+                setSfxEnabled(next);
+                if (next) previewSfxBurst();
+              }}
+              style={[
+                styles.iconPill,
+                { borderColor: sfxEnabled ? t.ink : t.rule, backgroundColor: sfxEnabled ? t.wash : 'transparent' },
+              ]}
+              accessibilityLabel={sfxEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            >
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: sfxEnabled ? t.ink : t.soft }}>
+                {sfxEnabled ? 'SFX ON' : 'SFX'}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setShowSettings(true)}
+              style={styles.settingsBtn}
+              accessibilityLabel="Settings and backup"
+            >
+              <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+                <Path
+                  d="M4 6h16M4 12h16M4 18h16"
+                  stroke={t.text}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                />
+              </Svg>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.mastheadWsRow}>
           <Pressable
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-              toggleTheme();
-            }}
-            accessibilityLabel="Switch light or dark theme"
-            style={styles.iconBtn}
+            onPress={() => setShowWorkspaces(true)}
+            style={styles.wsSwitch}
+            accessibilityLabel="Switch exam workspace"
           >
-            {t.mode === 'LIGHT' ? (
-              <Moon color={t.text2} size={18} strokeWidth={1.6} />
-            ) : (
-              <Sun color={t.text2} size={18} strokeWidth={1.6} />
-            )}
+            <Text style={[SWISS_TYPE.headerTitle, { color: t.text }]}>
+              {ws?.name ?? 'JKSSB Junior Assistant'}
+              {'\u00A0▾'}
+            </Text>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
+              {isDated && ws?.start_date
+                ? `Day ${selectedDayIndex} · ${formatFriendlyDate(
+                    addDays(ws.start_date as `${number}-${string}-${string}`, selectedDayIndex - 1),
+                  )}`
+                : 'Study at your own pace'}
+            </Text>
           </Pressable>
+
           <Pressable
             onPress={() => {
-              setDraftStartDate(profile.startDate);
-              setShowSystem(true);
+              Haptics.selectionAsync().catch(() => undefined);
+              toggleTwoHourDay();
             }}
-            accessibilityLabel="Settings and backup"
-            style={styles.iconBtn}
+            style={[
+              styles.twoHourPill,
+              {
+                borderColor: t.rule,
+                backgroundColor: isTwoHourDay ? t.text : 'transparent',
+              },
+            ]}
           >
-            <SlidersHorizontal color={t.text2} size={18} strokeWidth={1.6} />
+            <Text
+              style={{
+                fontFamily: ANEK_FONTS.bold,
+                fontSize: 13,
+                color: isTwoHourDay ? t.paper : t.text,
+              }}
+            >
+              Short day
+            </Text>
           </Pressable>
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {/* Minimal 7-Day Rail */}
-        {profile.mode === 'EXAM_TARGET' ? (
-          <View style={[styles.weekRow, { borderBottomColor: t.hairline }]}>
-            {weekDates.map((d) => {
-              const active = d === selectedDate;
-              const slot = daySlots.find((s) => s.profileId === profile.id && s.date === d);
-              const isSun = slot?.slotKind === 'SUNDAY_MOCK';
-              const hasDone = profileTasks.some(
-                (tk) => tk.scheduledDate === d && tk.status === 'COMPLETED',
-              );
-              return (
-                <Pressable
-                  key={d}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
-                    setSelectedDate(d);
-                  }}
-                  style={styles.dayPill}
-                >
-                  <Text style={[styles.dayDow, { color: active ? t.accent : t.muted }]}>
-                    {getShortWeekday(d)}
-                  </Text>
-                  <View
-                    style={[
-                      styles.dayNumCircle,
-                      active && { backgroundColor: t.accent },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.dayNum,
-                        { color: active ? t.btnFg : t.text1 },
-                      ]}
-                    >
-                      {getDayOfMonth(d)}
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.dayDot,
-                      {
-                        backgroundColor: hasDone
-                          ? t.accent
-                          : isSun
-                          ? t.warn
-                          : 'transparent',
-                      },
-                    ]}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-
-        {/* Single Focal Hero Instrument */}
-        <StudioCard>
-          <View style={styles.heroTop}>
-            <View style={styles.heroMetricsCol}>
-              <Text style={[TYPE.sectionLabel, { color: t.studioAccent }]}>
-                {profile.mode === 'OPEN_MASTERY'
-                  ? 'Daily Focus'
-                  : `Day ${dayNumber} of ${totalHorizon}`}
-              </Text>
-              <View style={styles.heroTelemetryRow}>
-                <Text style={[TYPE.heroTelemetry, { color: t.studioText }]}>
-                  {formatDurationCompact(doneMinutes)}
-                </Text>
-                <Text style={[styles.heroGoalSlash, { color: t.studioSub }]}>
-                  / {formatDurationCompact(goalMinutes)}
-                </Text>
-              </View>
-              <Text style={[styles.heroActiveTask, { color: t.studioSub }]} numberOfLines={2}>
-                {nextTask
-                  ? `${nextTask.title} (${formatDurationCompact(nextTask.plannedMinutes)})`
-                  : profile.mode === 'OPEN_MASTERY'
-                  ? openQueue[0]?.title ?? 'Pick a subject to start'
-                  : 'All blocks finished for today'}
-              </Text>
-            </View>
-            <GoalRing doneMinutes={doneMinutes} goalMinutes={goalMinutes} />
-          </View>
-
-          <View style={styles.heroBtns}>
-            <PressableScale
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                startSession({
-                  taskId: nextTask?.id ?? null,
-                  title: nextTask?.title ?? openQueue[0]?.title ?? 'Focused study session',
-                  subject: nextTask?.sectionId
-                    ? sectionById[nextTask.sectionId]?.shortName ?? 'Study'
-                    : nextTask
-                    ? 'Setup'
-                    : 'Study',
-                  sectionId: nextTask?.sectionId ?? openQueue[0]?.sectionId ?? null,
-                  mode: nextTask?.kind === 'FULL_MOCK' ? 'EXAM_80M' : 'STUDY',
-                });
-              }}
-              style={[styles.heroPrimaryBtn, { backgroundColor: t.btnBg }]}
+      {/* Progress Strip */}
+      <View style={[styles.progressStrip, { borderBottomColor: t.rule }]}>
+        <View style={styles.progressLeft}>
+          <Text style={[SWISS_TYPE.progressCount, { color: t.text }]}>{doneCount}</Text>
+          <Text style={[styles.doneOfText, { color: t.soft }]}>
+            done of {dayBlocks.length}
+          </Text>
+        </View>
+        <View style={styles.progressActions}>
+          <Pressable
+            onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
+            hitSlop={8}
+          >
+            <Text style={[styles.inlineLink, { color: t.text }]}>+ Block</Text>
+          </Pressable>
+          {nextPendingBlock ? (
+            <Pressable
+              onPress={() =>
+                setFocusState({
+                  visible: true,
+                  block: nextPendingBlock,
+                  mode: 'COUNTDOWN',
+                  overrideMins: 5,
+                })
+              }
+              hitSlop={8}
             >
-              <Text style={[styles.heroPrimaryText, { color: t.btnFg }]}>Start Studying</Text>
-            </PressableScale>
-            {profile.mode === 'EXAM_TARGET' ? (
+              <Text style={[styles.inlineLink, { color: t.rose }]}>5-min start</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => setDrillState({ visible: true, deck: 'TABLES_40' })}
+            hitSlop={8}
+          >
+            <Text style={[styles.inlineLink, { color: t.ink }]}>Drills</Text>
+          </Pressable>
+          {dueRecallCount > 0 ? (
+            <Pressable onPress={() => setShowRecall(true)} hitSlop={8}>
+              <Text style={[styles.inlineLink, { color: t.rose }]}>
+                {dueRecallCount} review →
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      {/* Simple Reminder Note */}
+      <Pressable
+        onPress={() => setShowSettings(true)}
+        style={{ paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: t.line, backgroundColor: t.wash }}
+      >
+        <Text style={[SWISS_TYPE.meta, { color: t.text }]}>
+          <Text style={{ color: t.ink, fontFamily: ANEK_FONTS.bold }}>Goal: </Text>
+          {ifThenCue}
+        </Text>
+      </Pressable>
+
+      {/* Missed-Block Recovery Band */}
+      {hasMissedPriorBlocks ? (
+        <View style={[styles.recoveryBand, { backgroundColor: t.wash, borderBottomColor: t.rule }]}>
+          <Text style={[SWISS_TYPE.meta, { color: t.text }]}>
+            Unfinished tasks from earlier days:
+          </Text>
+          <View style={styles.recoveryPills}>
+            <Pressable
+              onPress={() => absorbWeek(selectedDayIndex)}
+              style={[styles.recPill, { borderColor: t.rule }]}
+            >
+              <Text style={[styles.recPillText, { color: t.ink }]}>Catch up this week</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => rippleDates(selectedDayIndex)}
+              style={[styles.recPill, { borderColor: t.rule }]}
+            >
+              <Text style={[styles.recPillText, { color: t.text }]}>Push +1 day</Text>
+            </Pressable>
+            {dueRecallCount > 0 ? (
               <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
-                  applyShortDay(selectedDate);
-                }}
-                hitSlop={8}
-                style={styles.heroQuietBtn}
+                onPress={() => setShowRecall(true)}
+                style={[styles.recPill, { borderColor: t.rose }]}
               >
-                <Text style={[styles.heroQuietText, { color: t.studioSub }]}>Short day</Text>
+                <Text style={[styles.recPillText, { color: t.rose }]}>
+                  Review {dueRecallCount} mistakes
+                </Text>
               </Pressable>
             ) : null}
           </View>
-        </StudioCard>
+        </View>
+      ) : null}
 
-        {/* Missed Yesterday Recovery Strip (Borderless Hairline) */}
-        {missedReport.missedTasks.length > 0 ? (
-          <View style={[styles.inlineAlert, { borderColor: t.hairline }]}>
-            <Text style={[styles.alertTitle, { color: t.warn }]}>
-              {formatDurationCompact(missedReport.totalRemainingMinutes)} unfinished from earlier days
-            </Text>
-            <Text style={[TYPE.taskSub, { color: t.text2 }]}>
-              {missedReport.canSafelyAbsorb
-                ? 'Spread into +30m catch-up blocks or push unstarted days forward.'
-                : 'Heavy backlog — pushing forward 1 day keeps Sunday mocks intact.'}
-            </Text>
-            <View style={styles.rowGap}>
-              <Pressable
-                onPress={() => absorbBacklog(defaultDate)}
-                style={[styles.softBtn, { backgroundColor: t.subtle }]}
-              >
-                <Text style={[styles.softBtnText, { color: t.accent }]}>Add 30m/day (3d)</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => rippleBacklog(defaultDate)}
-                style={[styles.softBtn, { backgroundColor: t.subtle }]}
-              >
-                <Text style={[styles.softBtnText, { color: t.text1 }]}>Push 1 day forward</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
-
-        {/* Quick Memory Check Strip (Only real completed topics) */}
-        {dueChecks.length > 0 ? (
-          <Pressable
-            onPress={() => {
-              setRecallRevealed(false);
-              setActiveRecall(dueChecks[0]);
-            }}
-            style={[styles.recallRow, { borderTopColor: t.hairline, borderBottomColor: t.hairline }]}
-          >
-            <View style={styles.flex1}>
-              <Text style={[TYPE.sectionLabel, { color: t.accent }]}>
-                Memory Check · {dueChecks.length} due
-              </Text>
-              <Text style={[TYPE.taskTitle, { color: t.text1, marginTop: 2 }]}>
-                {canonicalTopics[dueChecks[0].canonicalTopicId]?.title ?? 'Topic recall'}
-              </Text>
-            </View>
-            <ChevronRight color={t.accent} size={18} strokeWidth={1.6} />
-          </Pressable>
-        ) : null}
-
-        {/* Today's Borderless Hairline Checklist */}
-        <View style={styles.section}>
-          <View style={styles.sectionHead}>
-            <Text style={[TYPE.sectionLabel, { color: t.muted }]}>
-              {profile.mode === 'OPEN_MASTERY'
-                ? 'Suggested Queue'
-                : `Today's Plan · ${completedCount}/${dayTasks.length}`}
-            </Text>
-            <Pressable
-              onPress={() => setShowAddTask(true)}
-              style={styles.addBtn}
-              hitSlop={10}
+      {/* Main Timetable Split: 52dp Left Day Rail + Proportional Study Blocks */}
+      <View style={styles.timetableWrap}>
+        {isDated ? (
+          <GestureDetector gesture={railPan}>
+            <View
+              onLayout={(e) => setRailHeight(e.nativeEvent.layout.height)}
+              style={[styles.dayRail, { borderRightColor: t.rule }]}
             >
-              <Plus color={t.accent} size={15} strokeWidth={2} />
-              <Text style={[styles.addBtnText, { color: t.accent }]}>Add</Text>
-            </Pressable>
-          </View>
-
-          {profile.mode === 'OPEN_MASTERY' ? (
-            <View>
-              {openQueue.map((item, idx) => (
-                <View
-                  key={item.canonicalTopicId}
-                  style={[
-                    styles.taskRowWrap,
-                    idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.hairline },
-                  ]}
-                >
-                  <View style={styles.taskRow}>
-                    <View style={styles.flex1}>
-                      <Text style={[TYPE.taskTitle, { color: t.text1 }]}>{item.title}</Text>
-                      <Text style={[TYPE.taskSub, { color: t.text2, marginTop: 3 }]}>
-                        {sectionById[item.sectionId]?.shortName ?? 'Subject'} · {item.reason}
-                      </Text>
-                    </View>
-                    <Text style={[styles.taskMins, { color: t.muted }]}>{item.minutes}m</Text>
-                    <Pressable
-                      onPress={() =>
-                        startSession({
-                          title: item.title,
-                          subject: sectionById[item.sectionId]?.shortName ?? 'Study',
-                          sectionId: item.sectionId,
-                        })
-                      }
-                      hitSlop={8}
+              <Pressable
+                onPress={() => setSelectedDayIndex(Math.max(1, weekStartDay - 7))}
+                accessibilityRole="button"
+                accessibilityLabel="Previous week"
+                hitSlop={6}
+                style={[styles.weekNavBtn, { borderBottomColor: t.line }]}
+              >
+                <Text maxFontSizeMultiplier={1.2} style={[styles.railDow, { color: weekStartDay > 1 ? t.ink : t.line }]}>▲</Text>
+              </Pressable>
+              {railDays.map((d) => {
+                const active = d === selectedDayIndex;
+                const lbl = getRailDateLabel(d);
+                const dBlocks = studyBlocks.filter(
+                  (b) => b.workspace_id === activeWorkspaceId && b.day_index === d,
+                );
+                const allDone = dBlocks.length > 0 && dBlocks.every((b) => b.status === 'DONE');
+                return (
+                  <Pressable
+                    key={d}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => undefined);
+                      setSelectedDayIndex(d);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Day ${d}, ${lbl.dow} ${lbl.num}${active ? ', selected' : ''}`}
+                    style={[
+                      styles.railCell,
+                      { borderBottomColor: t.line },
+                      active && { backgroundColor: t.ink },
+                    ]}
+                  >
+                    <Text
+                      maxFontSizeMultiplier={1.2}
+                      style={[
+                        styles.railDow,
+                        { color: active ? '#FFFFFF' : t.soft },
+                      ]}
                     >
-                      <Text style={[styles.timeTrigger, { color: t.accent }]}>Time</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
+                      {lbl.dow}
+                    </Text>
+                    <Text
+                      maxFontSizeMultiplier={1.2}
+                      style={[
+                        SWISS_TYPE.dayNum,
+                        { color: active ? '#FFFFFF' : allDone ? t.ink : t.text },
+                      ]}
+                    >
+                      {lbl.num}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <Pressable
+                onPress={() => setSelectedDayIndex(Math.min(maxDay, weekStartDay + 7))}
+                accessibilityRole="button"
+                accessibilityLabel="Next week"
+                hitSlop={6}
+                style={styles.weekNavBtn}
+              >
+                <Text maxFontSizeMultiplier={1.2} style={[styles.railDow, { color: weekStartDay + 7 <= maxDay ? t.ink : t.line }]}>▼</Text>
+              </Pressable>
             </View>
-          ) : dayTasks.length === 0 ? (
-            <View style={[styles.emptyBlock, { borderTopColor: t.hairline }]}>
-              <Text style={[TYPE.taskTitle, { color: t.text1 }]}>All caught up for this day</Text>
-              <Text style={[TYPE.taskSub, { color: t.text2, marginTop: 2 }]}>
-                Tap another day above or add a quick study block.
+          </GestureDetector>
+        ) : null}
+
+        <ScrollView style={styles.mainCol} contentContainerStyle={styles.mainColInner}>
+          {dayBlocks.length === 0 ? (
+            <View style={styles.emptyDay}>
+              <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>
+                No blocks scheduled for Day {selectedDayIndex}
+              </Text>
+              <Text style={[SWISS_TYPE.body, { color: t.soft, marginTop: 6 }]}>
+                Switch day on the left rail or inspect the full timeline in Plan.
               </Text>
             </View>
           ) : (
-            <View>
-              {dayTasks.map((tk, idx) => {
-                const done = tk.status === 'COMPLETED';
-                const expanded = expandedTaskId === tk.id;
-                const subjectLabel = tk.sectionId
-                  ? sectionById[tk.sectionId]?.shortName ?? 'Study'
-                  : 'Setup';
-                const subtitle = tk.detail ? `${subjectLabel} · ${tk.detail}` : subjectLabel;
-
-                return (
-                  <SwipeableTaskRow
-                    key={tk.id}
-                    showTopDivider={idx > 0}
-                    isDone={done}
-                    isLastPending={!done && pendingCount === 1}
-                    onToggleComplete={() => toggleTaskComplete(tk.id)}
-                    onDeferToTomorrow={() => deferTaskToTomorrow(tk.id)}
-                  >
-                    <View style={styles.taskRowWrap}>
-                      <View style={styles.taskRow}>
-                        <OmrBubble
-                          checked={done}
-                          isLastPending={!done && pendingCount === 1}
-                          onToggle={() => toggleTaskComplete(tk.id)}
-                          accessibilityLabel={`Mark ${tk.title} complete`}
-                        />
-                        <Pressable
-                          onPress={() => setExpandedTaskId(expanded ? null : tk.id)}
-                          style={styles.flex1}
-                        >
-                          <Text
-                            style={[
-                              TYPE.taskTitle,
-                              { color: done ? t.muted : t.text1 },
-                              done && styles.strike,
-                            ]}
-                          >
-                            {tk.title}
-                          </Text>
-                          <Text style={[TYPE.taskSub, { color: t.text2, marginTop: 2 }]}>
-                            {subtitle}
-                          </Text>
-                        </Pressable>
-                        <Text style={[styles.taskMins, { color: t.muted }]}>
-                          {tk.plannedMinutes}m
-                        </Text>
-                        <Pressable
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                            startSession({
-                              taskId: tk.id,
-                              title: tk.title,
-                              subject: subjectLabel,
-                              sectionId: tk.sectionId ?? null,
-                              mode: tk.kind === 'FULL_MOCK' ? 'EXAM_80M' : 'STUDY',
-                            });
-                          }}
-                          hitSlop={8}
-                        >
-                          <Text style={[styles.timeTrigger, { color: t.accent }]}>Time</Text>
-                        </Pressable>
-                      </View>
-                      {expanded && tk.resourceUrl ? (
-                        <View style={styles.expandFooter}>
-                          <Pressable
-                            onPress={() => Linking.openURL(tk.resourceUrl!).catch(() => undefined)}
-                            style={styles.linkRow}
-                          >
-                            <ExternalLink color={t.accent} size={13} strokeWidth={1.6} />
-                            <Text style={[styles.linkText, { color: t.accent }]}>
-                              {tk.resourceLabel ?? 'Open resource'}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
-                  </SwipeableTaskRow>
-                );
-              })}
-            </View>
+            dayBlocks.map((block) => (
+              <SwissSwipeBlock
+                key={block.id}
+                block={block}
+                isNext={nextPendingBlock?.id === block.id}
+                onPressBlock={() => {
+                  const linked = block.topic_id
+                    ? canonicalTopics.find((ct) => ct.id === block.topic_id)
+                    : null;
+                  setPdfPageInput(linked?.pdf_page ? String(linked.pdf_page) : '');
+                  setDetailBlock(block);
+                }}
+                onStartFocus={() => launchContextualCta(block)}
+                onToggleDone={(originY) => handleCompleteBlock(block, originY)}
+                onPushTomorrow={() => pushBlockToTomorrow(block.id)}
+              />
+            ))
           )}
-        </View>
+        </ScrollView>
+      </View>
 
-        {/* Compact 1-Row Daily Vocab & Idioms Hairline Bar */}
-        {profile.enabledModules.VOCAB_COUNTER ? (
-          <View style={[styles.vocabBar, { borderTopColor: t.hairline, borderBottomColor: t.hairline }]}>
-            <View style={styles.vocabHalf}>
-              <View>
-                <Text style={[styles.vocabLabel, { color: t.muted }]}>Words</Text>
-                <Text style={[styles.vocabCount, { color: t.text1 }]}>{dailyVocab.words}/15</Text>
-              </View>
-              <View style={styles.vocabBtns}>
-                <Pressable
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                    stepDailyVocab(selectedDate, 'words', -1);
-                  }}
-                  style={[styles.vocabBtn, { backgroundColor: t.subtle }]}
-                  hitSlop={6}
-                >
-                  <Text style={[styles.vocabBtnText, { color: t.text1 }]}>−</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                    stepDailyVocab(selectedDate, 'words', 1);
-                  }}
-                  style={[styles.vocabBtn, { backgroundColor: t.subtle }]}
-                  hitSlop={6}
-                >
-                  <Text style={[styles.vocabBtnText, { color: t.text1 }]}>+</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={[styles.vocabDivider, { backgroundColor: t.hairline }]} />
-
-            <View style={styles.vocabHalf}>
-              <View>
-                <Text style={[styles.vocabLabel, { color: t.muted }]}>Idioms</Text>
-                <Text style={[styles.vocabCount, { color: t.text1 }]}>{dailyVocab.idioms}/5</Text>
-              </View>
-              <View style={styles.vocabBtns}>
-                <Pressable
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                    stepDailyVocab(selectedDate, 'idioms', -1);
-                  }}
-                  style={[styles.vocabBtn, { backgroundColor: t.subtle }]}
-                  hitSlop={6}
-                >
-                  <Text style={[styles.vocabBtnText, { color: t.text1 }]}>−</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                    stepDailyVocab(selectedDate, 'idioms', 1);
-                  }}
-                  style={[styles.vocabBtn, { backgroundColor: t.subtle }]}
-                  hitSlop={6}
-                >
-                  <Text style={[styles.vocabBtnText, { color: t.text1 }]}>+</Text>
-                </Pressable>
-              </View>
-            </View>
+      {/* Bottom 48dp 50/50 Vocab Wash Strip */}
+      <View style={[styles.vocabStrip, { backgroundColor: t.wash, borderTopColor: t.rule }]}>
+        <View style={[styles.vocabHalf, { borderRightColor: t.rule }]}>
+          <Pressable
+            onPress={() => {
+              setSubjectsSegment('BLACKBOOK');
+              router.push('/(tabs)/subjects');
+            }}
+            hitSlop={4}
+          >
+            <Text maxFontSizeMultiplier={1.2} style={[styles.vocabText, { color: t.text }]}>
+              Words {todayVocab.words_count}/15
+            </Text>
+          </Pressable>
+          <View style={styles.vocabBtns}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => undefined);
+                stepVocab('words', -1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Decrease words count"
+              hitSlop={8}
+              style={styles.vocabBtnHit}
+            >
+              <Text style={[styles.vocabPlus, { color: t.soft }]}>−</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                stepVocab('words', 1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Increase words count"
+              hitSlop={8}
+              style={styles.vocabBtnHit}
+            >
+              <Text style={[styles.vocabPlus, { color: t.ink }]}>＋</Text>
+            </Pressable>
           </View>
-        ) : null}
-      </ScrollView>
+        </View>
+        <View style={styles.vocabHalf}>
+          <Pressable
+            onPress={() => {
+              setSubjectsSegment('BLACKBOOK');
+              router.push('/(tabs)/subjects');
+            }}
+            hitSlop={4}
+          >
+            <Text maxFontSizeMultiplier={1.2} style={[styles.vocabText, { color: t.text }]}>
+              Idioms {todayVocab.idioms_count}/5
+            </Text>
+          </Pressable>
+          <View style={styles.vocabBtns}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => undefined);
+                stepVocab('idioms', -1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Decrease idioms count"
+              hitSlop={8}
+              style={styles.vocabBtnHit}
+            >
+              <Text style={[styles.vocabPlus, { color: t.soft }]}>−</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                stepVocab('idioms', 1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Increase idioms count"
+              hitSlop={8}
+              style={styles.vocabBtnHit}
+            >
+              <Text style={[styles.vocabPlus, { color: t.ink }]}>＋</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
 
-      {/* Preset Switcher Sheet */}
+      {/* Block Detail Sheet */}
       <SheetModal
-        visible={showPresets}
-        title="Switch exam or study mode"
-        onClose={() => setShowPresets(false)}
+        visible={detailBlock !== null}
+        title={detailBlock?.subject ?? 'Study Block'}
+        onClose={() => setDetailBlock(null)}
       >
-        <Text style={[TYPE.taskSub, { color: t.text2 }]}>
-          Topics you finish stay marked done automatically across every exam.
+        {detailBlock ? (
+          <>
+            <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>
+              {detailBlock.mins} min planned
+            </Text>
+            <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>{detailBlock.title}</Text>
+
+            {/* Local PDF Deep-Link */}
+            {detailTopic ? (
+              <View style={[styles.pdfBox, { borderColor: t.rule, backgroundColor: t.wash }]}>
+                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+                  {detailTopic.pdf_uri
+                    ? `Local file attached${detailTopic.pdf_page ? ` #p.${detailTopic.pdf_page}` : ''}`
+                    : 'No local PDF attached yet'}
+                </Text>
+                <View style={styles.pdfRow}>
+                  <TextInput
+                    placeholder="Page #"
+                    placeholderTextColor={t.soft}
+                    keyboardType="number-pad"
+                    value={pdfPageInput}
+                    onChangeText={setPdfPageInput}
+                    style={[styles.pageInput, { borderColor: t.rule, color: t.text, backgroundColor: t.paper }]}
+                  />
+                  <Pressable
+                    onPress={async () => {
+                      const picked = await pickAndPersistPdf();
+                      if (picked) {
+                        attachTopicPdf(
+                          detailTopic.id,
+                          picked.uri,
+                          Number(pdfPageInput) || null,
+                        );
+                      }
+                    }}
+                    style={[styles.recPill, { borderColor: t.rule }]}
+                  >
+                    <Text style={[styles.recPillText, { color: t.ink }]}>
+                      {detailTopic.pdf_uri ? 'Replace PDF' : 'Attach PDF'}
+                    </Text>
+                  </Pressable>
+                  {detailTopic.pdf_uri ? (
+                    <Pressable
+                      onPress={() =>
+                        openPersistedPdf(
+                          detailTopic.pdf_uri!,
+                          Number(pdfPageInput) || detailTopic.pdf_page,
+                        )
+                      }
+                      style={[styles.recPill, { borderColor: t.ink, backgroundColor: t.ink }]}
+                    >
+                      <Text style={[styles.recPillText, { color: '#FFFFFF' }]}>Open PDF</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Quick Actions */}
+            <View style={styles.detailActions}>
+              <Pressable
+                onPress={() => {
+                  const sub = detailBlock.subject;
+                  setDetailBlock(null);
+                  setCheatSheetSubject(sub);
+                }}
+                style={[styles.recPill, { borderColor: t.rule }]}
+              >
+                <Text style={[styles.recPillText, { color: t.text }]}>Cheat sheet</Text>
+              </Pressable>
+              {detailBlock.subject.includes('Maths') ? (
+                <Pressable
+                  onPress={() => {
+                    setDetailBlock(null);
+                    setDrillState({ visible: true, deck: 'MENTAL_MATHS' });
+                  }}
+                  style={[styles.recPill, { borderColor: t.rose }]}
+                >
+                  <Text style={[styles.recPillText, { color: t.rose }]}>3m Mental Maths</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => {
+                  const b = detailBlock;
+                  setDetailBlock(null);
+                  setBlockEditor({ visible: true, mode: 'EDIT', block: b });
+                }}
+                style={[styles.recPill, { borderColor: t.ink }]}
+              >
+                <Text style={[styles.recPillText, { color: t.ink }]}>Edit / Resize</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const b = detailBlock;
+                  setDetailBlock(null);
+                  triggerSakuga({ kind: 'START_FOCUS', nonce: Date.now() });
+                  setFocusState({ visible: true, block: b, mode: 'STOPWATCH' });
+                }}
+                style={[styles.recPill, { borderColor: t.rule }]}
+              >
+                <Text style={[styles.recPillText, { color: t.ink }]}>Time this</Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                const b = detailBlock;
+                setDetailBlock(null);
+                launchContextualCta(b);
+              }}
+              style={[styles.primarySheetBtn, { backgroundColor: t.nextBg }]}
+            >
+              <Text style={styles.primarySheetText}>
+                {detailBlock.title.toLowerCase().includes('omr mock')
+                  ? 'Start 2-Pass OMR'
+                  : detailBlock.title.toLowerCase().includes('typing')
+                  ? 'Start USB Typing Lab'
+                  : 'Start focus'}
+              </Text>
+            </Pressable>
+          </>
+        ) : null}
+      </SheetModal>
+
+      {/* Pinned Cheat Sheet Modal */}
+      <SheetModal
+        visible={cheatSheetSubject !== null}
+        title={`${cheatSheetSubject ?? ''} Cheat Sheet`}
+        onClose={() => setCheatSheetSubject(null)}
+      >
+        <Text style={[SWISS_TYPE.body, { color: t.text }]}>
+          {activeCheatSheet?.markdown_content ?? 'Edit notes inside the Subjects tab.'}
         </Text>
-        {profiles.map((p) => {
-          const readiness = computeCrossExamReadiness(p.id, bindings, canonicalTopics);
-          const isActive = p.id === profile.id;
+        <Pressable
+          onPress={() => {
+            setCheatSheetSubject(null);
+            router.push('/subjects');
+          }}
+          style={[styles.recPill, { borderColor: t.ink, alignSelf: 'flex-start' }]}
+        >
+          <Text style={[styles.recPillText, { color: t.ink }]}>Edit in Subjects →</Text>
+        </Pressable>
+      </SheetModal>
+
+      {/* Workspace Switcher Sheet */}
+      <SheetModal
+        visible={showWorkspaces}
+        title="Switch Exam Workspace"
+        onClose={() => setShowWorkspaces(false)}
+      >
+        {workspaces.map((w) => {
+          const active = w.id === activeWorkspaceId;
+          const proj = projectWorkspaceTopics({
+            workspaceId: w.id,
+            canonicalTopics,
+            workspaceTopics,
+          });
+          const ready = computeCrossExamReadinessPct(proj);
           return (
             <Pressable
-              key={p.id}
+              key={w.id}
               onPress={() => {
-                setActiveProfile(p.id);
-                setShowPresets(false);
+                setActiveWorkspace(w.id);
+                setShowWorkspaces(false);
               }}
               style={[
-                styles.sheetRow,
-                { backgroundColor: isActive ? t.accentSoft : t.subtle },
+                styles.wsRow,
+                {
+                  borderColor: active ? t.ink : t.line,
+                  backgroundColor: active ? t.wash : 'transparent',
+                },
               ]}
             >
               <View style={styles.flex1}>
-                <Text style={[TYPE.taskTitle, { color: t.text1 }]}>{p.name}</Text>
-                <Text style={[TYPE.taskSub, { color: t.text2 }]}>
-                  {p.mode === 'OPEN_MASTERY'
-                    ? 'No exam date · learn at your own pace'
-                    : `${p.horizonDays ?? 60}-day plan · ${readiness.readinessPct}% ready`}
+                <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>{w.name}</Text>
+                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+                  {w.is_dated === 1
+                    ? `${w.total_questions}Q · ${w.max_marks}M · Cutoff ${w.target_cutoff} · ${ready.pct}% ready`
+                    : `Open Mastery · ${ready.pct}% canonical topics`}
                 </Text>
               </View>
-              <Text style={{ color: isActive ? t.accent : t.muted, fontFamily: FONTS.semibold, fontSize: 12 }}>
-                {isActive ? 'Active' : `${readiness.readinessPct}%`}
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? t.ink : t.soft }}>
+                {active ? 'Active' : 'Select'}
               </Text>
             </Pressable>
           );
         })}
       </SheetModal>
 
-      {/* Masked Memory Check Sheet */}
+      {/* Settings & Offline Backup Sheet */}
       <SheetModal
-        visible={activeRecall !== null}
-        title="Quick memory check"
-        onClose={() => setActiveRecall(null)}
-      >
-        {activeRecall ? (
-          <>
-            <Text style={[TYPE.taskTitle, { color: t.text1 }]}>
-              {canonicalTopics[activeRecall.canonicalTopicId]?.title}
-            </Text>
-            <Text style={[TYPE.taskSub, { color: t.text2 }]}>
-              Recall the key points first, then tap below to verify.
-            </Text>
-            <Pressable
-              onPress={() => setRecallRevealed(true)}
-              style={[styles.revealBox, { backgroundColor: t.subtle }]}
-            >
-              {recallRevealed ? (
-                <Text style={[TYPE.taskSub, { color: t.text1 }]}>
-                  {(canonicalTopics[activeRecall.canonicalTopicId]?.subtopics ?? []).join('\n• ')}
-                </Text>
-              ) : (
-                <Text style={[styles.revealPrompt, { color: t.muted }]}>Tap to reveal answer</Text>
-              )}
-            </Pressable>
-            <View style={styles.rowGap}>
-              <Pressable
-                onPress={() => {
-                  completeMemoryCheck(activeRecall.id, 'FRAGILE', selectedDate);
-                  setActiveRecall(null);
-                }}
-                style={[styles.softBtn, { backgroundColor: t.subtle }]}
-              >
-                <Text style={[styles.softBtnText, { color: t.danger }]}>Forgot (+2d)</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  completeMemoryCheck(activeRecall.id, 'FUNCTIONAL', selectedDate);
-                  setActiveRecall(null);
-                }}
-                style={[styles.softBtn, { backgroundColor: t.subtle }]}
-              >
-                <Text style={[styles.softBtnText, { color: t.text1 }]}>Okay</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  completeMemoryCheck(activeRecall.id, 'SOLID', selectedDate);
-                  setActiveRecall(null);
-                }}
-                style={[styles.softBtn, { backgroundColor: t.btnBg }]}
-              >
-                <Text style={[styles.softBtnText, { color: t.btnFg }]}>Remembered</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : null}
-      </SheetModal>
-
-      {/* Add Quick Task Sheet */}
-      <SheetModal
-        visible={showAddTask}
-        title="Add a study block"
-        onClose={() => setShowAddTask(false)}
-      >
-        <TextInput
-          placeholder="What do you want to study?"
-          placeholderTextColor={t.muted}
-          value={newTaskTitle}
-          onChangeText={setNewTaskTitle}
-          style={[styles.input, { backgroundColor: t.subtle, color: t.text1 }]}
-        />
-        <TextInput
-          placeholder="Minutes (e.g. 45)"
-          placeholderTextColor={t.muted}
-          keyboardType="number-pad"
-          value={newTaskMins}
-          onChangeText={setNewTaskMins}
-          style={[styles.input, { backgroundColor: t.subtle, color: t.text1 }]}
-        />
-        <Pressable
-          onPress={() => {
-            addQuickTask(selectedDate, newTaskTitle, Number(newTaskMins) || 45, profileSections[0]?.id);
-            setNewTaskTitle('');
-            setShowAddTask(false);
-          }}
-          style={[styles.fullBtn, { backgroundColor: t.btnBg }]}
-        >
-          <Text style={{ color: t.btnFg, fontFamily: FONTS.semibold, fontSize: 14 }}>Add to today</Text>
-        </Pressable>
-      </SheetModal>
-
-      {/* Settings, Plan Start Date, Backup & Custom Exam Sheet */}
-      <SheetModal
-        visible={showSystem}
-        title="Plan settings & backup"
+        visible={showSettings}
+        title="Settings & Offline Backup"
         onClose={() => {
-          setSystemMsg(null);
-          setShowSystem(false);
+          setBackupMsg(null);
+          setShowSettings(false);
         }}
       >
-        {systemMsg ? (
-          <View style={[styles.msgBox, { backgroundColor: t.accentSoft }]}>
-            <Text style={{ color: t.accent, fontFamily: FONTS.medium, fontSize: 13 }}>{systemMsg}</Text>
-          </View>
-        ) : null}
+        <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Theme</Text>
+        <View style={styles.themeRow}>
+          {(
+            [
+              ['LIGHT', 'Light'],
+              ['MIDNIGHT', 'Midnight'],
+              ['AMOLED', 'AMOLED Black'],
+            ] as Array<[SwissThemeMode, string]>
+          ).map(([mode, label]) => {
+            const active = theme === mode;
+            return (
+              <Pressable
+                key={mode}
+                onPress={() => setTheme(mode)}
+                style={[
+                  styles.themeChip,
+                  {
+                    borderColor: active ? t.ink : t.rule,
+                    backgroundColor: active ? t.ink : 'transparent',
+                  },
+                ]}
+              >
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
 
-        {profile.mode === 'EXAM_TARGET' ? (
-          <View style={[styles.rebaseBox, { borderColor: t.hairline }]}>
-            <Text style={[TYPE.sectionLabel, { color: t.muted }]}>Plan Start Date</Text>
-            <Text style={[TYPE.taskSub, { color: t.text2 }]}>
-              Cleanly rebase all {profile.horizonDays ?? 62} days without losing mock or typing logs.
+        <View style={styles.toggleRow}>
+          <Text style={[SWISS_TYPE.body, { color: t.text }]}>Reduced Motion / Minimal VFX</Text>
+          <Pressable
+            onPress={() => setReducedMotion(!reducedMotion)}
+            style={[
+              styles.recPill,
+              { borderColor: t.rule, backgroundColor: reducedMotion ? t.ink : 'transparent' },
+            ]}
+          >
+            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: reducedMotion ? '#FFFFFF' : t.text }}>
+              {reducedMotion ? 'ON' : 'OFF'}
             </Text>
-            <View style={styles.presetDateRow}>
-              {(
-                [
-                  { label: '25 Dec', date: '2026-12-25' as StudyDate },
-                  { label: 'Today', date: realToday },
-                  { label: '1 Jan 27', date: '2027-01-01' as StudyDate },
-                ] as const
-              ).map((preset) => {
-                const active = draftStartDate === preset.date;
-                return (
-                  <Pressable
-                    key={preset.label}
-                    onPress={() => setDraftStartDate(preset.date)}
-                    style={[
-                      styles.datePresetBtn,
-                      { backgroundColor: active ? t.accentSoft : t.subtle },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: active ? t.accent : t.text2,
-                        fontFamily: FONTS.medium,
-                        fontSize: 12,
-                      }}
-                    >
-                      {preset.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={styles.stepperDateRow}>
-              <Pressable
-                onPress={() => setDraftStartDate((d) => addDays(d, -1))}
-                style={[styles.dateStepBtn, { backgroundColor: t.subtle }]}
-              >
-                <Text style={{ color: t.text1, fontFamily: FONTS.semibold }}>−1d</Text>
-              </Pressable>
-              <Text style={[styles.dateValue, { color: t.text1 }]}>
-                {formatFriendlyDate(draftStartDate)}
-              </Text>
-              <Pressable
-                onPress={() => setDraftStartDate((d) => addDays(d, 1))}
-                style={[styles.dateStepBtn, { backgroundColor: t.subtle }]}
-              >
-                <Text style={{ color: t.text1, fontFamily: FONTS.semibold }}>+1d</Text>
-              </Pressable>
-            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.toggleRow}>
+          <Text style={[SWISS_TYPE.body, { color: t.text, flex: 1 }]}>Offline Sound FX (.wav)</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable
-              onPress={() => {
-                rebaseStartDate(draftStartDate);
-                setSelectedDate(draftStartDate);
-                setSystemMsg(`Rebased plan to start ${formatFriendlyDate(draftStartDate)}.`);
-              }}
-              style={[styles.fullBtn, { backgroundColor: t.btnBg }]}
+              onPress={previewSfxBurst}
+              style={[styles.recPill, { borderColor: t.ink }]}
             >
-              <Text style={{ color: t.btnFg, fontFamily: FONTS.semibold, fontSize: 14 }}>
-                Rebase plan to {formatFriendlyDate(draftStartDate)}
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.ink }}>
+                Test SFX
               </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSfxEnabled(!sfxEnabled)}
+              style={[
+                styles.recPill,
+                { borderColor: t.rule, backgroundColor: sfxEnabled ? t.ink : 'transparent' },
+              ]}
+            >
+              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: sfxEnabled ? '#FFFFFF' : t.text }}>
+                {sfxEnabled ? 'ON' : 'OFF'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {isDated && ws?.start_date ? (
+          <View style={styles.toggleRow}>
+            <Text style={[SWISS_TYPE.body, { color: t.text }]}>Start Date: {ws.start_date}</Text>
+            <Pressable
+              onPress={() => setWorkspaceStartDate(todayIso)}
+              style={[styles.recPill, { borderColor: t.rule }]}
+            >
+              <Text style={[styles.recPillText, { color: t.ink }]}>Set to Today</Text>
             </Pressable>
           </View>
         ) : null}
 
-        <Pressable
-          onPress={toggleMaintenanceMode}
-          style={[styles.fullBtn, { backgroundColor: t.subtle }]}
-        >
-          <Text style={{ color: t.text1, fontFamily: FONTS.medium, fontSize: 14 }}>
-            {profile.isMaintenanceMode ? 'Turn off 90-min Maintenance Mode' : 'Turn on 90-min Maintenance Mode'}
+        {backupMsg ? (
+          <Text style={[SWISS_TYPE.meta, { color: t.ink }]}>{backupMsg}</Text>
+        ) : null}
+
+        <View style={{ gap: 6, marginTop: 4 }}>
+          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+            Daily Study Reminder
           </Text>
-        </Pressable>
-        <Pressable
-          onPress={async () => setSystemMsg((await scheduleDailyStudyReminders()).message)}
-          style={[styles.fullBtn, { backgroundColor: t.subtle }]}
-        >
-          <Text style={{ color: t.text1, fontFamily: FONTS.medium, fontSize: 14 }}>
-            Set daily & weekend reminders
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={async () => setSystemMsg((await exportPortableBackupFile()).message)}
-          style={[styles.fullBtn, { backgroundColor: t.subtle }]}
-        >
-          <Text style={{ color: t.text1, fontFamily: FONTS.semibold, fontSize: 14 }}>
-            Save backup file
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={async () => setSystemMsg((await importPortableBackupFile()).message)}
-          style={[styles.fullBtn, { backgroundColor: t.subtle }]}
-        >
-          <Text style={{ color: t.text1, fontFamily: FONTS.medium, fontSize: 14 }}>
-            Restore from backup file
-          </Text>
-        </Pressable>
-        <Text style={[TYPE.taskSub, { color: t.text2, marginTop: 6 }]}>
-          Paste a custom exam JSON below to create a new study plan:
-        </Text>
+          <TextInput
+            value={ifThenCue}
+            onChangeText={setIfThenCue}
+            placeholder="Start with 5 minutes as soon as you sit down."
+            placeholderTextColor={t.soft}
+            style={[styles.backupInput, { minHeight: 42, borderColor: t.rule, color: t.text }]}
+          />
+        </View>
+
+        <View style={styles.detailActions}>
+          <Pressable
+            onPress={rebuildSearchIndex}
+            style={[styles.recPill, { borderColor: t.ink }]}
+          >
+            <Text style={[styles.recPillText, { color: t.ink }]}>Rebuild Search Index</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setBackupText(exportBackupJson());
+              setBackupMsg('Exported full Kuon SQLite backup JSON below.');
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Export backup JSON"
+            style={[styles.recPill, { borderColor: t.ink }]}
+          >
+            <Text style={[styles.recPillText, { color: t.ink }]}>Export JSON</Text>
+          </Pressable>
+          <Pressable
+            onPress={async () => {
+              const res = await shareBackupJsonFile(exportBackupJson(), todayIso);
+              setBackupMsg(res.message);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Share backup file"
+            style={[styles.recPill, { borderColor: t.ink }]}
+          >
+            <Text style={[styles.recPillText, { color: t.ink }]}>Share .json</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              if (!backupText.trim()) {
+                setBackupMsg('Paste backup JSON first.');
+                return;
+              }
+              Alert.alert(
+                'Restore backup?',
+                'This replaces all current SQLite study data with the pasted JSON.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Restore',
+                    style: 'destructive',
+                    onPress: () => {
+                      const res = importBackupJson(backupText);
+                      setBackupMsg(res.message);
+                    },
+                  },
+                ],
+              );
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Restore backup JSON"
+            style={[styles.recPill, { borderColor: t.rule }]}
+          >
+            <Text style={[styles.recPillText, { color: t.text }]}>Restore JSON</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              const res = importPyqPackJson(backupText);
+              setBackupMsg(res.message);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Import custom PYQ pack JSON"
+            style={[styles.recPill, { borderColor: t.rose }]}
+          >
+            <Text style={[styles.recPillText, { color: t.rose }]}>Import PYQ Pack</Text>
+          </Pressable>
+        </View>
+
         <TextInput
-          placeholder='{"name":"My Exam","horizonDays":60,"sections":[...]}'
-          placeholderTextColor={t.muted}
           multiline
-          value={importJsonText}
-          onChangeText={setImportJsonText}
-          style={[styles.input, styles.multiline, { backgroundColor: t.subtle, color: t.text1 }]}
+          placeholder="JSON backup appears here on Export, or paste backup JSON to Restore..."
+          placeholderTextColor={t.soft}
+          value={backupText}
+          onChangeText={setBackupText}
+          style={[styles.backupInput, { borderColor: t.rule, color: t.text }]}
         />
-        <Pressable
-          onPress={handleImportJson}
-          style={[styles.fullBtn, { backgroundColor: t.subtle }]}
-        >
-          <Text style={{ color: t.accent, fontFamily: FONTS.semibold, fontSize: 14 }}>
-            Import custom exam
-          </Text>
-        </Pressable>
       </SheetModal>
+
+      {/* Full-Screen Execution Engines */}
+      <FocusEngineModal
+        visible={focusState.visible}
+        block={focusState.block}
+        initialMode={focusState.mode}
+        initialMinutesOverride={focusState.overrideMins}
+        onClose={() => setFocusState((s) => ({ ...s, visible: false, overrideMins: null }))}
+      />
+      <StudyBlockEditorSheet
+        visible={blockEditor.visible}
+        mode={blockEditor.mode}
+        defaultDayIndex={isDated ? selectedDayIndex : 1}
+        subjects={wsSubjects}
+        block={blockEditor.block}
+        onClose={() => setBlockEditor((prev) => ({ ...prev, visible: false }))}
+      />
+      <GlobalSearchModal visible={showSearch} onClose={() => setShowSearch(false)} />
+      <OmrEngineModal visible={showOmr} onClose={() => setShowOmr(false)} />
+      <TypingLabModal visible={showTyping} onClose={() => setShowTyping(false)} />
+      <FsrsRecallModal visible={showRecall} onClose={() => setShowRecall(false)} />
+      <MicroDrillsModal
+        visible={drillState.visible}
+        initialDeck={drillState.deck}
+        onClose={() => setDrillState((s) => ({ ...s, visible: false }))}
+      />
     </SafeAreaView>
   );
 }
@@ -904,121 +1007,147 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex1: { flex: 1 },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 6,
-    paddingBottom: 8,
-  },
-  presetBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  logoTile: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  presetTextCol: { flex: 1 },
-  presetTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  presetTitle: { fontFamily: FONTS.semibold, fontSize: 15, flexShrink: 1 },
-  presetSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
-  headerActions: { flexDirection: 'row', alignItems: 'center' },
-  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
-  scroll: { paddingHorizontal: 20, paddingBottom: 32, gap: 20 },
-  weekRow: {
-    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingTop: 10,
     paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  dayPill: { flex: 1, alignItems: 'center', gap: 5 },
-  dayDow: { fontFamily: FONTS.medium, fontSize: 11 },
-  dayNumCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayNum: { fontFamily: FONTS.monoMedium, fontVariant: ['tabular-nums'], fontSize: 13 },
-  dayDot: { width: 4, height: 4, borderRadius: 2 },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
-  heroMetricsCol: { flex: 1, gap: 4 },
-  heroTelemetryRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  heroGoalSlash: { fontFamily: FONTS.mono, fontVariant: ['tabular-nums'], fontSize: 15 },
-  heroActiveTask: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18, marginTop: 2 },
-  heroBtns: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 18 },
-  heroPrimaryBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroPrimaryText: { fontFamily: FONTS.semibold, fontSize: 14 },
-  heroQuietBtn: { paddingHorizontal: 8, paddingVertical: 10 },
-  heroQuietText: { fontFamily: FONTS.medium, fontSize: 13 },
-  inlineAlert: {
-    paddingVertical: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: RULE_WIDTH,
     gap: 8,
   },
-  alertTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
-  recallRow: {
+  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  section: { gap: 8 },
-  sectionHead: {
+  mastheadWsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 4,
+    gap: 12,
   },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  addBtnText: { fontFamily: FONTS.semibold, fontSize: 13 },
-  taskRowWrap: { paddingVertical: 13 },
-  taskRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  taskMins: { fontFamily: FONTS.mono, fontVariant: ['tabular-nums'], fontSize: 12, marginTop: 3 },
-  timeTrigger: { fontFamily: FONTS.semibold, fontSize: 12, marginTop: 3, marginLeft: 4 },
-  strike: { textDecorationLine: 'line-through' },
-  expandFooter: { marginTop: 8, marginLeft: 38 },
-  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  linkText: { fontFamily: FONTS.medium, fontSize: 12 },
-  emptyBlock: { paddingVertical: 18, borderTopWidth: StyleSheet.hairlineWidth },
-  vocabBar: {
+  wsSwitch: { flex: 1, justifyContent: 'center', paddingRight: 4 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconPill: {
+    height: 36,
+    minWidth: 40,
+    paddingHorizontal: 11,
+    borderRadius: 18,
+    borderWidth: RULE_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  twoHourPill: {
+    height: 40,
+    paddingHorizontal: 15,
+    borderRadius: 20,
+    borderWidth: RULE_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  progressStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: RULE_WIDTH,
+  },
+  progressLeft: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  doneOfText: { fontFamily: ANEK_FONTS.medium, fontSize: 15 },
+  progressActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  inlineLink: { fontFamily: ANEK_FONTS.bold, fontSize: 14 },
+  recoveryBand: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: RULE_WIDTH,
+    gap: 8,
+  },
+  recoveryPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  recPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+    borderWidth: RULE_WIDTH,
+  },
+  recPillText: { fontFamily: ANEK_FONTS.semibold, fontSize: 12 },
+  timetableWrap: { flex: 1, flexDirection: 'row' },
+  dayRail: {
+    width: 52,
+    borderRightWidth: RULE_WIDTH,
+  },
+  railCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 1,
+  },
+  railDow: { fontFamily: ANEK_FONTS.bold, fontSize: 11.5, letterSpacing: 0.3 },
+  mainCol: { flex: 1 },
+  mainColInner: { flexGrow: 1 },
+  emptyDay: { padding: 24 },
+  vocabStrip: {
+    height: 48,
+    borderTopWidth: RULE_WIDTH,
+    flexDirection: 'row',
   },
   vocabHalf: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 6,
+    paddingHorizontal: 16,
+    borderRightWidth: RULE_WIDTH,
   },
-  vocabDivider: { width: StyleSheet.hairlineWidth, height: 28, marginHorizontal: 8 },
-  vocabLabel: { fontFamily: FONTS.regular, fontSize: 12 },
-  vocabCount: { fontFamily: FONTS.monoMedium, fontVariant: ['tabular-nums'], fontSize: 15, marginTop: 1 },
-  vocabBtns: { flexDirection: 'row', gap: 6 },
-  vocabBtn: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  vocabBtnText: { fontFamily: FONTS.medium, fontSize: 16 },
-  rowGap: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  softBtn: { flex: 1, height: 42, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  softBtnText: { fontFamily: FONTS.medium, fontSize: 13 },
-  sheetRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 12 },
-  revealBox: { minHeight: 88, borderRadius: 14, padding: 16, justifyContent: 'center' },
-  revealPrompt: { fontFamily: FONTS.medium, fontSize: 14, textAlign: 'center' },
-  input: { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontFamily: FONTS.regular, fontSize: 14 },
-  multiline: { minHeight: 90, textAlignVertical: 'top' },
-  fullBtn: { height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  msgBox: { padding: 12, borderRadius: 12 },
-  rebaseBox: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 16, gap: 10 },
-  presetDateRow: { flexDirection: 'row', gap: 8 },
-  datePresetBtn: { flex: 1, height: 36, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  stepperDateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  dateStepBtn: { paddingHorizontal: 14, height: 38, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  dateValue: { fontFamily: FONTS.monoMedium, fontVariant: ['tabular-nums'], fontSize: 14 },
+  vocabText: { fontFamily: ANEK_FONTS.semibold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  vocabBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  vocabBtnHit: { width: 28, height: 36, alignItems: 'center', justifyContent: 'center' },
+  vocabPlus: { fontFamily: ANEK_FONTS.bold, fontSize: 18 },
+  weekNavBtn: { height: 26, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1 },
+  pdfBox: { borderWidth: RULE_WIDTH, padding: 12, gap: 8 },
+  pdfRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  pageInput: {
+    width: 68,
+    height: 36,
+    borderWidth: RULE_WIDTH,
+    paddingHorizontal: 8,
+    fontFamily: ANEK_FONTS.semibold,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  primarySheetBtn: {
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  primarySheetText: { fontFamily: ANEK_FONTS.bold, fontSize: 15, color: '#FFFFFF' },
+  wsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderWidth: RULE_WIDTH,
+    gap: 10,
+  },
+  themeRow: { flexDirection: 'row', gap: 8 },
+  themeChip: {
+    flex: 1,
+    paddingVertical: 10,
+    borderWidth: RULE_WIDTH,
+    alignItems: 'center',
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  backupInput: {
+    borderWidth: RULE_WIDTH,
+    minHeight: 84,
+    padding: 10,
+    fontFamily: ANEK_FONTS.regular,
+    fontSize: 12,
+    textAlignVertical: 'top',
+  },
 });
