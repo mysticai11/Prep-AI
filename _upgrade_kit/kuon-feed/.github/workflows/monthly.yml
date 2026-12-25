@@ -1,0 +1,17 @@
+name: monthly-check
+on:
+  schedule:
+    - cron: '30 3 1 * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Monthly check $(date +%B-%Y)" --body "1. jkssb.nic.in: syllabus, dates, corrigenda -> edit exams.json
+          2. Spot-check 10 questions; put bad ids in retracted.json
+          3. Are all workflows still enabled, and is the model still available?"
+        env:
+          GH_TOKEN: ${{ github.token }}
