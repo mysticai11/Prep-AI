@@ -1,34 +1,36 @@
 export type DrillDeckId =
   | 'MENTAL_MATHS'
   | 'TABLES_40'
-  | 'SQUARES_40'
-  | 'CUBES_31'
-  | 'FRACTIONS_PCT'
+  | 'SQUARES_ROOTS'
+  | 'CUBES_ROOTS'
+  | 'EXACT_PCT_FRACTIONS'
+  | 'FAST_ARITHMETIC'
   | 'ALPHABET_POS'
+  | 'CODING_SHIFT'
   | 'NUMBER_SERIES'
   | 'DIRECTION_ANGLES'
-  | 'CODING_SHIFT'
-  | 'MS_SHORTCUTS'
-  | 'PORTS_OSI'
-  | 'JK_ONE_LINERS'
-  | 'POLITY_SCIENCE';
+  | 'CLOCK_MIRROR';
 
 export interface DrillDeckMeta {
   id: DrillDeckId;
   label: string;
+  subtitle: string;
   tag: 'Speed' | 'Reas';
+  supportsKeypad: boolean;
 }
 
 export const DRILL_DECK_CATALOG: DrillDeckMeta[] = [
-  { id: 'MENTAL_MATHS', label: 'Mixed Maths', tag: 'Speed' },
-  { id: 'TABLES_40', label: 'Tables 12–40', tag: 'Speed' },
-  { id: 'SQUARES_40', label: 'Squares 1–40', tag: 'Speed' },
-  { id: 'CUBES_31', label: 'Cubes 1–31', tag: 'Speed' },
-  { id: 'FRACTIONS_PCT', label: 'Fractions ↔ %', tag: 'Speed' },
-  { id: 'ALPHABET_POS', label: 'A=1..Z & Pairs', tag: 'Reas' },
-  { id: 'NUMBER_SERIES', label: 'Number Series', tag: 'Reas' },
-  { id: 'DIRECTION_ANGLES', label: 'Directions & Turns', tag: 'Reas' },
-  { id: 'CODING_SHIFT', label: 'Letter Shifts', tag: 'Reas' },
+  { id: 'MENTAL_MATHS', label: 'Mixed Maths', subtitle: 'Squares, products & exact %', tag: 'Speed', supportsKeypad: true },
+  { id: 'TABLES_40', label: 'Tables 12–40', subtitle: 'Fast multiplication recall', tag: 'Speed', supportsKeypad: true },
+  { id: 'SQUARES_ROOTS', label: 'Squares & Roots', subtitle: 'n² and √n² (1–40)', tag: 'Speed', supportsKeypad: true },
+  { id: 'CUBES_ROOTS', label: 'Cubes & Roots', subtitle: 'n³ and ∛n³ (1–30)', tag: 'Speed', supportsKeypad: true },
+  { id: 'EXACT_PCT_FRACTIONS', label: 'Exact % & Fractions', subtitle: 'Integer % & a/b of N', tag: 'Speed', supportsKeypad: true },
+  { id: 'FAST_ARITHMETIC', label: 'Fast Arithmetic', subtitle: 'Mental BODMAS combos', tag: 'Speed', supportsKeypad: true },
+  { id: 'ALPHABET_POS', label: 'A=1..Z & Pairs', subtitle: 'Letter rank & opposite pair', tag: 'Reas', supportsKeypad: false },
+  { id: 'CODING_SHIFT', label: 'Letter Shifts', subtitle: 'Wrap-around ± shift codes', tag: 'Reas', supportsKeypad: false },
+  { id: 'NUMBER_SERIES', label: 'Number Series', subtitle: '5 randomized patterns', tag: 'Reas', supportsKeypad: true },
+  { id: 'DIRECTION_ANGLES', label: 'Directions & Turns', subtitle: '45°/90°/135°/180° turns', tag: 'Reas', supportsKeypad: false },
+  { id: 'CLOCK_MIRROR', label: 'Clock & Mirror', subtitle: 'Hand angles & mirror time', tag: 'Reas', supportsKeypad: false },
 ];
 
 export interface DrillCard {
@@ -37,239 +39,360 @@ export interface DrillCard {
   prompt: string;
   options: string[];
   correctIndex: number;
+  correctAnswer: string;
+  isNumericAnswer: boolean;
   explanation: string;
 }
 
 function makeRng(seed: number) {
-  let state = seed % 2147483647;
+  let state = Math.abs(Math.floor(seed)) % 2147483647;
   if (state <= 0) state += 2147483646;
   const nextRand = () => {
     state = (state * 16807) % 2147483647;
     return (state - 1) / 2147483646;
   };
-  return (min: number, max: number) => min + Math.floor(nextRand() * (max - min + 1));
+  return {
+    next: nextRand,
+    int: (min: number, max: number) => min + Math.floor(nextRand() * (max - min + 1)),
+    pick: <T,>(arr: readonly T[]): T => arr[Math.floor(nextRand() * arr.length)],
+    shuffle: <T,>(arr: T[]): T[] => {
+      const out = [...arr];
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(nextRand() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
+    },
+  };
 }
 
-function numOptions(ans: number, spread: number, randInt: (a: number, b: number) => number): string[] {
-  const set = new Set<number>([ans]);
-  while (set.size < 4) {
-    const d = randInt(-spread, spread);
-    if (d !== 0 && ans + d > 0) set.add(ans + d);
+/**
+ * Generates 4 distinct, realistic, Fisher-Yates shuffled numeric options
+ * (never always sorted ascending, includes plausible same-unit-digit distractors).
+ */
+function smartNumOptions(
+  ans: number,
+  rng: ReturnType<typeof makeRng>,
+  allowZero = false,
+): string[] {
+  const candidates = new Set<number>([ans]);
+  const deltas = [10, -10, 20, -20, 1, -1, 2, -2, 5, -5, 11, -11, 4, -4, 30, -30];
+  const shuffledDeltas = rng.shuffle(deltas);
+
+  for (const d of shuffledDeltas) {
+    if (candidates.size >= 4) break;
+    const scale = Math.abs(ans) >= 1000 ? (Math.abs(d) <= 2 ? d * 10 : d * 10) : d;
+    const val = ans + scale;
+    if ((allowZero ? val >= 0 : val > 0) && val !== ans) {
+      candidates.add(val);
+    }
   }
-  return Array.from(set).sort((x, y) => x - y).map(String);
+  let fallback = 1;
+  while (candidates.size < 4) {
+    candidates.add(ans + fallback * 10);
+    fallback++;
+  }
+  return rng.shuffle(Array.from(candidates)).map(String);
 }
 
-export const STATIC_DRILL_DECKS: Record<
-  'FRACTIONS_PCT' | 'MS_SHORTCUTS' | 'PORTS_OSI' | 'JK_ONE_LINERS' | 'POLITY_SCIENCE',
-  DrillCard[]
-> = {
-  FRACTIONS_PCT: [
-    { id: 'f1', deckId: 'FRACTIONS_PCT', prompt: '1 / 6 = ?', options: ['16.67%', '14.28%', '12.5%', '18.33%'], correctIndex: 0, explanation: '1/6 = 16⅔% ≈ 16.67%' },
-    { id: 'f2', deckId: 'FRACTIONS_PCT', prompt: '1 / 7 = ?', options: ['12.5%', '14.28%', '11.11%', '16.67%'], correctIndex: 1, explanation: '1/7 ≈ 14.28% (2/7 = 28.56%)' },
-    { id: 'f3', deckId: 'FRACTIONS_PCT', prompt: '1 / 8 = ?', options: ['11.11%', '12.5%', '13.5%', '14.28%'], correctIndex: 1, explanation: '1/8 = 12.5% (3/8 = 37.5%, 5/8 = 62.5%)' },
-    { id: 'f4', deckId: 'FRACTIONS_PCT', prompt: '1 / 9 = ?', options: ['9.09%', '11.11%', '12.5%', '10.5%'], correctIndex: 1, explanation: '1/9 = 11.11% while 1/11 = 9.09%' },
-    { id: 'f5', deckId: 'FRACTIONS_PCT', prompt: '3 / 8 = ?', options: ['33.33%', '37.5%', '42.85%', '35%'], correctIndex: 1, explanation: '3 × 12.5% = 37.5%' },
-    { id: 'f6', deckId: 'FRACTIONS_PCT', prompt: '5 / 8 = ?', options: ['62.5%', '66.67%', '58.33%', '75%'], correctIndex: 0, explanation: '5 × 12.5% = 62.5%' },
-    { id: 'f7', deckId: 'FRACTIONS_PCT', prompt: '7 / 8 = ?', options: ['83.33%', '87.5%', '85.71%', '88.89%'], correctIndex: 1, explanation: '100% − 12.5% = 87.5%' },
-    { id: 'f8', deckId: 'FRACTIONS_PCT', prompt: '4 / 7 = ?', options: ['55.55%', '57.14%', '54.54%', '62.5%'], correctIndex: 1, explanation: '4 × 14.285% = 57.14%' },
-    { id: 'f9', deckId: 'FRACTIONS_PCT', prompt: '1 / 12 = ?', options: ['8.33%', '7.69%', '9.09%', '6.25%'], correctIndex: 0, explanation: '1/12 = 8⅓% = 8.33%' },
-    { id: 'f10', deckId: 'FRACTIONS_PCT', prompt: '1 / 13 = ?', options: ['7.14%', '7.69%', '8.33%', '6.67%'], correctIndex: 1, explanation: '1/13 ≈ 7.69%' },
-    { id: 'f11', deckId: 'FRACTIONS_PCT', prompt: '1 / 14 = ?', options: ['7.14%', '6.67%', '7.69%', '8.33%'], correctIndex: 0, explanation: 'Half of 1/7 (14.28%) = 7.14%' },
-    { id: 'f12', deckId: 'FRACTIONS_PCT', prompt: '1 / 15 = ?', options: ['6.25%', '6.67%', '7.14%', '5.88%'], correctIndex: 1, explanation: '1/15 = 6⅔% = 6.67%' },
-    { id: 'f13', deckId: 'FRACTIONS_PCT', prompt: '1 / 16 = ?', options: ['6.25%', '5.88%', '7.14%', '8.33%'], correctIndex: 0, explanation: '1/16 = 6.25%' },
-    { id: 'f14', deckId: 'FRACTIONS_PCT', prompt: '5 / 6 = ?', options: ['78.5%', '83.33%', '87.5%', '80%'], correctIndex: 1, explanation: '100% − 16.67% = 83.33%' },
-  ],
-  MS_SHORTCUTS: [
-    { id: 'ms1', deckId: 'MS_SHORTCUTS', prompt: 'Excel: Edit active cell', options: ['F2', 'F4', 'F5', 'Ctrl + E'], correctIndex: 0, explanation: 'F2 enters cell edit mode.' },
-    { id: 'ms2', deckId: 'MS_SHORTCUTS', prompt: 'Excel: Toggle $A$1 absolute reference', options: ['F2', 'F4', 'F9', 'Alt + ='], correctIndex: 1, explanation: 'F4 cycles $A$1 → A$1 → $A1 → A1.' },
-    { id: 'ms3', deckId: 'MS_SHORTCUTS', prompt: 'Excel: AutoSum shortcut', options: ['Ctrl + S', 'Alt + =', 'Shift + F3', 'Ctrl + Shift + ='], correctIndex: 1, explanation: 'Alt + = inserts =SUM(...).' },
-    { id: 'ms4', deckId: 'MS_SHORTCUTS', prompt: 'Excel: Insert today’s date', options: ['Ctrl + ;', 'Ctrl + Shift + ;', 'Ctrl + D', 'F12'], correctIndex: 0, explanation: 'Ctrl+; = date; Ctrl+Shift+; = time.' },
-    { id: 'ms5', deckId: 'MS_SHORTCUTS', prompt: 'Excel error for deleted row reference', options: ['#N/A', '#REF!', '#VALUE!', '#NAME?'], correctIndex: 1, explanation: '#REF! signals invalid/deleted cell reference.' },
-    { id: 'ms6', deckId: 'MS_SHORTCUTS', prompt: 'Word: Open Font dialog box', options: ['Ctrl + D', 'Ctrl + F', 'Ctrl + Shift + P', 'Alt + F'], correctIndex: 0, explanation: 'Ctrl + D opens Font formatting.' },
-    { id: 'ms7', deckId: 'MS_SHORTCUTS', prompt: 'PowerPoint: Start from current slide', options: ['F5', 'Shift + F5', 'Ctrl + F5', 'Alt + F5'], correctIndex: 1, explanation: 'Shift + F5 starts at current slide.' },
-    { id: 'ms8', deckId: 'MS_SHORTCUTS', prompt: 'MS Access modern extension', options: ['.mdb', '.accdb', '.xlsx', '.pptx'], correctIndex: 1, explanation: '.accdb (2007+); legacy was .mdb.' },
-    { id: 'ms9', deckId: 'MS_SHORTCUTS', prompt: 'Word: Toggle Track Changes', options: ['Ctrl + Shift + E', 'Ctrl + T', 'Ctrl + Alt + M', 'Ctrl + H'], correctIndex: 0, explanation: 'Ctrl + Shift + E toggles Track Changes.' },
-    { id: 'ms10', deckId: 'MS_SHORTCUTS', prompt: 'Windows: Open Task Manager directly', options: ['Ctrl + Shift + Esc', 'Win + L', 'Shift + Del', 'Win + E'], correctIndex: 0, explanation: 'Ctrl+Shift+Esc skips menu.' },
-  ],
-  PORTS_OSI: [
-    { id: 'po1', deckId: 'PORTS_OSI', prompt: 'HTTPS default TCP port', options: ['80', '443', '22', '143'], correctIndex: 1, explanation: 'HTTP=80, HTTPS=443.' },
-    { id: 'po2', deckId: 'PORTS_OSI', prompt: 'SMTP email-sending port', options: ['25', '110', '143', '53'], correctIndex: 0, explanation: 'SMTP=25 (send), POP3=110, IMAP=143.' },
-    { id: 'po3', deckId: 'PORTS_OSI', prompt: 'IMAP synced email port', options: ['21', '110', '143', '443'], correctIndex: 2, explanation: 'IMAP=143 keeps folders synced.' },
-    { id: 'po4', deckId: 'PORTS_OSI', prompt: 'FTP data/control ports', options: ['20/21', '22/23', '53/80', '25/110'], correctIndex: 0, explanation: 'FTP=20/21, SSH=22, Telnet=23.' },
-    { id: 'po5', deckId: 'PORTS_OSI', prompt: 'DNS lookup port', options: ['23', '53', '80', '3389'], correctIndex: 1, explanation: 'DNS uses port 53.' },
-    { id: 'po6', deckId: 'PORTS_OSI', prompt: 'Switch operates on which OSI layer?', options: ['L1 Physical', 'L2 Data Link (MAC)', 'L3 Network (IP)', 'L4 Transport'], correctIndex: 1, explanation: 'Switch=L2 MAC; Router=L3 IP; Hub=L1.' },
-    { id: 'po7', deckId: 'PORTS_OSI', prompt: 'Router forwards packets using:', options: ['MAC addresses', 'IP addresses', 'HTML tags', 'BIOS ROM'], correctIndex: 1, explanation: 'Router = Layer 3 IP forwarding.' },
-    { id: 'po8', deckId: 'PORTS_OSI', prompt: 'Self-replicating malware with NO host file', options: ['Virus', 'Worm', 'Trojan', 'Spyware'], correctIndex: 1, explanation: 'Worm replicates autonomously.' },
-  ],
-  JK_ONE_LINERS: [
-    { id: 'jk1', deckId: 'JK_ONE_LINERS', prompt: 'J&K Reorg Act 2019 effective date:', options: ['5 Aug 2019', '31 Oct 2019', '9 Aug 2019', '26 Jan 2020'], correctIndex: 1, explanation: 'Enforced 31 Oct 2019 (Unity Day).' },
-    { id: 'jk2', deckId: 'JK_ONE_LINERS', prompt: 'Author of Rajatarangini (1148 CE):', options: ['Jonaraja', 'Kalhana', 'Srivara', 'Bilhana'], correctIndex: 1, explanation: 'Kalhana wrote the original chronicle.' },
-    { id: 'jk3', deckId: 'JK_ONE_LINERS', prompt: 'Treaty of Amritsar (1846) signed with:', options: ['Ranjit Singh', 'Gulab Singh', 'Ranbir Singh', 'Hari Singh'], correctIndex: 1, explanation: 'Maharaja Gulab Singh, Rs. 75 lakh.' },
-    { id: 'jk4', deckId: 'JK_ONE_LINERS', prompt: 'Dachigam NP flagship species:', options: ['Snow Leopard', 'Hangul', 'Markhor', 'Ibex'], correctIndex: 1, explanation: 'Hangul (Kashmir Stag).' },
-    { id: 'jk5', deckId: 'JK_ONE_LINERS', prompt: 'Salal, Baglihar & Dul Hasti river:', options: ['Jhelum', 'Chenab', 'Ravi', 'Indus'], correctIndex: 1, explanation: 'All sit on the Chenab River.' },
-    { id: 'jk6', deckId: 'JK_ONE_LINERS', prompt: 'First GI tag of Jammu division:', options: ['Kani Shawl', 'Basohli Painting', 'Kaladi', 'Saffron'], correctIndex: 1, explanation: 'Basohli Painting (1st Jammu GI).' },
-    { id: 'jk7', deckId: 'JK_ONE_LINERS', prompt: '1 Kanal in Jammu equals:', options: ['4,500 sq ft', '5,445 sq ft', '6,000 sq ft', '2,722 sq ft'], correctIndex: 1, explanation: 'Jammu Marla=272.25; Kashmir=225.' },
-    { id: 'jk8', deckId: 'JK_ONE_LINERS', prompt: 'Satirical Kashmiri folk theatre:', options: ['Kud', 'Bhand Pather', 'Rouf', 'Hafiza'], correctIndex: 1, explanation: 'Bhand Pather = folk theatre.' },
-    { id: 'jk9', deckId: 'JK_ONE_LINERS', prompt: 'Hemis National Park is in:', options: ['J&K UT', 'Ladakh UT', 'HP', 'Uttarakhand'], correctIndex: 1, explanation: 'Hemis NP is in Ladakh UT (classic trap!).' },
-    { id: 'jk10', deckId: 'JK_ONE_LINERS', prompt: 'J&K Assembly total seats (incl. PoJK):', options: ['90', '107', '114', '118'], correctIndex: 2, explanation: '90 elected + 24 vacant PoJK = 114.' },
-  ],
-  POLITY_SCIENCE: [
-    { id: 'ps1', deckId: 'POLITY_SCIENCE', prompt: 'Article for Finance Commission:', options: ['148', '280', '315', '324'], correctIndex: 1, explanation: '280=FC, 148=CAG, 315=UPSC, 324=EC.' },
-    { id: 'ps2', deckId: 'POLITY_SCIENCE', prompt: 'Amendment introducing GST (Art 279A):', options: ['86th', '101st', '103rd', '106th'], correctIndex: 1, explanation: '101st Amendment Act, 2016.' },
-    { id: 'ps3', deckId: 'POLITY_SCIENCE', prompt: 'Right to Property sits in Article:', options: ['31', '300A', '19(1)(f)', '21A'], correctIndex: 1, explanation: '44th Amend moved it to 300A.' },
-    { id: 'ps4', deckId: 'POLITY_SCIENCE', prompt: 'Formula of Baking Soda:', options: ['Na₂CO₃·10H₂O', 'NaHCO₃', 'CaOCl₂', 'CaSO₄·2H₂O'], correctIndex: 1, explanation: 'Sodium bicarbonate = NaHCO₃.' },
-    { id: 'ps5', deckId: 'POLITY_SCIENCE', prompt: 'Brass is an alloy of:', options: ['Cu + Sn', 'Cu + Zn', 'Pb + Sn', 'Fe + Cr'], correctIndex: 1, explanation: 'Brass=Cu+Zn; Bronze=Cu+Sn.' },
-    { id: 'ps6', deckId: 'POLITY_SCIENCE', prompt: 'Vitamin required for blood clotting:', options: ['A', 'C', 'D', 'K'], correctIndex: 3, explanation: 'Vitamin K (Koagulation).' },
-    { id: 'ps7', deckId: 'POLITY_SCIENCE', prompt: 'Rear-view mirror type:', options: ['Concave', 'Convex', 'Plane', 'Bifocal'], correctIndex: 1, explanation: 'Virtual, erect, wide-angle field.' },
-    { id: 'ps8', deckId: 'POLITY_SCIENCE', prompt: 'Census 2011 negative-growth state:', options: ['Kerala', 'Nagaland', 'Goa', 'Tripura'], correctIndex: 1, explanation: 'Nagaland (−0.6%).' },
-  ],
-};
+const EXACT_PCT_SPECS: ReadonlyArray<{ pct: number; step: number; label: string }> = [
+  { pct: 5, step: 20, label: '5%' },
+  { pct: 10, step: 10, label: '10%' },
+  { pct: 12.5, step: 8, label: '12.5%' },
+  { pct: 15, step: 20, label: '15%' },
+  { pct: 20, step: 5, label: '20%' },
+  { pct: 25, step: 4, label: '25%' },
+  { pct: 30, step: 10, label: '30%' },
+  { pct: 35, step: 20, label: '35%' },
+  { pct: 37.5, step: 8, label: '37.5%' },
+  { pct: 40, step: 5, label: '40%' },
+  { pct: 45, step: 20, label: '45%' },
+  { pct: 60, step: 5, label: '60%' },
+  { pct: 62.5, step: 8, label: '62.5%' },
+  { pct: 75, step: 4, label: '75%' },
+  { pct: 80, step: 5, label: '80%' },
+  { pct: 87.5, step: 8, label: '87.5%' },
+];
 
-export function generateDrillDeck(deckId: DrillDeckId, count = 12, seed = Date.now()): DrillCard[] {
-  const randInt = makeRng(seed);
+const EXACT_FRAC_SPECS: ReadonlyArray<{ num: number; den: number }> = [
+  { num: 1, den: 6 },
+  { num: 5, den: 6 },
+  { num: 1, den: 7 },
+  { num: 2, den: 7 },
+  { num: 3, den: 7 },
+  { num: 4, den: 7 },
+  { num: 3, den: 8 },
+  { num: 5, den: 8 },
+  { num: 7, den: 8 },
+  { num: 1, den: 9 },
+  { num: 2, den: 9 },
+  { num: 1, den: 11 },
+  { num: 1, den: 12 },
+  { num: 1, den: 15 },
+  { num: 1, den: 16 },
+];
+
+function makeExactPctCard(id: string, deckId: DrillDeckId, rng: ReturnType<typeof makeRng>): DrillCard {
+  const spec = rng.pick(EXACT_PCT_SPECS);
+  const mult = rng.int(2, 18);
+  const base = spec.step * mult;
+  // Exact integer by construction (no Math.round hiding fractional errors!)
+  const ans = (base * spec.pct) / 100;
+  const opts = smartNumOptions(ans, rng);
+  return {
+    id,
+    deckId,
+    prompt: `${spec.label} of ${base} = ?`,
+    options: opts,
+    correctIndex: opts.indexOf(String(ans)),
+    correctAnswer: String(ans),
+    isNumericAnswer: true,
+    explanation: `${spec.label} = ${spec.pct}/100 → (${base} × ${spec.pct}) / 100 = ${ans}`,
+  };
+}
+
+function makeExactFracCard(id: string, deckId: DrillDeckId, rng: ReturnType<typeof makeRng>): DrillCard {
+  const spec = rng.pick(EXACT_FRAC_SPECS);
+  const mult = rng.int(2, 20);
+  const base = spec.den * mult;
+  const ans = spec.num * mult;
+  const opts = smartNumOptions(ans, rng);
+  return {
+    id,
+    deckId,
+    prompt: `${spec.num}/${spec.den} of ${base} = ?`,
+    options: opts,
+    correctIndex: opts.indexOf(String(ans)),
+    correctAnswer: String(ans),
+    isNumericAnswer: true,
+    explanation: `${base} ÷ ${spec.den} = ${mult}; ${mult} × ${spec.num} = ${ans}`,
+  };
+}
+
+function makeNumberSeriesCard(id: string, deckId: DrillDeckId, idx: number, rng: ReturnType<typeof makeRng>): DrillCard {
+  const kind = (idx + rng.int(0, 4)) % 5;
+  let seq: number[] = [];
+  let ans = 0;
+  let explanation = '';
+
+  if (kind === 0) {
+    // Arithmetic progression
+    const start = rng.int(4, 30);
+    const step = rng.int(4, 17);
+    seq = [start, start + step, start + step * 2, start + step * 3];
+    ans = start + step * 4;
+    explanation = `Constant step +${step}: ${seq[3]} + ${step} = ${ans}`;
+  } else if (kind === 1) {
+    // Rising difference
+    let cur = rng.int(2, 20);
+    const d0 = rng.int(2, 8);
+    const inc = rng.int(2, 6);
+    seq = [cur];
+    for (let k = 0; k < 3; k++) {
+      cur += d0 + k * inc;
+      seq.push(cur);
+    }
+    const nextDiff = d0 + 3 * inc;
+    ans = cur + nextDiff;
+    explanation = `Rising gaps (+${d0}, +${d0 + inc}, +${d0 + 2 * inc}, +${nextDiff}): ${cur} + ${nextDiff} = ${ans}`;
+  } else if (kind === 2) {
+    // Shifted consecutive squares from random k (never fixed +16!)
+    const start = rng.int(2, 18);
+    const k0 = rng.int(2, 6);
+    let cur = start;
+    seq = [cur];
+    for (let k = 0; k < 3; k++) {
+      cur += (k0 + k) * (k0 + k);
+      seq.push(cur);
+    }
+    const nextAdd = (k0 + 3) * (k0 + 3);
+    ans = cur + nextAdd;
+    explanation = `Add consecutive squares (+${k0 * k0}, +${(k0 + 1) ** 2}, +${(k0 + 2) ** 2}, +${nextAdd}): ${cur} + ${nextAdd} = ${ans}`;
+  } else if (kind === 3) {
+    // Multiply + offset
+    const m = rng.pick([2, 3]);
+    const c = rng.int(1, 5) * (rng.next() < 0.5 ? 1 : -1);
+    let cur = rng.int(3, 9);
+    seq = [cur];
+    for (let k = 0; k < 3; k++) {
+      cur = cur * m + c;
+      seq.push(cur);
+    }
+    ans = cur * m + c;
+    const cStr = c >= 0 ? `+ ${c}` : `− ${Math.abs(c)}`;
+    explanation = `Rule: ×${m} ${cStr} → ${cur} × ${m} ${cStr} = ${ans}`;
+  } else {
+    // Alternating dual-series
+    const a0 = rng.int(5, 25);
+    const aStep = rng.int(3, 9);
+    const b0 = rng.int(20, 50);
+    const bStep = rng.int(2, 7) * -1;
+    seq = [a0, b0, a0 + aStep, b0 + bStep, a0 + aStep * 2];
+    ans = b0 + bStep * 2;
+    explanation = `Alternating series: even positions step ${bStep} → ${b0 + bStep} ${bStep} = ${ans}`;
+  }
+
+  const opts = smartNumOptions(ans, rng, true);
+  return {
+    id,
+    deckId,
+    prompt: `${seq.join(', ')}, ?`,
+    options: opts,
+    correctIndex: opts.indexOf(String(ans)),
+    correctAnswer: String(ans),
+    isNumericAnswer: true,
+    explanation,
+  };
+}
+
+export function generateDrillDeck(
+  deckId: DrillDeckId,
+  count = 12,
+  seed = Date.now(),
+): DrillCard[] {
+  const rng = makeRng(seed);
 
   if (deckId === 'TABLES_40') {
     return Array.from({ length: count }, (_, i) => {
-      const a = randInt(12, 39);
-      const b = randInt(3, 9);
+      const a = rng.int(12, 40);
+      const b = rng.int(3, 9);
       const ans = a * b;
-      const opts = numOptions(ans, 18, randInt);
+      const opts = smartNumOptions(ans, rng);
       return {
         id: `tbl_${i}_${ans}`,
         deckId,
         prompt: `${a} × ${b} = ?`,
         options: opts,
         correctIndex: opts.indexOf(String(ans)),
+        correctAnswer: String(ans),
+        isNumericAnswer: true,
         explanation: `${a} × ${b} = ${ans}`,
       };
     });
   }
 
-  if (deckId === 'SQUARES_40') {
+  if (deckId === 'SQUARES_ROOTS') {
     return Array.from({ length: count }, (_, i) => {
-      const n = randInt(13, 40);
-      const ans = n * n;
-      const opts = numOptions(ans, 45, randInt);
+      const n = rng.int(12, 40);
+      const sq = n * n;
+      const askRoot = i % 2 === 1;
+      const ans = askRoot ? n : sq;
+      const opts = smartNumOptions(ans, rng);
       return {
-        id: `sq_${i}_${ans}`,
+        id: `sqr_${i}_${ans}`,
         deckId,
-        prompt: `${n}² = ?`,
+        prompt: askRoot ? `√${sq} = ?` : `${n}² = ?`,
         options: opts,
         correctIndex: opts.indexOf(String(ans)),
-        explanation: `${n} × ${n} = ${ans}`,
+        correctAnswer: String(ans),
+        isNumericAnswer: true,
+        explanation: `${n} × ${n} = ${sq}`,
       };
     });
   }
 
-  if (deckId === 'CUBES_31') {
+  if (deckId === 'CUBES_ROOTS') {
     return Array.from({ length: count }, (_, i) => {
-      const n = randInt(7, 25);
-      const ans = n * n * n;
-      const opts = numOptions(ans, Math.max(80, Math.round(ans * 0.08)), randInt);
+      const n = rng.int(4, 30);
+      const cb = n * n * n;
+      const askRoot = i % 2 === 1;
+      const ans = askRoot ? n : cb;
+      const opts = smartNumOptions(ans, rng);
       return {
-        id: `cb_${i}_${ans}`,
+        id: `cbr_${i}_${ans}`,
         deckId,
-        prompt: `${n}³ = ?`,
+        prompt: askRoot ? `∛${cb} = ?` : `${n}³ = ?`,
         options: opts,
         correctIndex: opts.indexOf(String(ans)),
-        explanation: `${n} × ${n} × ${n} = ${ans}`,
+        correctAnswer: String(ans),
+        isNumericAnswer: true,
+        explanation: `${n} × ${n} × ${n} = ${cb}`,
+      };
+    });
+  }
+
+  if (deckId === 'EXACT_PCT_FRACTIONS') {
+    return Array.from({ length: count }, (_, i) =>
+      i % 2 === 0
+        ? makeExactPctCard(`epf_${i}`, deckId, rng)
+        : makeExactFracCard(`epf_${i}`, deckId, rng),
+    );
+  }
+
+  if (deckId === 'FAST_ARITHMETIC') {
+    return Array.from({ length: count }, (_, i) => {
+      const kind = i % 3;
+      let prompt = '';
+      let ans = 0;
+      let explanation = '';
+      if (kind === 0) {
+        const a = rng.int(8, 25);
+        const b = rng.int(3, 9);
+        const c = rng.int(10, 60);
+        ans = a * b + c;
+        prompt = `${a} × ${b} + ${c} = ?`;
+        explanation = `BODMAS: (${a} × ${b}) + ${c} = ${a * b} + ${c} = ${ans}`;
+      } else if (kind === 1) {
+        const d = rng.int(4, 12);
+        const q = rng.int(6, 20);
+        const a = d * q;
+        const c = rng.int(12, 48);
+        ans = q + c;
+        prompt = `${a} ÷ ${d} + ${c} = ?`;
+        explanation = `${a} ÷ ${d} = ${q}; ${q} + ${c} = ${ans}`;
+      } else {
+        const a = rng.int(60, 150);
+        const b = rng.int(12, 35);
+        const c = rng.int(10, 40);
+        ans = a - b + c;
+        prompt = `${a} − ${b} + ${c} = ?`;
+        explanation = `${a} − ${b} = ${a - b}; ${a - b} + ${c} = ${ans}`;
+      }
+      const opts = smartNumOptions(ans, rng);
+      return {
+        id: `fa_${i}_${ans}`,
+        deckId,
+        prompt,
+        options: opts,
+        correctIndex: opts.indexOf(String(ans)),
+        correctAnswer: String(ans),
+        isNumericAnswer: true,
+        explanation,
       };
     });
   }
 
   if (deckId === 'ALPHABET_POS') {
     return Array.from({ length: count }, (_, i) => {
-      const pos = randInt(1, 26);
+      const pos = rng.int(1, 26);
       const ch = String.fromCharCode(64 + pos);
       const isOpp = i % 2 === 1;
       if (isOpp) {
         const opp = String.fromCharCode(64 + (27 - pos));
         const pool = new Set<string>([opp]);
-        while (pool.size < 4) pool.add(String.fromCharCode(64 + randInt(1, 26)));
-        const opts = Array.from(pool).sort();
+        while (pool.size < 4) pool.add(String.fromCharCode(64 + rng.int(1, 26)));
+        const opts = rng.shuffle(Array.from(pool));
         return {
           id: `alp_${i}_${ch}`,
           deckId,
-          prompt: `Opposite letter of ${ch} (sum=27)?`,
+          prompt: `Opposite letter of "${ch}" (sum = 27)?`,
           options: opts,
           correctIndex: opts.indexOf(opp),
+          correctAnswer: opp,
+          isNumericAnswer: false,
           explanation: `${ch}(${pos}) + ${opp}(${27 - pos}) = 27`,
         };
       }
-      const opts = numOptions(pos, 4, randInt);
+      const opts = smartNumOptions(pos, rng);
       return {
         id: `alp_${i}_${ch}`,
         deckId,
-        prompt: `Position of letter "${ch}" (A=1..Z=26)?`,
+        prompt: `Position of "${ch}" (A=1..Z=26)?`,
         options: opts,
         correctIndex: opts.indexOf(String(pos)),
+        correctAnswer: String(pos),
+        isNumericAnswer: true,
         explanation: `EJOTY anchor → ${ch} = ${pos}`,
-      };
-    });
-  }
-
-  if (deckId === 'NUMBER_SERIES') {
-    return Array.from({ length: count }, (_, i) => {
-      const kind = i % 3;
-      let seq: number[] = [];
-      let ans = 0;
-      let explanation = '';
-      if (kind === 0) {
-        const start = randInt(3, 25);
-        const step = randInt(4, 15);
-        seq = [start, start + step, start + step * 2, start + step * 3];
-        ans = start + step * 4;
-        explanation = `Constant difference +${step}: ${seq[3]} + ${step} = ${ans}`;
-      } else if (kind === 1) {
-        let cur = randInt(2, 18);
-        const d0 = randInt(2, 7);
-        const inc = randInt(2, 5);
-        seq = [cur];
-        for (let k = 0; k < 3; k++) {
-          cur += d0 + k * inc;
-          seq.push(cur);
-        }
-        const nextDiff = d0 + 3 * inc;
-        ans = cur + nextDiff;
-        explanation = `Rising gaps (+${d0}, +${d0 + inc}, +${d0 + 2 * inc}, +${nextDiff}): ${cur} + ${nextDiff} = ${ans}`;
-      } else {
-        const start = randInt(2, 12);
-        seq = [start];
-        let cur = start;
-        for (let k = 1; k <= 3; k++) {
-          cur += k * k;
-          seq.push(cur);
-        }
-        ans = cur + 16;
-        explanation = `Add consecutive squares (+1, +4, +9, +16): ${cur} + 16 = ${ans}`;
-      }
-      const opts = numOptions(ans, Math.max(8, Math.round(ans * 0.12)), randInt);
-      return {
-        id: `ns_${i}_${ans}`,
-        deckId,
-        prompt: `${seq.join(', ')}, ?`,
-        options: opts,
-        correctIndex: opts.indexOf(String(ans)),
-        explanation,
-      };
-    });
-  }
-
-  if (deckId === 'DIRECTION_ANGLES') {
-    const DIRS = ['North', 'East', 'South', 'West'] as const;
-    return Array.from({ length: count }, (_, i) => {
-      const startIdx = randInt(0, 3);
-      const cwDeg = [90, 180, 270][randInt(0, 2)];
-      const ccwDeg = [90, 180, 270][randInt(0, 2)];
-      const netSteps = (((cwDeg - ccwDeg) / 90) % 4 + 4) % 4;
-      const ans = DIRS[(startIdx + netSteps) % 4];
-      return {
-        id: `dir_${i}_${startIdx}_${cwDeg}_${ccwDeg}`,
-        deckId,
-        prompt: `Facing ${DIRS[startIdx]}. Turn ${cwDeg}° CW, then ${ccwDeg}° ACW. Now facing?`,
-        options: [...DIRS],
-        correctIndex: DIRS.indexOf(ans),
-        explanation: `Net turn: ${cwDeg - ccwDeg >= 0 ? `+${cwDeg - ccwDeg}` : cwDeg - ccwDeg}° CW from ${DIRS[startIdx]} → ${ans}`,
       };
     });
   }
@@ -280,71 +403,154 @@ export function generateDrillDeck(deckId: DrillDeckId, count = 12, seed = Date.n
       return String.fromCharCode(65 + (((code + delta) % 26) + 26) % 26);
     };
     return Array.from({ length: count }, (_, i) => {
-      const shift = [2, 3, -2, -3, 4][randInt(0, 4)];
-      const letters = Array.from({ length: 3 }, () => String.fromCharCode(65 + randInt(0, 25))).join('');
+      const shift = rng.pick([2, 3, -2, -3, 4, -4]);
+      const letters = Array.from({ length: 3 }, () => String.fromCharCode(65 + rng.int(0, 25))).join('');
       const ans = letters.split('').map((c) => shiftChar(c, shift)).join('');
       const pool = new Set<string>([ans]);
-      const altShifts = [shift + 1, shift - 1, -shift, shift + 2];
-      for (const alt of altShifts) {
+      for (const alt of [shift + 1, shift - 1, -shift, shift + 2, shift - 2]) {
         if (pool.size >= 4) break;
         pool.add(letters.split('').map((c) => shiftChar(c, alt)).join(''));
       }
-      const opts = Array.from(pool).sort();
+      const opts = rng.shuffle(Array.from(pool));
       const label = shift > 0 ? `+${shift}` : `${shift}`;
       return {
         id: `cs_${i}_${letters}_${shift}`,
         deckId,
-        prompt: `Apply ${label} letter shift to "${letters}":`,
+        prompt: `Apply ${label} shift to "${letters}":`,
         options: opts,
         correctIndex: opts.indexOf(ans),
-        explanation: `Each letter shifts ${label} positions (A=1..Z=26): ${letters} → ${ans}`,
+        correctAnswer: ans,
+        isNumericAnswer: false,
+        explanation: `Each letter shifts ${label} (A=1..Z=26): ${letters} → ${ans}`,
       };
     });
   }
 
-  if (deckId === 'MENTAL_MATHS') {
-    return generateMentalMathsDeck(count, seed);
+  if (deckId === 'NUMBER_SERIES') {
+    return Array.from({ length: count }, (_, i) =>
+      makeNumberSeriesCard(`ns_${i}`, deckId, i, rng),
+    );
   }
 
-  return STATIC_DRILL_DECKS[deckId];
+  if (deckId === 'DIRECTION_ANGLES') {
+    const DIRS = ['North', 'North-East', 'East', 'South-East', 'South', 'South-West', 'West', 'North-West'] as const;
+    return Array.from({ length: count }, (_, i) => {
+      const startIdx = rng.int(0, 7);
+      const cwDeg = rng.pick([45, 90, 135, 180, 225, 270]);
+      // Guarantee non-zero net turn (mod 360 != 0)
+      const acwPool = [45, 90, 135, 180, 225, 270].filter((d) => (cwDeg - d + 360) % 360 !== 0);
+      const acwDeg = rng.pick(acwPool);
+      const netSteps = (((cwDeg - acwDeg) / 45) % 8 + 8) % 8;
+      const ans = DIRS[(startIdx + netSteps) % 8];
+      const pool = new Set<string>([ans]);
+      while (pool.size < 4) pool.add(rng.pick(DIRS));
+      const opts = rng.shuffle(Array.from(pool));
+      const diff = cwDeg - acwDeg;
+      return {
+        id: `dir_${i}_${startIdx}_${cwDeg}_${acwDeg}`,
+        deckId,
+        prompt: `Facing ${DIRS[startIdx]}. Turn ${cwDeg}° CW, then ${acwDeg}° ACW. Now facing?`,
+        options: opts,
+        correctIndex: opts.indexOf(ans),
+        correctAnswer: ans,
+        isNumericAnswer: false,
+        explanation: `Net turn: ${diff >= 0 ? `+${diff}` : diff}° CW from ${DIRS[startIdx]} → ${ans}`,
+      };
+    });
+  }
+
+  if (deckId === 'CLOCK_MIRROR') {
+    return Array.from({ length: count }, (_, i) => {
+      if (i % 2 === 0) {
+        // Exact angle between hour and minute hands: |30H - 5.5M|
+        const h = rng.int(1, 11);
+        const m = rng.pick([0, 10, 20, 30, 40, 50]);
+        const raw = Math.abs(30 * h - 5.5 * m);
+        const angle = Math.min(raw, 360 - raw);
+        const ansStr = `${angle}°`;
+        const pool = new Set<string>([ansStr]);
+        for (const d of [15, -15, 30, -30, 5, -5, 45]) {
+          if (pool.size >= 4) break;
+          const v = angle + d;
+          if (v >= 0 && v <= 180) pool.add(`${v}°`);
+        }
+        const opts = rng.shuffle(Array.from(pool));
+        const mm = String(m).padStart(2, '0');
+        return {
+          id: `clk_${i}_${h}_${m}`,
+          deckId,
+          prompt: `Smaller angle between clock hands at ${h}:${mm}?`,
+          options: opts,
+          correctIndex: opts.indexOf(ansStr),
+          correctAnswer: ansStr,
+          isNumericAnswer: false,
+          explanation: `|30×${h} − 5.5×${m}| = ${raw}° → smaller angle = ${ansStr}`,
+        };
+      }
+      // Exact mirror image of time (11:60 - H:M)
+      const h = rng.int(1, 10);
+      const m = rng.pick([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
+      const mh = 11 - h;
+      const mm = 60 - m;
+      const fmt = (hh: number, mn: number) => `${hh === 0 ? 12 : hh}:${String(mn).padStart(2, '0')}`;
+      const ans = fmt(mh, mm);
+      const pool = new Set<string>([ans, fmt((mh + 1) % 12, mm), fmt(mh, (mm + 10) % 60), fmt((mh + 11) % 12, mm)]);
+      while (pool.size < 4) pool.add(fmt(rng.int(1, 11), rng.pick([10, 20, 30, 40, 50])));
+      const opts = rng.shuffle(Array.from(pool));
+      return {
+        id: `mir_${i}_${h}_${m}`,
+        deckId,
+        prompt: `Mirror image of clock showing ${fmt(h, m)}?`,
+        options: opts,
+        correctIndex: opts.indexOf(ans),
+        correctAnswer: ans,
+        isNumericAnswer: false,
+        explanation: `11:60 − ${fmt(h, m)} = ${ans}`,
+      };
+    });
+  }
+
+  return generateMentalMathsDeck(count, seed);
 }
 
 export function generateMentalMathsDeck(count = 10, seed = Date.now()): DrillCard[] {
-  const randInt = makeRng(seed);
+  const rng = makeRng(seed);
   const cards: DrillCard[] = [];
   for (let i = 0; i < count; i++) {
     const kind = i % 3;
-    let prompt = '';
-    let ans = 0;
-    let explanation = '';
-
     if (kind === 0) {
-      const n = randInt(13, 39);
-      prompt = `${n}² = ?`;
-      ans = n * n;
-      explanation = `${n} × ${n} = ${ans}`;
+      const n = rng.int(13, 39);
+      const ans = n * n;
+      const opts = smartNumOptions(ans, rng);
+      cards.push({
+        id: `mm_${i}_${ans}`,
+        deckId: 'MENTAL_MATHS',
+        prompt: `${n}² = ?`,
+        options: opts,
+        correctIndex: opts.indexOf(String(ans)),
+        correctAnswer: String(ans),
+        isNumericAnswer: true,
+        explanation: `${n} × ${n} = ${ans}`,
+      });
     } else if (kind === 1) {
-      const a = randInt(12, 28);
-      const b = randInt(12, 19);
-      prompt = `${a} × ${b} = ?`;
-      ans = a * b;
-      explanation = `${a} × ${b} = ${ans}`;
+      const a = rng.int(12, 28);
+      const b = rng.int(12, 19);
+      const ans = a * b;
+      const opts = smartNumOptions(ans, rng);
+      cards.push({
+        id: `mm_${i}_${ans}`,
+        deckId: 'MENTAL_MATHS',
+        prompt: `${a} × ${b} = ?`,
+        options: opts,
+        correctIndex: opts.indexOf(String(ans)),
+        correctAnswer: String(ans),
+        isNumericAnswer: true,
+        explanation: `${a} × ${b} = ${ans}`,
+      });
     } else {
-      const base = randInt(4, 16) * 25;
-      const pct = [12, 15, 20, 24, 30, 35][randInt(0, 5)];
-      prompt = `${pct}% of ${base} = ?`;
-      ans = Math.round((pct / 100) * base);
-      explanation = `${pct} × ${base} / 100 = ${ans}`;
+      // 100% exact integer percentage (fixes Math.round bug!)
+      cards.push(makeExactPctCard(`mm_${i}`, 'MENTAL_MATHS', rng));
     }
-    const opts = numOptions(ans, 18, randInt);
-    cards.push({
-      id: `mm_${i}_${ans}`,
-      deckId: 'MENTAL_MATHS',
-      prompt,
-      options: opts,
-      correctIndex: opts.indexOf(String(ans)),
-      explanation,
-    });
   }
   return cards;
 }
