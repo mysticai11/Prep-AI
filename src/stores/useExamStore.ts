@@ -10,6 +10,7 @@ import {
   insertTelemetryRow,
   insertTypingSessionRow,
   isDatabaseSeeded,
+  loadFullBackupData,
   loadFullSnapshot,
   restoreFullSnapshot,
   seedInitialDatabase,
@@ -91,6 +92,8 @@ import { compileProgressiveCurriculum } from '../seeds/v4/curriculumCompiler';
 import { ATLAS_CHAPTERS_V4 } from '../seeds/v4/atlasSeedV4';
 import { BLACKBOOK_ITEMS_V4 } from '../seeds/v4/blackbookSeedV4';
 import { buildV4PyqBundle } from '../seeds/v4/pyqBankV4';
+import { buildSqliteBackupJson, parseSqliteBackupJson } from '../core/backup/sqliteBackup';
+import { useSakugaStore } from './useSakugaStore';
 import type { SwissThemeMode } from '../theme/tokens';
 
 interface ExamStoreState {
@@ -1475,22 +1478,44 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   },
 
   exportBackupJson: () => {
-    const snap = loadFullSnapshot();
-    return JSON.stringify({ version: 2, exportedAt: Date.now(), snapshot: snap }, null, 2);
+    return buildSqliteBackupJson(loadFullBackupData());
   },
 
   importBackupJson: (raw) => {
+    const validated = parseSqliteBackupJson(raw);
+    if (!validated.ok) {
+      return { ok: false, message: validated.message };
+    }
     try {
-      const parsed = JSON.parse(raw) as { version?: number; snapshot?: FullSqliteSnapshot };
-      if (!parsed?.snapshot?.workspaces || !Array.isArray(parsed.snapshot.studyBlocks)) {
-        return { ok: false, message: 'Invalid Kuon backup format.' };
-      }
-      restoreFullSnapshot(parsed.snapshot);
+      restoreFullSnapshot(validated.data);
       const snap = loadFullSnapshot();
-      set({ ...snap, toastMessage: 'Restored backup into SQLite cleanly.' });
+      const theme = getThemePref();
+      const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
+      const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
+      const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
+      useSakugaStore.getState().hydratePrefs();
+      set({
+        ...snap,
+        theme,
+        activeWorkspaceId,
+        selectedDayIndex,
+        ifThenCue,
+        pyqPacks: snap.pyqPacks ?? [],
+        pyqPassages: snap.pyqPassages ?? [],
+        pyqQuestions: snap.pyqQuestions ?? [],
+        pyqAttemptItems: snap.pyqAttemptItems ?? [],
+        atlasChapters: snap.atlasChapters ?? [],
+        blackbookItems: snap.blackbookItems ?? [],
+        subjectConfigs: snap.subjectConfigs ?? [],
+        courseClasses: snap.courseClasses ?? [],
+        toastMessage: `Restored backup cleanly (v${validated.data.sourceVersion}).`,
+      });
       return { ok: true, message: 'Restored backup cleanly.' };
     } catch {
-      return { ok: false, message: 'Could not parse backup JSON.' };
+      return {
+        ok: false,
+        message: 'Restore failed and was rolled back. Existing data was not changed.',
+      };
     }
   },
 }));

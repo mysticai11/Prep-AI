@@ -1,0 +1,768 @@
+// Pure TypeScript backup validator & single-transaction restore engine (zero RN / Expo imports).
+import { z } from 'zod';
+
+export const USER_PREF_KEYS = [
+  'theme',
+  'active_workspace',
+  'selected_day',
+  'if_then_cue',
+  'reduced_motion',
+  'sfx_enabled',
+] as const;
+
+export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
+
+export const INTERNAL_PREF_KEYS = [
+  'v4_progressive_compiled',
+  'v42_maths_hero_seeded',
+  'v43_clean_block_titles',
+] as const;
+
+const USER_PREF_SET = new Set<string>(USER_PREF_KEYS);
+
+const NullableString = z.string().nullable().optional().transform((v) => v ?? null);
+const NullableNumber = z.number().finite().nullable().optional().transform((v) => v ?? null);
+
+const WorkspaceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  is_dated: z.number().int().min(0).max(1),
+  start_date: NullableString,
+  exam_date: NullableString,
+  pace_weeks: z.number().int().min(1),
+  emergency_mode: z.number().int().min(0).max(1).optional().default(0),
+  taper_days: z.number().int().min(0).optional().default(10),
+  total_questions: z.number().int().min(0).optional().default(80),
+  max_marks: z.number().finite().min(0).optional().default(80),
+  pos_mark: z.number().finite().min(0).optional().default(1),
+  neg_mark: z.number().finite().min(0).optional().default(0.25),
+  target_cutoff: z.number().finite().min(0).optional().default(68),
+  typing_benchmark_wpm: z.number().finite().min(0).optional().default(35),
+  subjects_json: z.string().min(2),
+  ncc_bonus: z.number().finite().min(0).optional().default(0),
+  sectional_locks_json: NullableString,
+  section_weights_json: NullableString,
+  urdu_paper2_enabled: z.number().int().min(0).max(1).optional().default(0),
+});
+
+const CanonicalTopicSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  subject: z.string().min(1),
+  yield_marks: z.number().finite(),
+  est_hours: z.number().finite().min(0),
+  mastery_status: z.enum(['TODO', 'OKAY', 'SOLID']).optional().default('TODO'),
+  skipped: z.number().int().min(0).max(1).optional().default(0),
+  pdf_uri: NullableString,
+  pdf_page: NullableNumber,
+  diagnostic_band: z
+    .enum(['STRENGTH', 'SPEED_GAP', 'SHAKY', 'WEAKNESS'])
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  subtopics_json: z.string().optional().default('[]'),
+  subtopics_done_json: z.string().optional().default('[]'),
+  pyq_frequency_label: NullableString,
+  trap_2026_note: NullableString,
+  course_guidance: NullableString,
+  is_custom: z.number().int().min(0).max(1).optional().default(0),
+  is_customized: z.number().int().min(0).max(1).optional().default(0),
+  is_high_yield: z.number().int().min(0).max(1).optional().default(0),
+  priority_order: z.number().int().optional().default(100),
+});
+
+const WorkspaceTopicSchema = z.object({
+  workspace_id: z.string().min(1),
+  topic_id: z.string().min(1),
+  is_delta: z.number().int().min(0).max(1).optional().default(0),
+  exam_weight: z.number().finite().optional().default(1),
+});
+
+const StudyBlockSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  day_index: z.number().int().min(1),
+  topic_id: NullableString,
+  title: z.string().min(1),
+  subject: z.string().min(1),
+  mins: z.number().int().min(1),
+  status: z.enum(['PENDING', 'DONE']).optional().default('PENDING'),
+  completed_at: NullableNumber,
+  pushed_from_day: NullableNumber,
+  class_number: NullableNumber,
+  is_custom: z.number().int().min(0).max(1).optional().default(0),
+});
+
+const VocabDailySchema = z.object({
+  date_iso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  words_count: z.number().int().min(0).optional().default(0),
+  idioms_count: z.number().int().min(0).optional().default(0),
+});
+
+const CheatSheetSchema = z.object({
+  subject_id: z.string().min(1),
+  markdown_content: z.string(),
+  updated_at: z.number().finite(),
+});
+
+const FsrsCardSchema = z.object({
+  id: z.string().min(1),
+  subject: z.string().min(1),
+  bucket: z.string().min(1),
+  prompt: z.string(),
+  answer: z.string(),
+  photo_uri: NullableString,
+  stability: z.number().finite(),
+  difficulty: z.number().finite(),
+  due_at: z.number().finite(),
+  reps: z.number().int().min(0),
+  lapses: z.number().int().min(0),
+  state: z.number().int().min(0),
+  canonical_topic_id: NullableString,
+  is_hypercorrection: z.number().int().min(0).max(1).optional().default(0),
+  trap_tag: NullableString,
+});
+
+const MockAttemptSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  taken_at: z.number().finite(),
+  score: z.number().finite(),
+  max_marks: z.number().finite().min(0),
+  pass1_sec: z.number().int().min(0),
+  pass2_sec: z.number().int().min(0),
+  sure_correct: z.number().int().min(0),
+  sure_total: z.number().int().min(0),
+  fifty_correct: z.number().int().min(0),
+  fifty_total: z.number().int().min(0),
+  guess_correct: z.number().int().min(0),
+  guess_total: z.number().int().min(0),
+  autopsy_json: z.string(),
+  sectional_json: z.string(),
+  shift_difficulty: z.enum(['EASY', 'MODERATE', 'HARD']).optional().default('MODERATE'),
+  platform_percentile: NullableNumber,
+  unseen_easy_tail_count: z.number().int().min(0).optional().default(0),
+  ckt_score: NullableNumber,
+});
+
+const TypingSessionSchema = z.object({
+  id: z.string().min(1),
+  taken_at: z.number().finite(),
+  mode: z.enum(['1M', '10M']),
+  strict_no_backspace: z.number().int().min(0).max(1),
+  net_wpm: z.number().finite().min(0),
+  accuracy: z.number().finite().min(0).max(100),
+  weak_keys_json: z.string(),
+  eval_profile: z.enum(['JKSSB_JA', 'SSC_DEST', 'CHSL_LDC']).optional().default('JKSSB_JA'),
+  full_mistakes: z.number().int().min(0).optional().default(0),
+  half_mistakes: z.number().int().min(0).optional().default(0),
+  error_pct: z.number().finite().min(0).optional().default(0),
+  key_depressions: z.number().int().min(0).optional().default(0),
+});
+
+const TelemetrySessionSchema = z.object({
+  id: z.string().min(1),
+  started_at: z.number().finite(),
+  ended_at: z.number().finite(),
+  block_id: NullableString,
+  completion_hour: z.number().int().min(0).max(23),
+  completed: z.number().int().min(0).max(1),
+});
+
+const SubjectConfigSchema = z.object({
+  workspace_id: z.string().min(1),
+  subject_id: z.string().min(1),
+  tracking_mode: z.enum(['topic_based', 'class_based']).optional().default('topic_based'),
+  course_name: z.string().optional().default(''),
+  total_classes: z.number().int().min(1).optional().default(90),
+  classes_per_day: z.number().int().min(1).optional().default(1),
+});
+
+const CourseClassSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  subject_id: z.string().min(1),
+  class_number: z.number().int().min(1),
+  title: z.string().optional().default(''),
+  notes: z.string().optional().default(''),
+  status: z.enum(['PENDING', 'DONE']).optional().default('PENDING'),
+  revised: z.number().int().min(0).max(1).optional().default(0),
+  linked_topic_ids_json: z.string().optional().default('[]'),
+  pdf_uri: NullableString,
+  pdf_page: NullableNumber,
+  completed_at: NullableNumber,
+});
+
+const PyqPackSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  workspace_id: z.string().min(1),
+  source_note: NullableString,
+  imported_at: z.number().finite(),
+});
+
+const PyqPassageSchema = z.object({
+  id: z.string().min(1),
+  pack_id: z.string().min(1),
+  subject: z.string().min(1),
+  format: z.enum(['RC_PASSAGE', 'CLOZE', 'PUZZLE_SET', 'DI_TABLE']),
+  title: z.string().min(1),
+  body_markdown: z.string(),
+});
+
+const PyqQuestionSchema = z.object({
+  id: z.string().min(1),
+  pack_id: z.string().min(1),
+  workspace_ids_json: z.string(),
+  subject: z.string().min(1),
+  canonical_topic_id: z.string().min(1),
+  pyq_exam: z.string(),
+  pyq_year: z.number().int(),
+  difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']),
+  stem: z.string().min(1),
+  options_json: z.string(),
+  correct_index: z.number().int().min(0).max(3),
+  explanation: z.string(),
+  shortcut_tip: z.string(),
+  question_format: z
+    .enum(['SINGLE', 'MULTI_STATEMENT', 'ASSERTION_REASON', 'MATCH_LIST', 'PASSAGE_GROUP'])
+    .optional()
+    .default('SINGLE'),
+  passage_id: NullableString,
+  trap_clue: NullableString,
+});
+
+const PyqAttemptItemSchema = z.object({
+  id: z.string().min(1),
+  attempt_id: z.string().min(1),
+  question_id: z.string().min(1),
+  canonical_topic_id: z.string().min(1),
+  selected_index: NullableNumber,
+  is_correct: z.number().int().min(0).max(1),
+  time_spent_sec: z.number().int().min(0),
+  confidence: z.enum(['SURE', 'FIFTY_FIFTY', 'GUESS']),
+  pass_num: z.number().int().min(1),
+  autopsy_bucket: NullableString,
+});
+
+const BlackbookProgressSchema = z.object({
+  id: z.string().min(1),
+  pass_level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  reviewed_count: z.number().int().min(0),
+  last_reviewed_at: NullableNumber,
+});
+
+export type BlackbookProgressRow = z.infer<typeof BlackbookProgressSchema>;
+
+const BackupSnapshotSchema = z.object({
+  workspaces: z.array(WorkspaceSchema).min(1),
+  canonicalTopics: z.array(CanonicalTopicSchema),
+  workspaceTopics: z.array(WorkspaceTopicSchema),
+  studyBlocks: z.array(StudyBlockSchema),
+  vocabDaily: z.array(VocabDailySchema).optional().default([]),
+  cheatSheets: z.array(CheatSheetSchema).optional().default([]),
+  fsrsCards: z.array(FsrsCardSchema).optional().default([]),
+  mockAttempts: z.array(MockAttemptSchema).optional().default([]),
+  typingSessions: z.array(TypingSessionSchema).optional().default([]),
+  telemetrySessions: z.array(TelemetrySessionSchema).optional().default([]),
+  subjectConfigs: z.array(SubjectConfigSchema).optional().default([]),
+  courseClasses: z.array(CourseClassSchema).optional().default([]),
+  pyqPacks: z.array(PyqPackSchema).optional(),
+  pyqPassages: z.array(PyqPassageSchema).optional(),
+  pyqQuestions: z.array(PyqQuestionSchema).optional(),
+  pyqAttemptItems: z.array(PyqAttemptItemSchema).optional(),
+  blackbookProgress: z.array(BlackbookProgressSchema).optional(),
+  userPrefs: z.record(z.string(), z.string()).optional(),
+});
+
+const BackupEnvelopeSchema = z.object({
+  version: z.union([z.literal(2), z.literal(3)]).optional().default(2),
+  appName: z.string().optional(),
+  exportedAt: z.number().finite().optional(),
+  snapshot: BackupSnapshotSchema,
+});
+
+export interface NormalizedBackupData {
+  sourceVersion: 2 | 3;
+  workspaces: Array<z.infer<typeof WorkspaceSchema>>;
+  canonicalTopics: Array<z.infer<typeof CanonicalTopicSchema>>;
+  workspaceTopics: Array<z.infer<typeof WorkspaceTopicSchema>>;
+  studyBlocks: Array<z.infer<typeof StudyBlockSchema>>;
+  vocabDaily: Array<z.infer<typeof VocabDailySchema>>;
+  cheatSheets: Array<z.infer<typeof CheatSheetSchema>>;
+  fsrsCards: Array<z.infer<typeof FsrsCardSchema>>;
+  mockAttempts: Array<z.infer<typeof MockAttemptSchema>>;
+  typingSessions: Array<z.infer<typeof TypingSessionSchema>>;
+  telemetrySessions: Array<z.infer<typeof TelemetrySessionSchema>>;
+  subjectConfigs: Array<z.infer<typeof SubjectConfigSchema>>;
+  courseClasses: Array<z.infer<typeof CourseClassSchema>>;
+  hasPyqTables: boolean;
+  pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
+  pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
+  pyqQuestions: Array<z.infer<typeof PyqQuestionSchema>>;
+  pyqAttemptItems: Array<z.infer<typeof PyqAttemptItemSchema>>;
+  hasBlackbookProgress: boolean;
+  blackbookProgress: BlackbookProgressRow[];
+  userPrefs: Partial<Record<UserPrefKey, string>>;
+}
+
+export function filterUserPrefs(raw: Record<string, string> | undefined): Partial<Record<UserPrefKey, string>> {
+  const out: Partial<Record<UserPrefKey, string>> = {};
+  if (!raw) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (USER_PREF_SET.has(k) && typeof v === 'string') {
+      out[k as UserPrefKey] = v;
+    }
+  }
+  return out;
+}
+
+export function buildSqliteBackupJson(snapshot: {
+  workspaces: NormalizedBackupData['workspaces'];
+  canonicalTopics: NormalizedBackupData['canonicalTopics'];
+  workspaceTopics: NormalizedBackupData['workspaceTopics'];
+  studyBlocks: NormalizedBackupData['studyBlocks'];
+  vocabDaily: NormalizedBackupData['vocabDaily'];
+  cheatSheets: NormalizedBackupData['cheatSheets'];
+  fsrsCards: NormalizedBackupData['fsrsCards'];
+  mockAttempts: NormalizedBackupData['mockAttempts'];
+  typingSessions: NormalizedBackupData['typingSessions'];
+  telemetrySessions: NormalizedBackupData['telemetrySessions'];
+  subjectConfigs: NormalizedBackupData['subjectConfigs'];
+  courseClasses: NormalizedBackupData['courseClasses'];
+  pyqPacks: NormalizedBackupData['pyqPacks'];
+  pyqPassages: NormalizedBackupData['pyqPassages'];
+  pyqQuestions: NormalizedBackupData['pyqQuestions'];
+  pyqAttemptItems: NormalizedBackupData['pyqAttemptItems'];
+  blackbookProgress: BlackbookProgressRow[];
+  userPrefs: Record<string, string>;
+}): string {
+  return JSON.stringify(
+    {
+      version: 3,
+      appName: 'Kuon',
+      exportedAt: Date.now(),
+      snapshot: {
+        ...snapshot,
+        userPrefs: filterUserPrefs(snapshot.userPrefs),
+      },
+    },
+    null,
+    2,
+  );
+}
+
+export function parseSqliteBackupJson(raw: string):
+  | { ok: true; data: NormalizedBackupData }
+  | { ok: false; message: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      ok: false,
+      message: 'Backup is not valid JSON. Existing data was not changed.',
+    };
+  }
+
+  const check = BackupEnvelopeSchema.safeParse(parsed);
+  if (!check.success) {
+    const first = check.error.issues[0];
+    const pathLabel = first?.path?.join('.') || 'backup';
+    return {
+      ok: false,
+      message: `Invalid Kuon backup (${pathLabel}). Existing data was not changed.`,
+    };
+  }
+
+  const { version, snapshot } = check.data;
+  const hasPyqTables =
+    snapshot.pyqPacks !== undefined ||
+    snapshot.pyqPassages !== undefined ||
+    snapshot.pyqQuestions !== undefined ||
+    snapshot.pyqAttemptItems !== undefined;
+
+  return {
+    ok: true,
+    data: {
+      sourceVersion: version,
+      workspaces: snapshot.workspaces,
+      canonicalTopics: snapshot.canonicalTopics,
+      workspaceTopics: snapshot.workspaceTopics,
+      studyBlocks: snapshot.studyBlocks,
+      vocabDaily: snapshot.vocabDaily,
+      cheatSheets: snapshot.cheatSheets,
+      fsrsCards: snapshot.fsrsCards,
+      mockAttempts: snapshot.mockAttempts,
+      typingSessions: snapshot.typingSessions,
+      telemetrySessions: snapshot.telemetrySessions,
+      subjectConfigs: snapshot.subjectConfigs,
+      courseClasses: snapshot.courseClasses,
+      hasPyqTables,
+      pyqPacks: snapshot.pyqPacks ?? [],
+      pyqPassages: snapshot.pyqPassages ?? [],
+      pyqQuestions: snapshot.pyqQuestions ?? [],
+      pyqAttemptItems: snapshot.pyqAttemptItems ?? [],
+      hasBlackbookProgress: snapshot.blackbookProgress !== undefined,
+      blackbookProgress: snapshot.blackbookProgress ?? [],
+      userPrefs: filterUserPrefs(snapshot.userPrefs),
+    },
+  };
+}
+
+export interface SqliteRestoreDriver {
+  execSync: (sql: string) => void;
+  runSync: (sql: string, params: Array<string | number | null>) => unknown;
+  withTransactionSync: (fn: () => void) => void;
+}
+
+/**
+ * Single-transaction atomic restore across all user tables & all v1-v4 columns.
+ * Throws on any SQL error so SQLite rolls back the entire restore cleanly.
+ * Never touches atlas_chapters, search_documents, search_index_fts, schema_migrations,
+ * or internal seed/migration keys in app_prefs.
+ */
+export function executeAtomicRestore(
+  db: SqliteRestoreDriver,
+  data: NormalizedBackupData,
+): void {
+  db.withTransactionSync(() => {
+    db.execSync(`
+      DELETE FROM workspaces;
+      DELETE FROM canonical_topics;
+      DELETE FROM workspace_topics;
+      DELETE FROM study_blocks;
+      DELETE FROM vocab_daily;
+      DELETE FROM cheat_sheets;
+      DELETE FROM fsrs_cards;
+      DELETE FROM mock_attempts;
+      DELETE FROM typing_sessions;
+      DELETE FROM telemetry_sessions;
+      DELETE FROM subject_configs;
+      DELETE FROM course_classes;
+    `);
+
+    if (data.hasPyqTables) {
+      db.execSync(`
+        DELETE FROM pyq_attempt_items;
+        DELETE FROM pyq_questions;
+        DELETE FROM pyq_passages;
+        DELETE FROM pyq_packs;
+      `);
+    }
+
+    for (const w of data.workspaces) {
+      db.runSync(
+        `INSERT INTO workspaces
+         (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
+          total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
+          ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          w.id,
+          w.name,
+          w.is_dated,
+          w.start_date,
+          w.exam_date,
+          w.pace_weeks,
+          w.emergency_mode,
+          w.taper_days,
+          w.total_questions,
+          w.max_marks,
+          w.pos_mark,
+          w.neg_mark,
+          w.target_cutoff,
+          w.typing_benchmark_wpm,
+          w.subjects_json,
+          w.ncc_bonus,
+          w.sectional_locks_json,
+          w.section_weights_json,
+          w.urdu_paper2_enabled,
+        ],
+      );
+    }
+
+    for (const t of data.canonicalTopics) {
+      db.runSync(
+        `INSERT INTO canonical_topics
+         (id, title, subject, yield_marks, est_hours, mastery_status, skipped, pdf_uri, pdf_page,
+          diagnostic_band, subtopics_json, subtopics_done_json, pyq_frequency_label, trap_2026_note,
+          course_guidance, is_custom, is_customized, is_high_yield, priority_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          t.id,
+          t.title,
+          t.subject,
+          t.yield_marks,
+          t.est_hours,
+          t.mastery_status,
+          t.skipped,
+          t.pdf_uri,
+          t.pdf_page,
+          t.diagnostic_band,
+          t.subtopics_json,
+          t.subtopics_done_json,
+          t.pyq_frequency_label,
+          t.trap_2026_note,
+          t.course_guidance,
+          t.is_custom,
+          t.is_customized,
+          t.is_high_yield,
+          t.priority_order,
+        ],
+      );
+    }
+
+    for (const wt of data.workspaceTopics) {
+      db.runSync(
+        `INSERT INTO workspace_topics (workspace_id, topic_id, is_delta, exam_weight)
+         VALUES (?, ?, ?, ?);`,
+        [wt.workspace_id, wt.topic_id, wt.is_delta, wt.exam_weight],
+      );
+    }
+
+    for (const b of data.studyBlocks) {
+      db.runSync(
+        `INSERT INTO study_blocks
+         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
+          class_number, is_custom)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          b.id,
+          b.workspace_id,
+          b.day_index,
+          b.topic_id,
+          b.title,
+          b.subject,
+          b.mins,
+          b.status,
+          b.completed_at,
+          b.pushed_from_day,
+          b.class_number,
+          b.is_custom,
+        ],
+      );
+    }
+
+    for (const v of data.vocabDaily) {
+      db.runSync(
+        `INSERT INTO vocab_daily (date_iso, words_count, idioms_count) VALUES (?, ?, ?);`,
+        [v.date_iso, v.words_count, v.idioms_count],
+      );
+    }
+
+    for (const c of data.cheatSheets) {
+      db.runSync(
+        `INSERT INTO cheat_sheets (subject_id, markdown_content, updated_at) VALUES (?, ?, ?);`,
+        [c.subject_id, c.markdown_content, c.updated_at],
+      );
+    }
+
+    for (const card of data.fsrsCards) {
+      db.runSync(
+        `INSERT INTO fsrs_cards
+         (id, subject, bucket, prompt, answer, photo_uri, stability, difficulty, due_at, reps, lapses, state,
+          canonical_topic_id, is_hypercorrection, trap_tag)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          card.id,
+          card.subject,
+          card.bucket,
+          card.prompt,
+          card.answer,
+          card.photo_uri,
+          card.stability,
+          card.difficulty,
+          card.due_at,
+          card.reps,
+          card.lapses,
+          card.state,
+          card.canonical_topic_id,
+          card.is_hypercorrection,
+          card.trap_tag,
+        ],
+      );
+    }
+
+    for (const m of data.mockAttempts) {
+      db.runSync(
+        `INSERT INTO mock_attempts
+         (id, workspace_id, taken_at, score, max_marks, pass1_sec, pass2_sec, sure_correct, sure_total,
+          fifty_correct, fifty_total, guess_correct, guess_total, autopsy_json, sectional_json,
+          shift_difficulty, platform_percentile, unseen_easy_tail_count, ckt_score)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          m.id,
+          m.workspace_id,
+          m.taken_at,
+          m.score,
+          m.max_marks,
+          m.pass1_sec,
+          m.pass2_sec,
+          m.sure_correct,
+          m.sure_total,
+          m.fifty_correct,
+          m.fifty_total,
+          m.guess_correct,
+          m.guess_total,
+          m.autopsy_json,
+          m.sectional_json,
+          m.shift_difficulty,
+          m.platform_percentile,
+          m.unseen_easy_tail_count,
+          m.ckt_score,
+        ],
+      );
+    }
+
+    for (const ts of data.typingSessions) {
+      db.runSync(
+        `INSERT INTO typing_sessions
+         (id, taken_at, mode, strict_no_backspace, net_wpm, accuracy, weak_keys_json,
+          eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          ts.id,
+          ts.taken_at,
+          ts.mode,
+          ts.strict_no_backspace,
+          ts.net_wpm,
+          ts.accuracy,
+          ts.weak_keys_json,
+          ts.eval_profile,
+          ts.full_mistakes,
+          ts.half_mistakes,
+          ts.error_pct,
+          ts.key_depressions,
+        ],
+      );
+    }
+
+    for (const tl of data.telemetrySessions) {
+      db.runSync(
+        `INSERT INTO telemetry_sessions (id, started_at, ended_at, block_id, completion_hour, completed)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [tl.id, tl.started_at, tl.ended_at, tl.block_id, tl.completion_hour, tl.completed],
+      );
+    }
+
+    for (const sc of data.subjectConfigs) {
+      db.runSync(
+        `INSERT INTO subject_configs
+         (workspace_id, subject_id, tracking_mode, course_name, total_classes, classes_per_day)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [
+          sc.workspace_id,
+          sc.subject_id,
+          sc.tracking_mode,
+          sc.course_name,
+          sc.total_classes,
+          sc.classes_per_day,
+        ],
+      );
+    }
+
+    for (const cc of data.courseClasses) {
+      db.runSync(
+        `INSERT INTO course_classes
+         (id, workspace_id, subject_id, class_number, title, notes, status, revised, linked_topic_ids_json,
+          pdf_uri, pdf_page, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          cc.id,
+          cc.workspace_id,
+          cc.subject_id,
+          cc.class_number,
+          cc.title,
+          cc.notes,
+          cc.status,
+          cc.revised,
+          cc.linked_topic_ids_json,
+          cc.pdf_uri,
+          cc.pdf_page,
+          cc.completed_at,
+        ],
+      );
+    }
+
+    if (data.hasPyqTables) {
+      for (const p of data.pyqPacks) {
+        db.runSync(
+          `INSERT INTO pyq_packs (id, name, workspace_id, source_note, imported_at)
+           VALUES (?, ?, ?, ?, ?);`,
+          [p.id, p.name, p.workspace_id, p.source_note, p.imported_at],
+        );
+      }
+      for (const psg of data.pyqPassages) {
+        db.runSync(
+          `INSERT INTO pyq_passages (id, pack_id, subject, format, title, body_markdown)
+           VALUES (?, ?, ?, ?, ?, ?);`,
+          [psg.id, psg.pack_id, psg.subject, psg.format, psg.title, psg.body_markdown],
+        );
+      }
+      for (const q of data.pyqQuestions) {
+        db.runSync(
+          `INSERT INTO pyq_questions
+           (id, pack_id, workspace_ids_json, subject, canonical_topic_id, pyq_exam, pyq_year, difficulty,
+            stem, options_json, correct_index, explanation, shortcut_tip, question_format, passage_id, trap_clue)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            q.id,
+            q.pack_id,
+            q.workspace_ids_json,
+            q.subject,
+            q.canonical_topic_id,
+            q.pyq_exam,
+            q.pyq_year,
+            q.difficulty,
+            q.stem,
+            q.options_json,
+            q.correct_index,
+            q.explanation,
+            q.shortcut_tip,
+            q.question_format,
+            q.passage_id,
+            q.trap_clue,
+          ],
+        );
+      }
+      for (const it of data.pyqAttemptItems) {
+        db.runSync(
+          `INSERT INTO pyq_attempt_items
+           (id, attempt_id, question_id, canonical_topic_id, selected_index, is_correct, time_spent_sec,
+            confidence, pass_num, autopsy_bucket)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          [
+            it.id,
+            it.attempt_id,
+            it.question_id,
+            it.canonical_topic_id,
+            it.selected_index,
+            it.is_correct,
+            it.time_spent_sec,
+            it.confidence,
+            it.pass_num,
+            it.autopsy_bucket,
+          ],
+        );
+      }
+    }
+
+    if (data.hasBlackbookProgress) {
+      for (const bp of data.blackbookProgress) {
+        db.runSync(
+          `UPDATE blackbook_items
+           SET pass_level = ?, reviewed_count = ?, last_reviewed_at = ?
+           WHERE id = ?;`,
+          [bp.pass_level, bp.reviewed_count, bp.last_reviewed_at, bp.id],
+        );
+      }
+    }
+
+    for (const [k, v] of Object.entries(data.userPrefs)) {
+      if (USER_PREF_SET.has(k) && typeof v === 'string') {
+        db.runSync('INSERT OR REPLACE INTO app_prefs (key, value) VALUES (?, ?);', [k, v]);
+      }
+    }
+  });
+}

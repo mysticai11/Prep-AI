@@ -1,4 +1,10 @@
 import { getDatabase } from './database';
+import {
+  executeAtomicRestore,
+  filterUserPrefs,
+  type BlackbookProgressRow,
+  type NormalizedBackupData,
+} from '../core/backup/sqliteBackup';
 import type { SwissThemeMode } from '../theme/tokens';
 
 export interface DbWorkspaceRow {
@@ -1180,32 +1186,91 @@ export function deleteCustomTopicById(topicId: string): void {
   });
 }
 
-export function restoreFullSnapshot(snapshot: FullSqliteSnapshot): void {
+export function loadBlackbookProgress(): BlackbookProgressRow[] {
   const db = getDatabase();
-  db.withTransactionSync(() => {
-    db.execSync(`
-      DELETE FROM workspaces;
-      DELETE FROM canonical_topics;
-      DELETE FROM workspace_topics;
-      DELETE FROM study_blocks;
-      DELETE FROM vocab_daily;
-      DELETE FROM cheat_sheets;
-      DELETE FROM fsrs_cards;
-      DELETE FROM mock_attempts;
-      DELETE FROM typing_sessions;
-      DELETE FROM telemetry_sessions;
-      DELETE FROM subject_configs;
-      DELETE FROM course_classes;
-    `);
-  });
-  seedInitialDatabase(snapshot);
-  db.withTransactionSync(() => {
-    for (const v of snapshot.vocabDaily) upsertVocabRow(v);
-    for (const c of snapshot.fsrsCards) upsertFsrsCardRow(c);
-    for (const m of snapshot.mockAttempts) insertMockAttemptRow(m);
-    for (const ts of snapshot.typingSessions) insertTypingSessionRow(ts);
-    for (const tl of snapshot.telemetrySessions) insertTelemetryRow(tl);
-    for (const sc of snapshot.subjectConfigs ?? []) upsertSubjectConfigRow(sc);
-    for (const cc of snapshot.courseClasses ?? []) upsertCourseClassRow(cc);
-  });
+  return db.getAllSync<BlackbookProgressRow>(
+    'SELECT id, pass_level, reviewed_count, last_reviewed_at FROM blackbook_items ORDER BY id ASC;',
+  );
+}
+
+export function loadUserPrefs(): Record<string, string> {
+  const db = getDatabase();
+  const rows = db.getAllSync<{ key: string; value: string }>('SELECT key, value FROM app_prefs;');
+  const raw: Record<string, string> = {};
+  for (const r of rows) raw[r.key] = r.value;
+  return filterUserPrefs(raw) as Record<string, string>;
+}
+
+export function loadFullBackupData() {
+  const snap = loadFullSnapshot();
+  return {
+    workspaces: snap.workspaces.map((w) => ({
+      ...w,
+      ncc_bonus: w.ncc_bonus ?? 0,
+      sectional_locks_json: w.sectional_locks_json ?? null,
+      section_weights_json: w.section_weights_json ?? null,
+      urdu_paper2_enabled: w.urdu_paper2_enabled ?? 0,
+    })),
+    canonicalTopics: snap.canonicalTopics.map((t) => ({
+      ...t,
+      diagnostic_band: t.diagnostic_band ?? null,
+      subtopics_json: t.subtopics_json ?? '[]',
+      subtopics_done_json: t.subtopics_done_json ?? '[]',
+      pyq_frequency_label: t.pyq_frequency_label ?? null,
+      trap_2026_note: t.trap_2026_note ?? null,
+      course_guidance: t.course_guidance ?? null,
+      is_custom: t.is_custom ?? 0,
+      is_customized: t.is_customized ?? 0,
+      is_high_yield: t.is_high_yield ?? 0,
+      priority_order: t.priority_order ?? 100,
+    })),
+    workspaceTopics: snap.workspaceTopics,
+    studyBlocks: snap.studyBlocks.map((b) => ({
+      ...b,
+      class_number: b.class_number ?? null,
+      is_custom: b.is_custom ?? 0,
+    })),
+    vocabDaily: snap.vocabDaily,
+    cheatSheets: snap.cheatSheets,
+    fsrsCards: snap.fsrsCards.map((c) => ({
+      ...c,
+      canonical_topic_id: c.canonical_topic_id ?? null,
+      is_hypercorrection: c.is_hypercorrection ?? 0,
+      trap_tag: c.trap_tag ?? null,
+    })),
+    mockAttempts: snap.mockAttempts.map((m) => ({
+      ...m,
+      shift_difficulty: m.shift_difficulty ?? 'MODERATE',
+      platform_percentile: m.platform_percentile ?? null,
+      unseen_easy_tail_count: m.unseen_easy_tail_count ?? 0,
+      ckt_score: m.ckt_score ?? null,
+    })),
+    typingSessions: snap.typingSessions.map((ts) => ({
+      ...ts,
+      eval_profile: ts.eval_profile ?? 'JKSSB_JA',
+      full_mistakes: ts.full_mistakes ?? 0,
+      half_mistakes: ts.half_mistakes ?? 0,
+      error_pct: ts.error_pct ?? 0,
+      key_depressions: ts.key_depressions ?? 0,
+    })),
+    telemetrySessions: snap.telemetrySessions,
+    subjectConfigs: snap.subjectConfigs ?? [],
+    courseClasses: snap.courseClasses ?? [],
+    pyqPacks: snap.pyqPacks ?? [],
+    pyqPassages: snap.pyqPassages ?? [],
+    pyqQuestions: (snap.pyqQuestions ?? []).map((q) => ({
+      ...q,
+      question_format: q.question_format ?? 'SINGLE',
+      passage_id: q.passage_id ?? null,
+      trap_clue: q.trap_clue ?? null,
+    })),
+    pyqAttemptItems: snap.pyqAttemptItems ?? [],
+    blackbookProgress: loadBlackbookProgress(),
+    userPrefs: loadUserPrefs(),
+  };
+}
+
+export function restoreFullSnapshot(data: NormalizedBackupData): void {
+  const db = getDatabase();
+  executeAtomicRestore(db, data);
 }
