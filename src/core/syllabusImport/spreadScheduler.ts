@@ -102,19 +102,34 @@ export function buildMultiSubjectSchedule(params: SpreadScheduleParams): SpreadS
       (c) => c.workspace_id === workspaceId && c.subject_id === sub && c.tracking_mode === 'class_based',
     );
     if (clsCfg) {
+      const topicTitleById = new Map<string, string>();
+      for (const ct of canonicalTopics) topicTitleById.set(ct.id, ct.title);
       const pending = courseClasses
         .filter((c) => c.workspace_id === workspaceId && c.subject_id === sub && c.status === 'PENDING')
         .sort((a, b) => a.class_number - b.class_number);
       queues.set(
         sub,
-        pending.map((c) => ({
-          topicId: null,
-          classNumber: c.class_number,
-          subject: sub,
-          title: c.title
-            ? `${clsCfg.course_name || sub} — Class ${String(c.class_number).padStart(2, '0')}: ${c.title}`
-            : `${clsCfg.course_name || sub} — Class ${String(c.class_number).padStart(2, '0')}`,
-        })),
+        pending.map((c) => {
+          let linkedTopicId: string | null = null;
+          try {
+            const parsed = JSON.parse(c.linked_topic_ids_json || '[]');
+            if (Array.isArray(parsed) && typeof parsed[0] === 'string') {
+              linkedTopicId = parsed[0];
+            }
+          } catch {
+            linkedTopicId = null;
+          }
+          const linkedLabel = linkedTopicId ? topicTitleById.get(linkedTopicId) ?? '' : '';
+          const suffix = c.title.trim() || linkedLabel;
+          return {
+            topicId: linkedTopicId,
+            classNumber: c.class_number,
+            subject: sub,
+            title: suffix
+              ? `${clsCfg.course_name || sub} — Class ${String(c.class_number).padStart(2, '0')}: ${suffix}`
+              : `${clsCfg.course_name || sub} — Class ${String(c.class_number).padStart(2, '0')}`,
+          };
+        }),
       );
       continue;
     }
@@ -185,6 +200,8 @@ export function buildMultiSubjectSchedule(params: SpreadScheduleParams): SpreadS
       pushed_from_day: null,
       class_number: item.classNumber,
       is_custom: 0,
+      block_kind: 'STUDY',
+      revision_step: null,
     });
     slotInDay++;
   });

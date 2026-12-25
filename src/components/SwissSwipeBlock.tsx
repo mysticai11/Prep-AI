@@ -11,10 +11,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Edit3, Play, RotateCcw } from 'lucide-react-native';
 import { SpringPressable } from './SpringPressable';
 import type { DbStudyBlockRow } from '../db/repository';
 import { useTokens } from '../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../theme/tokens';
+import { FONTS, RADIUS, TYPE } from '../theme/tokens';
 
 const SWIPE_THRESHOLD = 72;
 
@@ -45,8 +46,10 @@ export function SwissSwipeBlock({
   const [expanded, setExpanded] = React.useState(false);
 
   const isDone = block.status === 'DONE';
-  const railColor = isDone ? t.donebg : isNext ? t.rose : t.line;
-  const doneSubCount = subtopics.filter((s) => subtopicsDone.includes(s)).length;
+  const isRevision = block.block_kind === 'REVISION';
+  const railColor = isDone ? t.donebg : isNext ? t.rose : 'transparent';
+  const doneSet = React.useMemo(() => new Set(subtopicsDone), [subtopicsDone]);
+  const doneSubCount = subtopics.filter((s) => doneSet.has(s)).length;
 
   const fireDone = (originY?: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
@@ -86,151 +89,180 @@ export function SwissSwipeBlock({
     <View
       style={[
         styles.outer,
-        {
-          borderBottomColor: t.line,
-          backgroundColor: t.wash,
-        },
+        { borderBottomColor: t.line, backgroundColor: t.wash },
       ]}
     >
       <View style={styles.underlay} pointerEvents="none">
-        <Text style={[styles.underText, { color: t.ink }]}>Done ✓</Text>
-        <Text style={[styles.underText, { color: t.rose }]}>Tomorrow →</Text>
+        <Text style={[styles.underText, { color: t.ink }]}>Done</Text>
+        <Text style={[styles.underText, { color: t.rose }]}>Tomorrow</Text>
       </View>
 
       <GestureDetector gesture={pan}>
         <Animated.View style={[styles.surface, { backgroundColor: t.paper }, animStyle]}>
-          {/* 4dp Calm Editorial Left Accent Rail */}
-          <View style={[styles.accentRail, { backgroundColor: railColor }]} />
+          {/* Signature 3px Full-Height Left Rail */}
+          <View style={[styles.rail, { backgroundColor: railColor }]} />
 
           <View style={styles.body}>
-            <View style={styles.topRow}>
-              <Pressable onPress={onPressBlock} style={styles.contentCol}>
-                <Text style={[SWISS_TYPE.meta, { color: isNext ? t.rose : t.soft }]}>
-                  {isNext ? 'UP NEXT · ' : isDone ? 'DONE · ' : ''}
-                  {block.subject} · {block.mins}m
-                  {block.pushed_from_day ? ` · from Day ${block.pushed_from_day}` : ''}
-                </Text>
+            {/* Clean 2-Line Default Row (Keeps 4+ Tasks Clearly Visible Above the Fold) */}
+            <View style={styles.mainRow}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => undefined);
+                  setExpanded((v) => !v);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${block.title}. Tap to ${expanded ? 'collapse' : 'expand'} details`}
+                style={styles.textCol}
+              >
+                <View style={styles.metaRow}>
+                  <Text
+                    style={[
+                      styles.metaText,
+                      { color: isNext ? t.rose : t.muted },
+                    ]}
+                  >
+                    {isRevision ? 'Review · ' : ''}
+                    {block.subject} · {block.mins}m
+                    {block.pushed_from_day && !isRevision ? ` · from Day ${block.pushed_from_day}` : ''}
+                  </Text>
+                  {subtopics.length > 0 ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <Text
+                        style={[
+                          TYPE.mono,
+                          { color: doneSubCount === subtopics.length ? t.success : t.ink },
+                        ]}
+                      >
+                        {doneSubCount}/{subtopics.length}
+                      </Text>
+                      {expanded ? (
+                        <ChevronUp size={13} strokeWidth={2} color={t.ink} />
+                      ) : (
+                        <ChevronDown size={13} strokeWidth={2} color={t.ink} />
+                      )}
+                    </View>
+                  ) : isDone ? (
+                    <Text style={[TYPE.mono, { color: t.success }]}>Done</Text>
+                  ) : null}
+                </View>
+
                 <Text
                   style={[
                     styles.title,
                     {
-                      color: isDone ? t.soft : t.text,
+                      color: isDone ? t.muted : t.text,
                       textDecorationLine: isDone ? 'line-through' : 'none',
                     },
                   ]}
                 >
-                  {block.title}
+                  {block.title.replace(/\s*\+\s*typing\s*$/i, '')}
                 </Text>
               </Pressable>
 
-              {/* 48x48dp accessible hit target */}
-              <SpringPressable
-                scaleTo={0.86}
-                onPress={(e) => fireDone(e.nativeEvent.pageY)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: isDone }}
-                accessibilityLabel={`Mark ${block.title} complete`}
-                style={styles.checkHit}
-              >
-                <View
-                  style={[
-                    styles.checkRing,
-                    {
-                      borderColor: isDone ? t.donebg : isNext ? t.rose : t.rule,
-                      backgroundColor: isDone ? t.donebg : 'transparent',
-                    },
-                  ]}
+              {/* Right Controls: Quiet Timer Play + Crisp Checkbox */}
+              <View style={styles.rightControls}>
+                <SpringPressable
+                  scaleTo={0.88}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                    onStartFocus();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start timer for ${block.title}`}
+                  hitSlop={6}
+                  style={styles.timerHit}
                 >
-                  {isDone ? (
-                    <Text style={[styles.checkGlyph, { color: t.onDone }]}>✓</Text>
-                  ) : null}
+                  {isRevision ? (
+                    <RotateCcw size={17} strokeWidth={1.8} color={isNext ? t.rose : t.soft} />
+                  ) : (
+                    <Play size={17} strokeWidth={1.8} color={isNext ? t.rose : t.soft} />
+                  )}
+                </SpringPressable>
+
+                <SpringPressable
+                  scaleTo={0.86}
+                  onPress={(e) => fireDone(e.nativeEvent.pageY)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: isDone }}
+                  accessibilityLabel={`Mark ${block.title} complete`}
+                  hitSlop={6}
+                  style={styles.checkHit}
+                >
+                  <View
+                    style={[
+                      styles.checkBox,
+                      {
+                        borderColor: isDone ? t.donebg : isNext ? t.rose : t.rule,
+                        backgroundColor: isDone ? t.donebg : 'transparent',
+                      },
+                    ]}
+                  >
+                    {isDone ? <Check size={14} strokeWidth={2.6} color={t.onDone} /> : null}
+                  </View>
+                </SpringPressable>
+              </View>
+            </View>
+
+            {/* Tap-to-Expand Bright High-Contrast Subtopics & Actions */}
+            {expanded ? (
+              <View style={[styles.expandedArea, { borderTopColor: t.line }]}>
+                {subtopics.length > 0 ? (
+                  <View style={styles.subList}>
+                    {subtopics.map((st) => {
+                      const checked = doneSet.has(st);
+                      return (
+                        <Pressable
+                          key={st}
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => undefined);
+                            onToggleSubtopic?.(st);
+                          }}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked }}
+                          style={styles.subRow}
+                        >
+                          <View
+                            style={[
+                              styles.subCheck,
+                              {
+                                borderColor: checked ? t.success : t.rule,
+                                backgroundColor: checked ? t.success : 'transparent',
+                              },
+                            ]}
+                          >
+                            {checked ? <Check size={11} strokeWidth={2.6} color={t.onDone} /> : null}
+                          </View>
+                          <Text
+                            style={[
+                              styles.subText,
+                              {
+                                color: checked ? t.muted : t.soft,
+                                textDecorationLine: checked ? 'line-through' : 'none',
+                              },
+                            ]}
+                          >
+                            {st}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                <View style={styles.expandedActions}>
+                  <Pressable onPress={onStartFocus} hitSlop={8} style={styles.inlineAction}>
+                    <Play size={14} strokeWidth={2} color={t.rose} />
+                    <Text style={[styles.inlineActionText, { color: t.rose }]}>Start timer</Text>
+                  </Pressable>
+                  <Pressable onPress={firePush} hitSlop={8} style={styles.inlineAction}>
+                    <Text style={[styles.inlineActionText, { color: t.soft }]}>Tomorrow</Text>
+                    <ArrowRight size={14} strokeWidth={1.8} color={t.soft} />
+                  </Pressable>
+                  <Pressable onPress={onPressBlock} hitSlop={8} style={styles.inlineAction}>
+                    <Edit3 size={14} strokeWidth={1.8} color={t.ink} />
+                    <Text style={[styles.inlineActionText, { color: t.ink }]}>Edit</Text>
+                  </Pressable>
                 </View>
-              </SpringPressable>
-            </View>
-
-            {/* Clear Calm Action Row */}
-            <View style={styles.actionRow}>
-              <SpringPressable
-                scaleTo={0.95}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                  onStartFocus();
-                }}
-                style={[
-                  styles.timerBtn,
-                  isNext
-                    ? { backgroundColor: t.rose, borderColor: t.rose }
-                    : { backgroundColor: 'transparent', borderColor: t.rule },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.timerBtnText,
-                    { color: isNext ? t.onRose : t.text },
-                  ]}
-                >
-                  ▶ Timer
-                </Text>
-              </SpringPressable>
-
-              {subtopics.length > 0 ? (
-                <Pressable
-                  onPress={() => setExpanded((v) => !v)}
-                  hitSlop={8}
-                  style={styles.metaBtn}
-                >
-                  <Text style={[SWISS_TYPE.meta, { color: t.ink }]}>
-                    {expanded ? 'Hide topics ▲' : `Subtopics (${doneSubCount}/${subtopics.length}) ▼`}
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              <Pressable onPress={firePush} hitSlop={8} style={styles.pushBtn}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Tomorrow →</Text>
-              </Pressable>
-            </View>
-
-            {/* Optional Inline Checkable Subtopics */}
-            {expanded && subtopics.length > 0 ? (
-              <View style={[styles.subList, { borderTopColor: t.line }]}>
-                {subtopics.map((st) => {
-                  const checked = subtopicsDone.includes(st);
-                  return (
-                    <Pressable
-                      key={st}
-                      onPress={() => onToggleSubtopic?.(st)}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked }}
-                      style={styles.subRow}
-                    >
-                      <View
-                        style={[
-                          styles.subBox,
-                          {
-                            borderColor: checked ? t.donebg : t.rule,
-                            backgroundColor: checked ? t.donebg : 'transparent',
-                          },
-                        ]}
-                      >
-                        {checked ? (
-                          <Text style={[styles.subCheck, { color: t.onDone }]}>✓</Text>
-                        ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          SWISS_TYPE.body,
-                          {
-                            flex: 1,
-                            color: checked ? t.soft : t.text,
-                            textDecorationLine: checked ? 'line-through' : 'none',
-                          },
-                        ]}
-                      >
-                        {st}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
               </View>
             ) : null}
           </View>
@@ -244,121 +276,130 @@ const styles = StyleSheet.create({
   outer: {
     borderBottomWidth: 1,
     overflow: 'hidden',
-    position: 'relative',
   },
   underlay: {
     position: 'absolute',
-    inset: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
   },
   underText: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 13,
+    fontFamily: FONTS.bold,
+    fontSize: 14,
   },
   surface: {
     flexDirection: 'row',
-    alignItems: 'stretch',
   },
-  accentRail: {
-    width: 4,
-    flexShrink: 0,
+  rail: {
+    width: 3,
   },
   body: {
     flex: 1,
-    paddingLeft: 16,
+    paddingLeft: 17,
     paddingRight: 14,
-    paddingVertical: 16,
+    paddingVertical: 18,
+  },
+  mainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
   },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  contentCol: {
+  textCol: {
     flex: 1,
     gap: 4,
   },
-  title: {
-    fontFamily: ANEK_FONTS.semibold,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.3,
-  },
-  checkHit: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -6,
-    marginRight: -6,
-    flexShrink: 0,
-  },
-  checkRing: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkGlyph: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 15,
-    lineHeight: 17,
-  },
-  actionRow: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
   },
-  timerBtn: {
-    borderWidth: RULE_WIDTH,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    minHeight: 34,
+  metaText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  title: {
+    fontFamily: FONTS.semibold,
+    fontSize: 18.5,
+    lineHeight: 24,
+    letterSpacing: -0.25,
+  },
+  rightControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  timerHit: {
+    width: 38,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  timerBtnText: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 13,
-    lineHeight: 16,
+  checkHit: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  metaBtn: {
-    paddingVertical: 6,
+  checkBox: {
+    width: 26,
+    height: 26,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1.8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  pushBtn: {
-    marginLeft: 'auto',
-    paddingVertical: 6,
+  expandedArea: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    gap: 12,
   },
   subList: {
-    borderTopWidth: 1,
-    paddingTop: 8,
     gap: 4,
   },
   subRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    alignItems: 'flex-start',
+    gap: 11,
     paddingVertical: 6,
-  },
-  subBox: {
-    width: 20,
-    height: 20,
-    borderWidth: RULE_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
+    minHeight: 36,
   },
   subCheck: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 12,
-    lineHeight: 14,
+    width: 19,
+    height: 19,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1.6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
+  },
+  subText: {
+    flex: 1,
+    fontFamily: FONTS.medium,
+    fontSize: 15.5,
+    lineHeight: 22,
+  },
+  expandedActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 18,
+    paddingTop: 2,
+  },
+  inlineAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 4,
+  },
+  inlineActionText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13.5,
   },
 });

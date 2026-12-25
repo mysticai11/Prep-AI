@@ -403,5 +403,25 @@ export function runMigrations(db: SQLiteDatabase): void {
         Date.now(),
       ]);
     });
+    current = 6;
+  }
+  if (current < 7) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'workspaces', 'verified_at', 'INTEGER');
+      addColumnIfMissing(db, 'workspaces', 'verified_source', 'TEXT');
+      addColumnIfMissing(db, 'workspaces', 'revision_days_json', "TEXT NOT NULL DEFAULT '[3,7]'");
+      addColumnIfMissing(db, 'study_blocks', 'block_kind', "TEXT NOT NULL DEFAULT 'STUDY'");
+      addColumnIfMissing(db, 'study_blocks', 'revision_step', 'INTEGER');
+      db.execSync(
+        `UPDATE workspaces
+         SET verified_at = COALESCE(imported_at, 1798000000000),
+             verified_source = COALESCE(source_filename, 'Custom syllabus')
+         WHERE COALESCE(is_custom, 0) = 1 AND verified_at IS NULL;`,
+      );
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        7,
+        Date.now(),
+      ]);
+    });
   }
 }

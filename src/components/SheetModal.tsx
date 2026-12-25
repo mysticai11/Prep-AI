@@ -10,8 +10,9 @@ import {
   Text,
   View,
 } from 'react-native';
+import { X } from 'lucide-react-native';
 import { useTokens } from '../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH } from '../theme/tokens';
+import { FONTS, RADIUS } from '../theme/tokens';
 
 export function SheetModal({
   visible,
@@ -46,7 +47,7 @@ export function SheetModal({
             style={[
               styles.sheet,
               {
-                backgroundColor: t.paper,
+                backgroundColor: t.surface,
                 borderTopColor: t.rule,
               },
             ]}
@@ -60,10 +61,10 @@ export function SheetModal({
                 onPress={onClose}
                 accessibilityRole="button"
                 accessibilityLabel="Close sheet"
-                style={[styles.doneBtn, { borderColor: t.rule }]}
+                style={[styles.closeBtn, { backgroundColor: t.wash, borderColor: t.line }]}
                 hitSlop={8}
               >
-                <Text style={[styles.doneText, { color: t.text }]}>Close</Text>
+                <X size={16} strokeWidth={1.7} color={t.soft} />
               </Pressable>
             </View>
             <ScrollView
@@ -87,10 +88,10 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    maxHeight: '85%',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: RULE_WIDTH,
+    maxHeight: '88%',
+    borderTopLeftRadius: RADIUS.lg,
+    borderTopRightRadius: RADIUS.lg,
+    borderTopWidth: 1.5,
     paddingHorizontal: 20,
     paddingTop: 18,
     paddingBottom: 28,
@@ -99,28 +100,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 12,
+    paddingBottom: 14,
     marginBottom: 14,
-    borderBottomWidth: RULE_WIDTH,
+    borderBottomWidth: 1,
     gap: 12,
   },
   title: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 19,
-    letterSpacing: -0.4,
+    fontFamily: FONTS.bold,
+    fontSize: 20,
+    letterSpacing: -0.3,
     flex: 1,
     flexShrink: 1,
   },
-  doneBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 18,
-    borderWidth: RULE_WIDTH,
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     flexShrink: 0,
-  },
-  doneText: {
-    fontFamily: ANEK_FONTS.semibold,
-    fontSize: 13,
   },
   body: {
     gap: 14,

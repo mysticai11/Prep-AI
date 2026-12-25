@@ -1,504 +1,456 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { GlobalSearchModal } from '../../components/GlobalSearchModal';
-import { PlanSubjectSheet } from '../../components/subjects/PlanSubjectSheet';
+import {
+  ArrowRight,
+  Calendar,
+  Check,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react-native';
+import { SheetModal } from '../../components/SheetModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
-import { buildExamCountdown } from '../../core/maintenanceLoop';
-import { computePeakEnergyWindow, isDayInTaperWindow } from '../../core/schedule';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import { auditSyllabusCoverage } from '../../core/trustAudit';
 import type { DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
+import type { StudyDate } from '../../types/schema';
 
-const PACE_WEEKS = [6, 8, 12, 16] as const;
+function formatShortDate(base: string | null | undefined, dayIndex: number): string {
+  const start = (base && /^\d{4}-\d{2}-\d{2}$/.test(base)
+    ? base
+    : getLogicalStudyDate(Date.now())) as StudyDate;
+  const iso = addDays(start, Math.max(0, dayIndex - 1));
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 export default function PlanScreen() {
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const selectedDayIndex = useExamStore((s) => s.selectedDayIndex);
   const workspaces = useExamStore((s) => s.workspaces);
+  const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
-  const telemetrySessions = useExamStore((s) => s.telemetrySessions);
 
-  const setPaceWeeks = useExamStore((s) => s.setPaceWeeks);
-  const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
-  const appendMaintenanceLoopWeek = useExamStore((s) => s.appendMaintenanceLoopWeek);
-  const toggleEmergencyMode = useExamStore((s) => s.toggleEmergencyMode);
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
-  const rebuildProgressivePlan = useExamStore((s) => s.rebuildProgressivePlan);
+  const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
+  const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
+  const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
 
   const [selectedWeek, setSelectedWeek] = useState(1);
-  const [showSearch, setShowSearch] = useState(false);
-  const [showPlanSubject, setShowPlanSubject] = useState(false);
+  const [showAuditSheet, setShowAuditSheet] = useState(false);
+  const [showTargetSheet, setShowTargetSheet] = useState(false);
   const [examDateDraft, setExamDateDraft] = useState('');
-  const canonicalTopics = useExamStore((s) => s.canonicalTopics);
-  const [blockEditor, setBlockEditor] = useState<{
-    visible: boolean;
-    mode: 'CREATE' | 'EDIT';
-    dayIndex: number;
-    block: DbStudyBlockRow | null;
-  }>({ visible: false, mode: 'CREATE', dayIndex: 1, block: null });
+  const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
-  useEffect(() => {
-    setExamDateDraft(ws?.exam_date ?? '');
-  }, [ws?.id, ws?.exam_date]);
-  const countdown = useMemo(
-    () => buildExamCountdown(ws?.exam_date, getLogicalStudyDate(Date.now())),
-    [ws?.exam_date],
-  );
-  const handleSaveExamDate = () => {
-    const cleaned = examDateDraft.trim();
-    if (!cleaned) {
-      setWorkspaceExamDate(null);
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
-      Alert.alert('Use YYYY-MM-DD', 'Example: 2027-06-15');
-      return;
-    }
-    setWorkspaceExamDate(cleaned);
-  };
   const subjects: string[] = useMemo(() => {
     try {
-      return JSON.parse(ws?.subjects_json ?? '["Computers","Maths","GK & J&K","English"]');
+      return JSON.parse(ws?.subjects_json ?? '["General"]');
     } catch {
-      return ['Computers', 'Maths', 'GK & J&K', 'English'];
+      return ['General'];
     }
   }, [ws?.subjects_json]);
-  const isDated = ws?.is_dated === 1;
+
+  const todayIso = getLogicalStudyDate(Date.now());
+  const audit = useMemo(
+    () =>
+      auditSyllabusCoverage({
+        workspace: ws,
+        topics: canonicalTopics,
+        workspaceTopics,
+        blocks: studyBlocks,
+        currentDayIndex: selectedDayIndex,
+        todayIso,
+      }),
+    [ws, canonicalTopics, workspaceTopics, studyBlocks, selectedDayIndex, todayIso],
+  );
+
   const wsBlocks = useMemo(
     () => studyBlocks.filter((b) => b.workspace_id === activeWorkspaceId),
     [studyBlocks, activeWorkspaceId],
   );
 
-  const totalDays = useMemo(() => {
-    const maxDay = wsBlocks.reduce((m, b) => Math.max(m, b.day_index), 1);
-    return Math.max(1, maxDay);
-  }, [wsBlocks]);
+  const maxDay = useMemo(() => {
+    const m = wsBlocks.reduce((acc, b) => Math.max(acc, b.day_index), selectedDayIndex);
+    return Math.max(7, m);
+  }, [wsBlocks, selectedDayIndex]);
 
-  const peakWindow = useMemo(
-    () => computePeakEnergyWindow(telemetrySessions),
-    [telemetrySessions],
-  );
+  const weekCount = Math.max(1, Math.ceil(maxDay / 7));
+  const safeWeek = Math.min(selectedWeek, weekCount);
+  const weekDays = Array.from({ length: 7 }, (_, i) => (safeWeek - 1) * 7 + 1 + i);
 
-  if (!isDated) {
-    return (
-      <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
-        <View style={[styles.header, { borderBottomColor: t.rule }]}>
-          <Text style={[SWISS_TYPE.headerTitle, { color: t.text, flex: 1 }]}>Study Plan</Text>
-          <Pressable
-            onPress={() => setShowPlanSubject(true)}
-            style={[styles.headerActionBtn, { borderColor: t.ink, backgroundColor: t.wash }]}
-            hitSlop={6}
-          >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12.5, color: t.ink }}>
-              Plan Subject
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setShowSearch(true)}
-            style={[styles.searchBtn, { borderColor: t.rule }]}
-            hitSlop={6}
-            accessibilityLabel="Search notes and topics"
-          >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 14, color: t.text }}>⌕</Text>
-          </Pressable>
-        </View>
-        <ScrollView contentContainerStyle={styles.body}>
-          <View style={[styles.panel, { borderColor: t.rule }]}>
-            <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>
-              No Exam Date Set
-            </Text>
-            <Text style={[SWISS_TYPE.body, { color: t.soft, marginTop: 4 }]}>
-              Study at your own pace. Use "Plan Subject" to pick a subject and lay out its topics day by day.
-            </Text>
-            <Pressable
-              onPress={() => setShowPlanSubject(true)}
-              style={[styles.headerActionBtn, { borderColor: t.ink, backgroundColor: t.ink, alignSelf: 'flex-start', marginTop: 4 }]}
-            >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: t.onInk }}>
-                Load a Subject Day-by-Day
-              </Text>
-            </Pressable>
-          </View>
-          <View style={[styles.panel, { borderColor: t.rule }]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Best Study Time</Text>
-            <Text style={[SWISS_TYPE.progressCount, { color: t.text, marginTop: 4 }]}>
-              {peakWindow.hasData ? peakWindow.windowLabel : '—'}
-            </Text>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
-              {peakWindow.hasData
-                ? `${peakWindow.completedCount} blocks finished in this window`
-                : 'Finish a few timed sessions to see your best study hours.'}
-            </Text>
-          </View>
-        </ScrollView>
-        <PlanSubjectSheet
-          visible={showPlanSubject}
-          subjects={subjects}
-          topics={canonicalTopics}
-          defaultStartDay={selectedDayIndex}
-          onClose={() => setShowPlanSubject(false)}
-        />
-        <GlobalSearchModal visible={showSearch} onClose={() => setShowSearch(false)} />
-      </SafeAreaView>
+  const finishDateLabel = audit.estimatedFinishDate
+    ? formatShortDate(ws?.start_date, audit.estimatedFinishDay)
+    : '—';
+
+  const handleConfirmRebuild = () => {
+    Alert.alert(
+      'Rebuild pending days in order',
+      'Keeps every completed and custom task untouched, and schedules remaining topics strictly in your syllabus order.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Rebuild',
+          onPress: () => {
+            const res = rebuildPendingInSyllabusOrder({
+              startDay: selectedDayIndex,
+              topicsPerDay: 3,
+              minsPerTopic: 45,
+              includeWeekends: false,
+            });
+            setSelectedWeek(1);
+            setShowAuditSheet(false);
+            Alert.alert(
+              'Plan rebuilt',
+              res.count > 0
+                ? `Scheduled ${res.count} items from Day ${res.startDay} to Day ${res.endDay}.`
+                : 'No remaining topics left to schedule.',
+            );
+          },
+        },
+      ],
     );
-  }
+  };
 
-  const weekCount = Math.ceil(totalDays / 7);
-  const weekDays = Array.from({ length: 7 }, (_, i) => (selectedWeek - 1) * 7 + 1 + i).filter(
-    (d) => d <= totalDays,
-  );
+  const handleSaveExamDate = () => {
+    const clean = examDateDraft.trim();
+    if (!clean) {
+      setWorkspaceExamDate(null);
+      setShowTargetSheet(false);
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+      Alert.alert('Invalid date', 'Use YYYY-MM-DD (example: 2027-02-24).');
+      return;
+    }
+    setWorkspaceExamDate(clean);
+    setShowTargetSheet(false);
+  };
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
-      <View style={[styles.headerCol, { borderBottomColor: t.rule }]}>
-        <View style={styles.headerTopRow}>
-          <Text style={[SWISS_TYPE.headerTitle, { color: t.text, flex: 1 }]}>
-            {ws?.name} · {totalDays}-Day Plan
+      {/* Flat Header */}
+      <View style={[styles.header, { borderBottomColor: t.line }]}>
+        <View style={styles.flex1}>
+          <Text style={[TYPE.pageTitle, { color: t.text }]}>Plan</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>{ws?.name ?? 'My syllabus'}</Text>
+        </View>
+        <Pressable
+          onPress={() => {
+            setExamDateDraft(ws?.exam_date ?? '');
+            setShowTargetSheet(true);
+          }}
+          style={styles.dateBtn}
+        >
+          <Calendar size={16} strokeWidth={1.8} color={t.ink} />
+          <Text style={[TYPE.mono, { color: t.ink }]}>
+            {ws?.exam_date ?? 'Set date'}
           </Text>
-          <Pressable
-            onPress={() => setShowSearch(true)}
-            style={[styles.searchBtn, { borderColor: t.rule }]}
-            hitSlop={6}
-            accessibilityLabel="Search offline vault"
-          >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 14, color: t.text }}>⌕</Text>
-          </Pressable>
-        </View>
-        <View style={styles.headerBtnRow}>
-          <Pressable
-            onPress={() => setShowPlanSubject(true)}
-            style={[styles.headerActionBtn, { borderColor: t.ink, backgroundColor: t.wash }]}
-          >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12.5, color: t.ink }}>
-              Plan Subject
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-              rebuildProgressivePlan();
-            }}
-            style={[styles.headerActionBtn, { borderColor: t.rule }]}
-          >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12.5, color: t.text }}>
-              Auto-plan
-            </Text>
-          </Pressable>
-        </View>
+        </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body}>
-        {/* Core Prep Sprint */}
-        <View style={[styles.panel, { borderColor: t.rule }]}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Core Prep Sprint</Text>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-            Finish syllabus once, then add repeatable Mocks & Revision weeks.
+      {/* Open Single-Band Coverage Summary (ZERO Nested Card!) */}
+      <Pressable
+        onPress={() => setShowAuditSheet(true)}
+        style={[styles.coverageBand, { backgroundColor: t.wash, borderBottomColor: t.line }]}
+      >
+        <View style={styles.flex1}>
+          <Text style={[styles.coverageBig, { color: t.text }]}>
+            {audit.scheduledCount}/{audit.totalTopics} scheduled · {audit.doneTopics}/{audit.totalTopics} done
           </Text>
-          <View style={styles.paceRow}>
-            {PACE_WEEKS.map((wk) => {
-              const active = ws?.pace_weeks === wk || (wk === 8 && ws?.pace_weeks === 9);
-              return (
-                <Pressable
-                  key={wk}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
-                    setPaceWeeks(wk);
-                  }}
-                  style={[
-                    styles.paceBtn,
-                    {
-                      borderColor: t.rule,
-                      backgroundColor: active ? t.ink : 'transparent',
-                    },
-                  ]}
-                >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
-                    {wk === 6 ? '6 wks' : wk === 8 ? '2 mos' : wk === 12 ? '3 mos' : '4 mos'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Repeatable Mocks & Revision Loop */}
-        <View style={[styles.panel, { borderColor: t.ink, backgroundColor: t.wash }]}>
-          <View style={styles.rowBetween}>
-            <View style={styles.flex1}>
-              <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>Mocks & Revision Loop</Text>
-              <Text style={[SWISS_TYPE.body, { color: t.soft, marginTop: 2 }]}>
-                Mon–Fri weak areas, Quick Grind & typing log · Sat blind retest · Sun full mock.
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                appendMaintenanceLoopWeek();
-              }}
-              style={[styles.emgBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
-            >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.onInk }}>
-                + 1 Week
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Optional Exam Date Countdown */}
-        <View style={[styles.panel, { borderColor: countdown.suggestTaper ? t.rose : t.rule }]}>
-          <Text style={[SWISS_TYPE.meta, { color: countdown.suggestTaper ? t.rose : t.soft }]}>
-            Optional Exam Date · {countdown.label}
-          </Text>
-          <View style={styles.dateRow}>
-            <TextInput
-              value={examDateDraft}
-              onChangeText={setExamDateDraft}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={t.soft}
-              style={[styles.dateInput, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
-            />
-            <Pressable
-              onPress={handleSaveExamDate}
-              style={[styles.miniPillBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
-            >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.onInk }}>Save</Text>
-            </Pressable>
-            {ws?.exam_date ? (
-              <Pressable
-                onPress={() => {
-                  setExamDateDraft('');
-                  setWorkspaceExamDate(null);
-                }}
-                style={[styles.miniPillBtn, { borderColor: t.rule }]}
-              >
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.soft }}>Clear</Text>
-              </Pressable>
-            ) : null}
-          </View>
-          {countdown.suggestTaper ? (
-            <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>
-              Exam is within 10 days — consider Last-Minute Mode below.
+          <View style={styles.coverageSubRow}>
+            {audit.isVerifiedByUser ? (
+              <ShieldCheck size={14} strokeWidth={2} color={t.success} />
+            ) : (
+              <ShieldAlert size={14} strokeWidth={2} color={t.rose} />
+            )}
+            <Text style={[TYPE.meta, { color: t.soft }]}>
+              {audit.isVerifiedByUser ? 'Verified' : 'Starter draft'} · Est. finish {finishDateLabel}
             </Text>
-          ) : null}
-        </View>
-
-        {/* 7-Day Emergency Mode */}
-        <View style={[styles.panel, { borderColor: ws?.emergency_mode === 1 ? t.rose : t.rule }]}>
-          <View style={styles.rowBetween}>
-            <View style={styles.flex1}>
-              <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>Last-Minute Mode</Text>
-              <Text style={[SWISS_TYPE.body, { color: t.soft, marginTop: 2 }]}>
-                Keep only the most important topics, practice tests, and revision.
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                toggleEmergencyMode();
-              }}
-              style={[
-                styles.emgBtn,
-                {
-                  borderColor: t.rose,
-                  backgroundColor: ws?.emergency_mode === 1 ? t.rose : 'transparent',
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  fontFamily: ANEK_FONTS.bold,
-                  fontSize: 12,
-                  color: ws?.emergency_mode === 1 ? t.onRose : t.rose,
-                }}
-              >
-                {ws?.emergency_mode === 1 ? 'ACTIVE' : 'Enable'}
-              </Text>
-            </Pressable>
           </View>
         </View>
-
-        {/* Best Study Time */}
-        <View style={[styles.panel, { borderColor: t.rule }]}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Best Study Time</Text>
-          <Text style={[SWISS_TYPE.progressCount, { color: t.text, marginTop: 4 }]}>
-            {peakWindow.hasData ? peakWindow.windowLabel : '—'}
-          </Text>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
-            {peakWindow.hasData
-              ? `${peakWindow.completedCount} blocks finished in this window.`
-              : 'Finish a few timed sessions to see your best study hours.'}
-          </Text>
+        <View style={styles.auditTrigger}>
+          <Text style={[styles.auditTriggerText, { color: t.ink }]}>Audit</Text>
+          <ArrowRight size={14} strokeWidth={2} color={t.ink} />
         </View>
+      </Pressable>
 
-        {/* 62-Day Matrix with Dashed Final 10-Day Taper Zone */}
-        <View style={[styles.panel, { borderColor: t.rule }]}>
-          <View style={styles.rowBetween}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-              {totalDays}-Day Matrix (Tap to jump)
-            </Text>
-            <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>Dashed = 10d Taper</Text>
-          </View>
-          <View style={styles.matrixGrid}>
-            {Array.from({ length: totalDays }, (_, i) => i + 1).map((day) => {
-              const dBlocks = wsBlocks.filter((b) => b.day_index === day);
-              const done = dBlocks.filter((b) => b.status === 'DONE').length;
-              const allDone = dBlocks.length > 0 && done === dBlocks.length;
-              const isTaper = isDayInTaperWindow(day, totalDays, ws?.taper_days ?? 10);
-              const isCur = day === selectedDayIndex;
-              return (
-                <Pressable
-                  key={day}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
-                    setSelectedDayIndex(day);
-                    router.push('/');
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Day ${day}${allDone ? ', completed' : ''}${isTaper ? ', taper day' : ''}`}
-                  hitSlop={4}
-                  style={[
-                    styles.matrixCell,
-                    {
-                      borderColor: isCur ? t.rose : isTaper ? t.rose : t.rule,
-                      borderStyle: isTaper ? 'dashed' : 'solid',
-                      backgroundColor: allDone
-                        ? t.donebg
-                        : done > 0
-                        ? t.wash
-                        : 'transparent',
-                    },
-                  ]}
-                >
-                  <Text
-                    maxFontSizeMultiplier={1.2}
-                    style={{
-                      fontFamily: ANEK_FONTS.bold,
-                      fontSize: 13,
-                      fontVariant: ['tabular-nums'],
-                      color: allDone ? '#FFFFFF' : isCur ? t.rose : t.text,
-                    }}
-                  >
-                    {allDone ? `${day}✓` : day}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Week Tabs & Day Breakdown */}
-        <ScrollView horizontal style={styles.hScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.weekTabs}>
+      {/* Underline Week Tabs */}
+      <View style={[styles.weekWrap, { borderBottomColor: t.line }]}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.hScroll}
+          contentContainerStyle={styles.weekInner}
+        >
           {Array.from({ length: weekCount }, (_, i) => i + 1).map((wk) => {
-            const active = wk === selectedWeek;
+            const active = wk === safeWeek;
             return (
               <Pressable
                 key={wk}
                 onPress={() => setSelectedWeek(wk)}
                 style={[
-                  styles.weekPill,
-                  { borderColor: t.rule, backgroundColor: active ? t.ink : 'transparent' },
+                  styles.weekTab,
+                  active && { borderBottomColor: t.ink, borderBottomWidth: 2 },
                 ]}
               >
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
-                  Week {wk}
+                <Text
+                  style={[
+                    styles.weekTabText,
+                    { color: active ? t.ink : t.muted },
+                  ]}
+                >
+                  W{wk}
                 </Text>
               </Pressable>
             );
           })}
         </ScrollView>
+      </View>
 
-        <View style={[styles.weekList, { borderColor: t.rule }]}>
-          {weekDays.map((day, idx) => {
-            const dBlocks = wsBlocks.filter((b) => b.day_index === day);
-            const isTaper = isDayInTaperWindow(day, totalDays, ws?.taper_days ?? 10);
-            return (
+      {/* Full-Bleed Scrollable Day List */}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
+        {weekDays.map((day) => {
+          const dayBlocks = wsBlocks.filter((b) => b.day_index === day);
+          const done = dayBlocks.filter((b) => b.status === 'DONE').length;
+          const isToday = day === selectedDayIndex;
+          const hasOverdue = day < selectedDayIndex && dayBlocks.some((b) => b.status === 'PENDING');
+
+          return (
+            <View
+              key={day}
+              style={[styles.dayRow, { borderBottomColor: t.line }]}
+            >
               <View
-                key={day}
                 style={[
-                  styles.dayRow,
-                  idx > 0 && { borderTopWidth: RULE_WIDTH, borderTopColor: t.line },
+                  styles.dayRail,
+                  {
+                    backgroundColor: isToday
+                      ? t.rose
+                      : dayBlocks.length > 0 && done === dayBlocks.length
+                        ? t.donebg
+                        : hasOverdue
+                          ? t.rose
+                          : 'transparent',
+                  },
                 ]}
-              >
-                <View style={styles.rowBetween}>
-                  <Pressable
-                    onPress={() => {
-                      setSelectedDayIndex(day);
-                      router.push('/');
-                    }}
-                    style={styles.flex1}
-                  >
-                    <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>
-                      Day {day} {isTaper ? '· Taper (Zero new topics)' : ''}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() =>
-                      setBlockEditor({ visible: true, mode: 'CREATE', dayIndex: day, block: null })
-                    }
-                    hitSlop={6}
-                    style={[styles.miniPillBtn, { borderColor: t.rule }]}
-                  >
-                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 11.5, color: t.ink }}>
-                      + Block
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setSelectedDayIndex(day);
-                      router.push('/');
-                    }}
-                    hitSlop={6}
-                  >
-                    <Text style={[SWISS_TYPE.meta, { color: t.ink }]}>Jump →</Text>
-                  </Pressable>
-                </View>
-                {dBlocks.map((b) => (
-                  <Pressable
-                    key={b.id}
-                    onPress={() =>
-                      setBlockEditor({ visible: true, mode: 'EDIT', dayIndex: day, block: b })
-                    }
-                    style={styles.dayBlockItem}
-                  >
-                    <Text
-                      style={[
-                        SWISS_TYPE.body,
-                        { color: b.status === 'DONE' ? t.ink : t.soft, flex: 1 },
-                      ]}
-                    >
-                      • {b.subject} ({b.mins}m): {b.title}
-                    </Text>
-                    <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Edit</Text>
-                  </Pressable>
-                ))}
+              />
+              <View style={styles.dayBody}>
+                <Pressable
+                  onPress={() => {
+                    setSelectedDayIndex(day);
+                    router.push('/');
+                  }}
+                  style={styles.dayHead}
+                >
+                  <Text style={[styles.dayLabel, { color: isToday ? t.rose : t.text }]}>
+                    Day {day} · {formatShortDate(ws?.start_date, day)}
+                  </Text>
+                  <View style={styles.dayHeadRight}>
+                    {dayBlocks.length > 0 ? (
+                      <Text
+                        style={[
+                          TYPE.mono,
+                          { color: done === dayBlocks.length ? t.success : t.soft },
+                        ]}
+                      >
+                        {done}/{dayBlocks.length}
+                      </Text>
+                    ) : (
+                      <Text style={[TYPE.meta, { color: t.muted }]}>Open</Text>
+                    )}
+                    <ChevronRight size={16} strokeWidth={1.8} color={t.muted} />
+                  </View>
+                </Pressable>
+
+                {dayBlocks.length > 0 ? (
+                  <View style={styles.dayItems}>
+                    {dayBlocks.map((blk: DbStudyBlockRow) => {
+                      const isRev = blk.block_kind === 'REVISION';
+                      const isDone = blk.status === 'DONE';
+                      return (
+                        <View key={blk.id} style={styles.dayItemRow}>
+                          {isDone ? (
+                            <Check size={14} strokeWidth={2.4} color={t.success} />
+                          ) : isRev ? (
+                            <RotateCcw size={13} strokeWidth={2} color={t.ink} />
+                          ) : (
+                            <View style={[styles.itemDot, { backgroundColor: t.ink }]} />
+                          )}
+                          <Text
+                            style={[
+                              styles.dayItemText,
+                              {
+                                color: isDone ? t.muted : t.soft,
+                                textDecorationLine: isDone ? 'line-through' : 'none',
+                              },
+                            ]}
+                          >
+                            {isRev ? 'Review: ' : ''}
+                            {blk.title.replace(/^Review:\s*/i, '').replace(/\s*\+\s*typing\s*$/i, '')}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                <Pressable onPress={() => setBlockEditorDay(day)} hitSlop={6} style={styles.addDayLink}>
+                  <Plus size={14} strokeWidth={2} color={t.ink} />
+                  <Text style={[styles.addDayText, { color: t.ink }]}>Add task</Text>
+                </Pressable>
               </View>
-            );
-          })}
-        </View>
+            </View>
+          );
+        })}
       </ScrollView>
+
+      {/* Full Coverage Audit & Rebuild Sheet */}
+      <SheetModal
+        visible={showAuditSheet}
+        title="Coverage audit"
+        onClose={() => setShowAuditSheet(false)}
+      >
+        <View style={styles.sheetGap}>
+          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
+            <Text style={[TYPE.body, { color: t.soft }]}>Status</Text>
+            <Text style={[TYPE.body, { color: audit.isVerifiedByUser ? t.success : t.rose }]}>
+              {audit.isVerifiedByUser ? 'Verified by you' : 'Starter draft'}
+            </Text>
+          </View>
+          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
+            <Text style={[TYPE.body, { color: t.soft }]}>Completed</Text>
+            <Text style={[TYPE.monoMedium, { color: t.text }]}>
+              {audit.doneTopics} / {audit.totalTopics}
+            </Text>
+          </View>
+          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
+            <Text style={[TYPE.body, { color: t.soft }]}>Scheduled</Text>
+            <Text
+              style={[
+                TYPE.monoMedium,
+                { color: audit.unscheduledTopics.length === 0 ? t.success : t.rose },
+              ]}
+            >
+              {audit.scheduledCount} / {audit.totalTopics} ({audit.unscheduledTopics.length} missing)
+            </Text>
+          </View>
+          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
+            <Text style={[TYPE.body, { color: t.soft }]}>Revisions queued</Text>
+            <Text style={[TYPE.monoMedium, { color: t.text }]}>
+              {audit.pendingRevisions.length} (+3d / +7d)
+            </Text>
+          </View>
+          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
+            <Text style={[TYPE.body, { color: t.soft }]}>Estimated finish</Text>
+            <Text style={[TYPE.monoMedium, { color: t.text }]}>
+              Day {audit.estimatedFinishDay} · {finishDateLabel}
+            </Text>
+          </View>
+
+          {audit.daysDeltaVsExam !== null ? (
+            <Text
+              style={[
+                TYPE.body,
+                { color: audit.daysDeltaVsExam >= 0 ? t.success : t.rose },
+              ]}
+            >
+              {audit.daysDeltaVsExam >= 0
+                ? `${audit.daysDeltaVsExam} days before your target date.`
+                : `${Math.abs(audit.daysDeltaVsExam)} days past your target date.`}
+            </Text>
+          ) : null}
+
+          {audit.unscheduledTopics.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                scheduleUnscheduledTopics();
+                setShowAuditSheet(false);
+              }}
+              style={[styles.solidBtn, { backgroundColor: t.ink }]}
+            >
+              <Plus size={16} strokeWidth={2} color={t.onInk} />
+              <Text style={[styles.solidBtnText, { color: t.onInk }]}>
+                Schedule {audit.unscheduledTopics.length} missing topics
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            onPress={handleConfirmRebuild}
+            style={[styles.outlineBtn, { borderColor: t.rule }]}
+          >
+            <RefreshCw size={15} strokeWidth={1.8} color={t.text} />
+            <Text style={[styles.outlineBtnText, { color: t.text }]}>
+              Rebuild pending in syllabus order
+            </Text>
+          </Pressable>
+        </View>
+      </SheetModal>
+
+      <SheetModal
+        visible={showTargetSheet}
+        title="Target exam date"
+        onClose={() => setShowTargetSheet(false)}
+      >
+        <View style={styles.sheetGap}>
+          <Text style={[TYPE.body, { color: t.soft }]}>
+            Optional. Enter YYYY-MM-DD (e.g. 2027-02-24).
+          </Text>
+          <TextInput
+            value={examDateDraft}
+            onChangeText={setExamDateDraft}
+            placeholder="2027-02-24"
+            placeholderTextColor={t.muted}
+            style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Pressable onPress={handleSaveExamDate} style={[styles.solidBtn, styles.flex1, { backgroundColor: t.ink }]}>
+              <Text style={[styles.solidBtnText, { color: t.onInk }]}>Save</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setWorkspaceExamDate(null);
+                setShowTargetSheet(false);
+              }}
+              style={[styles.outlineBtn, { borderColor: t.rule, paddingHorizontal: 20 }]}
+            >
+              <Text style={[styles.outlineBtnText, { color: t.text }]}>Clear</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SheetModal>
+
       <StudyBlockEditorSheet
-        visible={blockEditor.visible}
-        mode={blockEditor.mode}
-        defaultDayIndex={blockEditor.dayIndex}
+        visible={blockEditorDay !== null}
+        mode="CREATE"
+        defaultDayIndex={blockEditorDay ?? selectedDayIndex}
         subjects={subjects}
-        block={blockEditor.block}
-        onClose={() => setBlockEditor((prev) => ({ ...prev, visible: false }))}
+        block={null}
+        onClose={() => setBlockEditorDay(null)}
       />
-      <PlanSubjectSheet
-        visible={showPlanSubject}
-        subjects={subjects}
-        topics={canonicalTopics}
-        defaultStartDay={selectedDayIndex}
-        onClose={() => setShowPlanSubject(false)}
-      />
-      <GlobalSearchModal visible={showSearch} onClose={() => setShowSearch(false)} />
     </SafeAreaView>
   );
 }
@@ -509,76 +461,166 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 16,
+    gap: 10,
+    paddingHorizontal: 20,
     paddingVertical: 14,
-    borderBottomWidth: RULE_WIDTH,
+    borderBottomWidth: 1,
   },
-  headerCol: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 12,
-    borderBottomWidth: RULE_WIDTH,
-    gap: 10,
+  dateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
   },
-  headerTopRow: {
+  coverageBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+  },
+  coverageBig: {
+    fontFamily: FONTS.bold,
+    fontSize: 16.5,
+  },
+  coverageSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3,
+  },
+  auditTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  auditTriggerText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+  },
+  weekWrap: {
+    borderBottomWidth: 1,
+    flexGrow: 0,
+    flexShrink: 0,
+    alignSelf: 'stretch',
+  },
+  hScroll: { flexGrow: 0, flexShrink: 0 },
+  weekInner: {
+    paddingHorizontal: 20,
+    gap: 24,
+  },
+  weekTab: {
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  weekTabText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14.5,
+  },
+  listScroll: {
+    paddingBottom: 36,
+  },
+  dayRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+  },
+  dayRail: {
+    width: 3,
+  },
+  dayBody: {
+    flex: 1,
+    paddingLeft: 17,
+    paddingRight: 20,
+    paddingVertical: 16,
+    gap: 8,
+  },
+  dayHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  headerBtnRow: {
+  dayLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 17.5,
+  },
+  dayHeadRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  searchBtn: {
-    width: 38,
-    height: 36,
-    borderWidth: RULE_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
+  dayItems: {
+    gap: 6,
+    paddingTop: 2,
   },
-  headerActionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: RULE_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
+  dayItemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
   },
-  body: { padding: 18, gap: 16, paddingBottom: 36 },
-  panel: { borderWidth: RULE_WIDTH, padding: 16, gap: 10 },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dateInput: {
+  itemDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    marginTop: 8,
+    marginLeft: 4,
+    marginRight: 4,
+  },
+  dayItemText: {
     flex: 1,
-    borderWidth: RULE_WIDTH,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontFamily: ANEK_FONTS.medium,
-    fontSize: 14,
-    fontVariant: ['tabular-nums'],
+    fontFamily: FONTS.medium,
+    fontSize: 15,
+    lineHeight: 21,
   },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  paceRow: { flexDirection: 'row', gap: 8 },
-  paceBtn: { flex: 1, paddingVertical: 9, borderWidth: RULE_WIDTH, alignItems: 'center' },
-  miniPillBtn: { paddingHorizontal: 9, paddingVertical: 4, borderWidth: RULE_WIDTH, flexShrink: 0 },
-  emgBtn: { paddingHorizontal: 14, paddingVertical: 9, borderWidth: RULE_WIDTH, borderRadius: 20, flexShrink: 0 },
-  matrixGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  matrixCell: {
-    minWidth: 46,
-    height: 40,
-    paddingHorizontal: 5,
-    borderWidth: RULE_WIDTH,
+  addDayLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingTop: 2,
+  },
+  addDayText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13.5,
+  },
+  sheetGap: { gap: 12 },
+  auditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    gap: 12,
+  },
+  solidBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    height: 46,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 18,
   },
-  hScroll: { flexGrow: 0, flexShrink: 0, alignSelf: 'stretch' },
-  weekTabs: { gap: 8, alignItems: 'center', paddingVertical: 2 },
-  weekPill: { paddingHorizontal: 14, paddingVertical: 8, minHeight: 36, justifyContent: 'center', borderRadius: 20, borderWidth: RULE_WIDTH },
-  weekList: { borderWidth: RULE_WIDTH },
-  dayRow: { padding: 14, gap: 6 },
-  dayBlockItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingTop: 4 },
+  solidBtnText: { fontFamily: FONTS.bold, fontSize: 14.5 },
+  outlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 46,
+    borderWidth: 1.2,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 16,
+  },
+  outlineBtnText: { fontFamily: FONTS.semibold, fontSize: 14.5 },
+  input: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    height: 46,
+    fontFamily: FONTS.mono,
+    fontSize: 15,
+  },
 });

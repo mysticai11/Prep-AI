@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { Check, Grid3X3, SlidersHorizontal } from 'lucide-react-native';
 import { SheetModal } from '../SheetModal';
 import { getNextPendingClass } from '../../core/schedule';
 import { openPersistedPdf, pickAndPersistPdf } from '../../core/native/sfxAndPdf';
@@ -12,7 +13,7 @@ import type {
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
 
 export function ClassMatrixPanel({
   config,
@@ -29,6 +30,7 @@ export function ClassMatrixPanel({
   const updateCourseClass = useExamStore((s) => s.updateCourseClass);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
 
+  const [showMatrix, setShowMatrix] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
@@ -53,10 +55,24 @@ export function ClassMatrixPanel({
   );
   const editingRow = editingId ? sorted.find((c) => c.id === editingId) ?? null : null;
 
-  const notedRows = useMemo(
-    () => sorted.filter((c) => c.title.trim().length > 0 || c.notes.trim().length > 0 || c.revised === 1),
-    [sorted],
+  const topicTitleById = useMemo(
+    () => Object.fromEntries(subjectTopics.map((tp) => [tp.id, tp.title])),
+    [subjectTopics],
   );
+
+  const nextLinkedLabel = useMemo(() => {
+    if (!nextCls) return '';
+    if (nextCls.title.trim()) return nextCls.title.trim();
+    try {
+      const ids = JSON.parse(nextCls.linked_topic_ids_json || '[]');
+      if (Array.isArray(ids) && typeof ids[0] === 'string' && topicTitleById[ids[0]]) {
+        return topicTitleById[ids[0]];
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  }, [nextCls, topicTitleById]);
 
   const openCell = (row: DbCourseClassRow) => {
     Haptics.selectionAsync().catch(() => undefined);
@@ -83,126 +99,113 @@ export function ClassMatrixPanel({
     setEditingId(null);
   };
 
-  const topicTitleById = useMemo(
-    () => Object.fromEntries(subjectTopics.map((tp) => [tp.id, tp.title])),
-    [subjectTopics],
-  );
-
   return (
-    <View style={[styles.wrap, { borderBottomColor: t.rule }]}>
-      {/* Swiss Header Strip */}
-      <View style={[styles.headerRow, { borderBottomColor: t.line }]}>
-        <View style={styles.flex1}>
-          <Text style={[SWISS_TYPE.eyebrow, { color: t.rose }]}>
-            CLASS TRACKER · {config.classes_per_day}/DAY
-          </Text>
-          <Text style={[SWISS_TYPE.headerTitle, { color: t.text, marginTop: 2 }]}>
-            {config.course_name || config.subject_id}
-          </Text>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
-            {doneCount} of {sorted.length} done ({pct}%)
-            {nextCls ? ` · Next: Class ${String(nextCls.class_number).padStart(2, '0')}` : ' · All done'}
+    <>
+      {/* Compact Class Progress Strip (NEVER hides the subject's full syllabus topics below!) */}
+      <View style={[styles.strip, { backgroundColor: t.surface, borderColor: t.line }]}>
+        <View style={styles.stripTop}>
+          <View style={styles.flex1}>
+            <Text style={[TYPE.meta, { color: t.muted }]}>
+              Course tracker · {config.classes_per_day}/day
+            </Text>
+            <Text style={[styles.stripTitle, { color: t.text }]}>
+              {config.course_name || config.subject_id}
+            </Text>
+          </View>
+          <Text style={[TYPE.monoMedium, { color: t.ink }]}>
+            {doneCount}/{sorted.length}
           </Text>
         </View>
-        <Pressable
-          onPress={onOpenCustomize}
-          style={[styles.pillBtn, { borderColor: t.rule }]}
-          hitSlop={6}
-        >
-          <Text style={[styles.pillText, { color: t.text }]}>Settings</Text>
-        </Pressable>
+
+        <View style={[styles.track, { backgroundColor: t.wash }]}>
+          <View style={[styles.fill, { width: `${pct}%`, backgroundColor: t.ink }]} />
+        </View>
+
+        <View style={styles.stripBottom}>
+          <Text style={[TYPE.meta, { color: t.soft, flex: 1 }]}>
+            {nextCls
+              ? `Next: Class ${String(nextCls.class_number).padStart(2, '0')}${nextLinkedLabel ? ` — ${nextLinkedLabel}` : ''}`
+              : 'All classes complete'}
+          </Text>
+          <Pressable
+            onPress={() => setShowMatrix(true)}
+            style={[styles.stripBtn, { borderColor: t.line, backgroundColor: t.wash }]}
+          >
+            <Grid3X3 size={13} strokeWidth={1.7} color={t.text} />
+            <Text style={[styles.stripBtnText, { color: t.text }]}>Matrix</Text>
+          </Pressable>
+          <Pressable
+            onPress={onOpenCustomize}
+            hitSlop={6}
+            accessibilityLabel="Course settings"
+            style={[styles.iconBtn, { borderColor: t.line, backgroundColor: t.wash }]}
+          >
+            <SlidersHorizontal size={14} strokeWidth={1.6} color={t.soft} />
+          </Pressable>
+        </View>
       </View>
 
-      {/* Legend */}
-      <View style={styles.legendRow}>
-        <View style={styles.legendItem}>
-          <View style={[styles.swatch, { backgroundColor: t.donebg, borderColor: t.donebg }]} />
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Done</Text>
+      {/* Class Matrix Sheet */}
+      <SheetModal
+        visible={showMatrix}
+        title={`${config.course_name || config.subject_id} (${doneCount}/${sorted.length})`}
+        onClose={() => setShowMatrix(false)}
+      >
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}>
+            <View style={[styles.swatch, { backgroundColor: t.donebg, borderColor: t.donebg }]} />
+            <Text style={[TYPE.meta, { color: t.soft }]}>Done</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.swatch, { backgroundColor: t.nextBg, borderColor: t.nextBg }]} />
+            <Text style={[TYPE.meta, { color: t.soft }]}>Next</Text>
+          </View>
+          <View style={styles.legendItem}>
+            <View style={[styles.swatch, { backgroundColor: 'transparent', borderColor: t.rule }]} />
+            <Text style={[TYPE.meta, { color: t.soft }]}>Upcoming</Text>
+          </View>
+          <Text style={[TYPE.meta, { color: t.muted, marginLeft: 'auto' }]}>Tap cell to log</Text>
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.swatch, { backgroundColor: t.nextBg, borderColor: t.nextBg }]} />
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Next</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.swatch, { backgroundColor: 'transparent', borderColor: t.rule }]} />
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Upcoming</Text>
-        </View>
-        <Text style={[SWISS_TYPE.meta, { color: t.ink, marginLeft: 'auto' }]}>Tap any cell</Text>
-      </View>
 
-      {/* Swiss-Editorial Class Matrix */}
-      <View style={styles.matrixGrid}>
-        {sorted.map((cls) => {
-          const isDone = cls.status === 'DONE';
-          const isNext = !isDone && nextCls?.class_number === cls.class_number;
-          const bg = isDone ? t.donebg : isNext ? t.nextBg : 'transparent';
-          const borderColor = isDone ? t.donebg : isNext ? t.nextBg : t.rule;
-          const fg = isDone || isNext ? '#FFFFFF' : t.text;
-          const numText = String(cls.class_number).padStart(2, '0');
-          return (
-            <Pressable
-              key={cls.id}
-              onPress={() => openCell(cls)}
-              accessibilityRole="button"
-              accessibilityLabel={`Class ${cls.class_number}${isDone ? ', completed' : isNext ? ', next' : ''}${cls.revised === 1 ? ', revised' : ''}`}
-              style={[styles.cell, { backgroundColor: bg, borderColor }]}
-            >
-              <Text
-                maxFontSizeMultiplier={1.2}
-                style={[styles.cellText, { color: fg }]}
+        <View style={styles.matrixGrid}>
+          {sorted.map((cls) => {
+            const isDone = cls.status === 'DONE';
+            const isNext = !isDone && nextCls?.class_number === cls.class_number;
+            const bg = isDone ? t.donebg : isNext ? t.nextBg : t.wash;
+            const borderColor = isDone ? t.donebg : isNext ? t.nextBg : t.line;
+            const fg = isDone || isNext ? t.onDone : t.text;
+            const numText = String(cls.class_number).padStart(2, '0');
+            return (
+              <Pressable
+                key={cls.id}
+                onPress={() => openCell(cls)}
+                accessibilityRole="button"
+                accessibilityLabel={`Class ${cls.class_number}${isDone ? ', completed' : isNext ? ', next' : ''}`}
+                style={[styles.cell, { backgroundColor: bg, borderColor }]}
               >
-                {numText}
-              </Text>
-              {cls.revised === 1 ? (
-                <Text
-                  maxFontSizeMultiplier={1.1}
-                  style={[styles.revMark, { color: isDone || isNext ? '#FFFFFF' : t.ink }]}
-                >
-                  R
+                <Text maxFontSizeMultiplier={1.2} style={[styles.cellText, { color: fg }]}>
+                  {numText}
                 </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* Scannable List of Noted / Revised Classes */}
-      {notedRows.length > 0 ? (
-        <View style={[styles.notesList, { borderTopColor: t.line }]}>
-          <Text style={[SWISS_TYPE.eyebrow, { color: t.soft, marginBottom: 6 }]}>
-            CLASS NOTES & REVISIONS ({notedRows.length})
-          </Text>
-          {notedRows.slice(0, 12).map((row) => (
-            <Pressable
-              key={row.id}
-              onPress={() => openCell(row)}
-              style={[styles.noteRow, { borderTopColor: t.line }]}
-            >
-              <Text style={[styles.noteNum, { color: row.status === 'DONE' ? t.ink : t.rose }]}>
-                {String(row.class_number).padStart(2, '0')}
-              </Text>
-              <View style={styles.flex1}>
-                <Text style={[SWISS_TYPE.body, { color: t.text, fontFamily: ANEK_FONTS.medium }]}>
-                  {row.title.trim() || `Class ${String(row.class_number).padStart(2, '0')}`}
-                  {row.revised === 1 ? '  ·  Revised' : ''}
-                </Text>
-                {row.notes.trim() ? (
-                  <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 1 }]}>
-                    {row.notes.trim()}
+                {cls.revised === 1 ? (
+                  <Text
+                    maxFontSizeMultiplier={1.1}
+                    style={[styles.revMark, { color: isDone || isNext ? t.onDone : t.ink }]}
+                  >
+                    R
                   </Text>
                 ) : null}
-              </View>
-            </Pressable>
-          ))}
+              </Pressable>
+            );
+          })}
         </View>
-      ) : null}
+      </SheetModal>
 
       {/* Fast Class Cell Editor Sheet */}
       <SheetModal
         visible={editingRow !== null}
         title={
           editingRow
-            ? `${config.course_name || config.subject_id} — Class ${String(editingRow.class_number).padStart(2, '0')}`
+            ? `Class ${String(editingRow.class_number).padStart(2, '0')}`
             : 'Class'
         }
         onClose={saveMetaAndClose}
@@ -222,18 +225,21 @@ export function ClassMatrixPanel({
                 style={[
                   styles.actionBtn,
                   {
-                    borderColor: editingRow.status === 'DONE' ? t.donebg : t.rule,
-                    backgroundColor: editingRow.status === 'DONE' ? t.donebg : 'transparent',
+                    borderColor: editingRow.status === 'DONE' ? t.donebg : t.line,
+                    backgroundColor: editingRow.status === 'DONE' ? t.donebg : t.wash,
                   },
                 ]}
               >
+                {editingRow.status === 'DONE' ? (
+                  <Check size={14} strokeWidth={2.2} color={t.onDone} />
+                ) : null}
                 <Text
                   style={[
                     styles.actionText,
-                    { color: editingRow.status === 'DONE' ? '#FFFFFF' : t.text },
+                    { color: editingRow.status === 'DONE' ? t.onDone : t.text },
                   ]}
                 >
-                  {editingRow.status === 'DONE' ? 'Done ✓' : 'Mark Done'}
+                  {editingRow.status === 'DONE' ? 'Done' : 'Mark done'}
                 </Text>
               </Pressable>
 
@@ -248,8 +254,8 @@ export function ClassMatrixPanel({
                 style={[
                   styles.actionBtn,
                   {
-                    borderColor: editingRow.revised === 1 ? t.ink : t.rule,
-                    backgroundColor: editingRow.revised === 1 ? t.wash : 'transparent',
+                    borderColor: editingRow.revised === 1 ? t.ink : t.line,
+                    backgroundColor: t.wash,
                   },
                 ]}
               >
@@ -259,49 +265,48 @@ export function ClassMatrixPanel({
                     { color: editingRow.revised === 1 ? t.ink : t.text },
                   ]}
                 >
-                  {editingRow.revised === 1 ? 'Revised ✓' : 'Mark Revised'}
+                  {editingRow.revised === 1 ? 'Revised' : 'Mark revised'}
                 </Text>
               </Pressable>
             </View>
 
             <View style={styles.field}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>1-line class title (optional)</Text>
+              <Text style={[TYPE.meta, { color: t.muted }]}>Class title (optional)</Text>
               <TextInput
                 value={draftTitle}
                 onChangeText={setDraftTitle}
                 placeholder="e.g. Successive % & Mixture"
-                placeholderTextColor={t.soft}
-                style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                placeholderTextColor={t.muted}
+                style={[styles.input, { borderColor: t.line, color: t.text, backgroundColor: t.wash }]}
               />
             </View>
 
             <View style={styles.field}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Notes (optional)</Text>
+              <Text style={[TYPE.meta, { color: t.muted }]}>Notes (optional)</Text>
               <TextInput
                 value={draftNotes}
                 onChangeText={setDraftNotes}
-                placeholder="Key shortcuts, tricky sums, timestamps..."
-                placeholderTextColor={t.soft}
+                placeholder="Key shortcuts or tricky sums"
+                placeholderTextColor={t.muted}
                 multiline
-                style={[styles.input, styles.notesInput, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                style={[styles.input, styles.notesInput, { borderColor: t.line, color: t.text, backgroundColor: t.wash }]}
               />
             </View>
 
-            {/* Local PDF Page Link */}
-            <View style={[styles.pdfBox, { borderColor: t.rule }]}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+            <View style={[styles.pdfBox, { borderColor: t.line, backgroundColor: t.paper }]}>
+              <Text style={[TYPE.meta, { color: t.muted }]}>
                 {editingRow.pdf_uri
                   ? `Local PDF attached${editingRow.pdf_page ? ` · p.${editingRow.pdf_page}` : ''}`
                   : 'Link local PDF page (optional)'}
               </Text>
               <View style={styles.pdfRow}>
                 <TextInput
-                  placeholder="Page #"
-                  placeholderTextColor={t.soft}
+                  placeholder="Page"
+                  placeholderTextColor={t.muted}
                   keyboardType="number-pad"
                   value={draftPage}
                   onChangeText={setDraftPage}
-                  style={[styles.pageInput, { borderColor: t.rule, color: t.text, backgroundColor: t.paper }]}
+                  style={[styles.pageInput, { borderColor: t.line, color: t.text, backgroundColor: t.wash }]}
                 />
                 <Pressable
                   onPress={async () => {
@@ -314,10 +319,10 @@ export function ClassMatrixPanel({
                       });
                     }
                   }}
-                  style={[styles.pillBtn, { borderColor: t.rule }]}
+                  style={[styles.stripBtn, { borderColor: t.line, backgroundColor: t.wash }]}
                 >
-                  <Text style={[styles.pillText, { color: t.ink }]}>
-                    {editingRow.pdf_uri ? 'Replace PDF' : '+ PDF'}
+                  <Text style={[styles.stripBtnText, { color: t.ink }]}>
+                    {editingRow.pdf_uri ? 'Replace PDF' : 'Add PDF'}
                   </Text>
                 </Pressable>
                 {editingRow.pdf_uri ? (
@@ -325,19 +330,18 @@ export function ClassMatrixPanel({
                     onPress={() =>
                       openPersistedPdf(editingRow.pdf_uri!, Number(draftPage) || editingRow.pdf_page)
                     }
-                    style={[styles.pillBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
+                    style={[styles.stripBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
                   >
-                    <Text style={[styles.pillText, { color: t.onInk }]}>Open</Text>
+                    <Text style={[styles.stripBtnText, { color: t.onInk }]}>Open</Text>
                   </Pressable>
                 ) : null}
               </View>
             </View>
 
-            {/* Optional Canonical Syllabus Topic Tagging (Links PYQ Diagnostic Weakness back to Classes) */}
             {subjectTopics.length > 0 ? (
               <View style={styles.field}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-                  Tag syllabus topic(s) covered (optional — links PYQ Weakness)
+                <Text style={[TYPE.meta, { color: t.muted }]}>
+                  Link syllabus topic (shows title & subtopics on Today)
                 </Text>
                 <View style={styles.chipWrap}>
                   {subjectTopics.map((tp) => {
@@ -353,14 +357,14 @@ export function ClassMatrixPanel({
                         style={[
                           styles.topicChip,
                           {
-                            borderColor: active ? t.ink : t.rule,
-                            backgroundColor: active ? t.ink : 'transparent',
+                            borderColor: active ? t.ink : t.line,
+                            backgroundColor: active ? t.ink : t.wash,
                           },
                         ]}
                       >
                         <Text
                           style={{
-                            fontFamily: ANEK_FONTS.semibold,
+                            fontFamily: FONTS.medium,
                             fontSize: 12,
                             color: active ? t.onInk : t.text,
                           }}
@@ -376,54 +380,125 @@ export function ClassMatrixPanel({
 
             <Pressable
               onPress={saveMetaAndClose}
-              style={[styles.saveBtn, { backgroundColor: t.donebg }]}
+              style={[styles.saveBtn, { backgroundColor: t.ctaBg }]}
             >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 15, color: '#FFFFFF' }}>
-                Save Class
+              <Text style={{ fontFamily: FONTS.semibold, fontSize: 14.5, color: t.ctaFg }}>
+                Save class
               </Text>
             </Pressable>
           </View>
         ) : null}
       </SheetModal>
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  wrap: { paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: RULE_WIDTH, gap: 12 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottomWidth: 1 },
-  pillBtn: { borderWidth: RULE_WIDTH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
-  pillText: { fontFamily: ANEK_FONTS.bold, fontSize: 12 },
+  strip: {
+    borderWidth: 1,
+    borderRadius: RADIUS.lg,
+    padding: 14,
+    gap: 10,
+  },
+  stripTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  stripTitle: {
+    fontFamily: FONTS.semibold,
+    fontSize: 15.5,
+    marginTop: 1,
+  },
+  track: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  fill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  stripBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
+    height: 32,
+    justifyContent: 'center',
+  },
+  stripBtnText: {
+    fontFamily: FONTS.medium,
+    fontSize: 12.5,
+  },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  swatch: { width: 12, height: 12, borderWidth: RULE_WIDTH },
+  swatch: { width: 11, height: 11, borderRadius: 3, borderWidth: 1 },
   matrixGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   cell: {
-    minWidth: 48,
-    height: 44,
+    minWidth: 46,
+    height: 42,
     paddingHorizontal: 5,
-    borderWidth: RULE_WIDTH,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
-  cellText: { fontFamily: ANEK_FONTS.bold, fontSize: 14, fontVariant: ['tabular-nums'] },
-  revMark: { position: 'absolute', top: 2, right: 3, fontFamily: ANEK_FONTS.bold, fontSize: 9 },
-  notesList: { paddingTop: 10, borderTopWidth: 1 },
-  noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, borderTopWidth: 1 },
-  noteNum: { fontFamily: ANEK_FONTS.bold, fontSize: 14, fontVariant: ['tabular-nums'], minWidth: 26 },
-  sheetBody: { gap: 14 },
-  toggleRow: { flexDirection: 'row', gap: 10 },
-  actionBtn: { flex: 1, height: 44, borderWidth: RULE_WIDTH, alignItems: 'center', justifyContent: 'center' },
-  actionText: { fontFamily: ANEK_FONTS.bold, fontSize: 14 },
+  cellText: { fontFamily: FONTS.monoMedium, fontSize: 13 },
+  revMark: { position: 'absolute', top: 2, right: 3, fontFamily: FONTS.monoMedium, fontSize: 9 },
+  sheetBody: { gap: 12 },
+  toggleRow: { flexDirection: 'row', gap: 8 },
+  actionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    height: 42,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: { fontFamily: FONTS.medium, fontSize: 13.5 },
   field: { gap: 6 },
-  input: { borderWidth: RULE_WIDTH, paddingHorizontal: 12, paddingVertical: 10, fontFamily: ANEK_FONTS.regular, fontSize: 15 },
-  notesInput: { minHeight: 72, textAlignVertical: 'top' },
-  pdfBox: { borderWidth: RULE_WIDTH, padding: 12, gap: 8 },
+  input: {
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+  },
+  notesInput: { minHeight: 70, textAlignVertical: 'top' },
+  pdfBox: { borderWidth: 1, borderRadius: RADIUS.md, padding: 12, gap: 8 },
   pdfRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  pageInput: { width: 72, height: 36, borderWidth: RULE_WIDTH, paddingHorizontal: 8, fontFamily: ANEK_FONTS.semibold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  pageInput: {
+    width: 68,
+    height: 32,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 8,
+    fontFamily: FONTS.mono,
+    fontSize: 13,
+  },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  topicChip: { borderWidth: RULE_WIDTH, paddingHorizontal: 10, paddingVertical: 6 },
-  saveBtn: { height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  topicChip: { borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, paddingVertical: 6 },
+  saveBtn: { height: 44, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
 });

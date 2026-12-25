@@ -80,15 +80,15 @@ function seedRichUserDb(db: AdapterDb) {
   db.runSync('INSERT INTO app_prefs (key, value) VALUES (?, ?);', ['sfx_enabled', '1']);
   db.runSync('INSERT INTO app_prefs (key, value) VALUES (?, ?);', ['sakuga_enabled', '0']);
 
-  // All 17 user tables populated with v2-v6 columns
+  // All 17 user tables populated with v2-v7 columns
   db.runSync(
     `INSERT INTO workspaces
      (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
       total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
       ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
-      is_custom, is_customized, source_filename, imported_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    ['jkssb', 'JKSSB Junior Assistant', 1, '2027-01-01', '2027-11-01', 9, 0, 10, 80, 80, 1, 0.25, 68, 35, '["Computers","Maths"]', 6, '{"Computers":900}', '{"Computers":{"maxMarks":20}}', 1, 0, 1, 'syllabus.docx', 1798000008000],
+      is_custom, is_customized, source_filename, imported_at, verified_at, verified_source, revision_days_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['jkssb', 'JKSSB Junior Assistant', 1, '2027-01-01', '2027-11-01', 9, 0, 10, 80, 80, 1, 0.25, 68, 35, '["Computers","Maths"]', 6, '{"Computers":900}', '{"Computers":{"maxMarks":20}}', 1, 0, 1, 'syllabus.docx', 1798000008000, 1798000010000, 'Official PDF', '[3,7]'],
   );
   db.runSync(
     `INSERT INTO canonical_topics
@@ -104,9 +104,9 @@ function seedRichUserDb(db: AdapterDb) {
   );
   db.runSync(
     `INSERT INTO study_blocks
-     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    ['blk_1', 'jkssb', 14, null, 'Maths Hero — Class 14', 'Maths', 60, 'DONE', 1798000002000, 13, 14, 1],
+     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['blk_1', 'jkssb', 14, null, 'Maths Hero — Class 14', 'Maths', 60, 'DONE', 1798000002000, 13, 14, 1, 'STUDY', null],
   );
   db.runSync('INSERT INTO vocab_daily (date_iso, words_count, idioms_count) VALUES (?, ?, ?);', ['2026-12-25', 12, 4]);
   db.runSync('INSERT INTO cheat_sheets (subject_id, markdown_content, updated_at) VALUES (?, ?, ?);', ['Computers', 'Ctrl+S saves', 1798000003000]);

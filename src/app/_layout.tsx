@@ -9,13 +9,17 @@ import {
   AnekLatin_700Bold,
   useFonts,
 } from '@expo-google-fonts/anek-latin';
+import {
+  IBMPlexMono_400Regular,
+  IBMPlexMono_500Medium,
+} from '@expo-google-fonts/ibm-plex-mono';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SakugaOverlay } from '../components/SakugaOverlay';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
 import { ThemeProvider, useTokens } from '../theme/ThemeProvider';
-import { ANEK_FONTS, getSwissTokens, RULE_WIDTH } from '../theme/tokens';
+import { FONTS, getSwissTokens, RADIUS } from '../theme/tokens';
 
 class StartupErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -73,17 +77,17 @@ function RootShell() {
       </Stack>
       <SakugaOverlay />
       {toastMessage ? (
-        <View style={[styles.toast, { backgroundColor: t.paper, borderColor: t.rule }]}>
+        <View style={[styles.toast, { backgroundColor: t.surface, borderColor: t.rule }]}>
           <Pressable onPress={clearToast} style={styles.flex}>
             <Text style={[styles.toastText, { color: t.text }]}>{toastMessage}</Text>
           </Pressable>
           {lastUndoPush ? (
             <Pressable
               onPress={undoLastPush}
-              style={[styles.undoBtn, { backgroundColor: t.ink }]}
+              style={[styles.undoBtn, { backgroundColor: t.ctaBg }]}
               hitSlop={8}
             >
-              <Text style={[styles.undoText, { color: t.onInk }]}>Undo</Text>
+              <Text style={[styles.undoText, { color: t.ctaFg }]}>Undo</Text>
             </Pressable>
           ) : null}
         </View>
@@ -99,6 +103,8 @@ export default function RootLayout() {
     AnekLatin_600SemiBold,
     AnekLatin_700Bold,
     AnekLatinCondensed_700Bold: require('../../assets/fonts/AnekLatinCondensed_700Bold.ttf'),
+    IBMPlexMono_400Regular,
+    IBMPlexMono_500Medium,
   });
 
   const theme = useExamStore((s) => s.theme);
@@ -150,26 +156,26 @@ const styles = StyleSheet.create({
     bottom: 78,
     left: 16,
     right: 16,
-    borderWidth: RULE_WIDTH,
+    borderWidth: 1.5,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
   toastText: {
-    fontFamily: ANEK_FONTS.medium,
-    fontSize: 13,
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
   },
   undoBtn: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: RADIUS.sm,
   },
   undoText: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 12,
-    color: '#FFFFFF',
+    fontFamily: FONTS.semibold,
+    fontSize: 12.5,
   },
 });

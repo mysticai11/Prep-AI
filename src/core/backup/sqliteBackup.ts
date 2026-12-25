@@ -48,6 +48,9 @@ const WorkspaceSchema = z.object({
   is_customized: z.number().int().min(0).max(1).optional().default(0),
   source_filename: NullableString,
   imported_at: NullableNumber,
+  verified_at: NullableNumber,
+  verified_source: NullableString,
+  revision_days_json: z.string().optional().default('[3,7]'),
 });
 
 const CanonicalTopicSchema = z.object({
@@ -96,6 +99,8 @@ const StudyBlockSchema = z.object({
   pushed_from_day: NullableNumber,
   class_number: NullableNumber,
   is_custom: z.number().int().min(0).max(1).optional().default(0),
+  block_kind: z.enum(['STUDY', 'REVISION', 'CUSTOM']).optional().default('STUDY'),
+  revision_step: NullableNumber,
 });
 
 const VocabDailySchema = z.object({
@@ -297,14 +302,14 @@ const BackupSnapshotSchema = z.object({
 });
 
 const BackupEnvelopeSchema = z.object({
-  version: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional().default(2),
+  version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional().default(2),
   appName: z.string().optional(),
   exportedAt: z.number().finite().optional(),
   snapshot: BackupSnapshotSchema,
 });
 
 export interface NormalizedBackupData {
-  sourceVersion: 2 | 3 | 4;
+  sourceVersion: 2 | 3 | 4 | 5;
   workspaces: Array<z.infer<typeof WorkspaceSchema>>;
   canonicalTopics: Array<z.infer<typeof CanonicalTopicSchema>>;
   workspaceTopics: Array<z.infer<typeof WorkspaceTopicSchema>>;
@@ -362,7 +367,7 @@ export function buildSqliteBackupJson(snapshot: {
 }): string {
   return JSON.stringify(
     {
-      version: 4,
+      version: 5,
       appName: 'Kuon',
       exportedAt: Date.now(),
       snapshot: {
@@ -483,8 +488,8 @@ export function executeAtomicRestore(
          (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
           total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
           ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
-          is_custom, is_customized, source_filename, imported_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          is_custom, is_customized, source_filename, imported_at, verified_at, verified_source, revision_days_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           w.id,
           w.name,
@@ -509,6 +514,9 @@ export function executeAtomicRestore(
           w.is_customized,
           w.source_filename,
           w.imported_at,
+          w.verified_at,
+          w.verified_source,
+          w.revision_days_json,
         ],
       );
     }
@@ -556,8 +564,8 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO study_blocks
          (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
-          class_number, is_custom)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          class_number, is_custom, block_kind, revision_step)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -571,6 +579,8 @@ export function executeAtomicRestore(
           b.pushed_from_day,
           b.class_number,
           b.is_custom,
+          b.block_kind,
+          b.revision_step,
         ],
       );
     }

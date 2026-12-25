@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
+import { Check, Moon, Pause, Play, RotateCcw, X } from 'lucide-react-native';
 import {
   computeDisplaySec,
   computeElapsedSec,
@@ -27,7 +28,7 @@ import { getPref, setPref, type DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { AMOLED_SWISS, ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { AMOLED_SWISS, FONTS, RADIUS, TYPE } from '../../theme/tokens';
 
 const PRESET_MINS = [15, 25, 45, 60] as const;
 const ACTIVE_TIMER_KEY = 'active_timer_json';
@@ -302,36 +303,42 @@ export function FocusEngineModal({
       {visible && snap.running ? <KeepAwakeActive /> : null}
       <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
         {/* Header */}
-        <View style={[styles.header, { borderBottomColor: t.rule }]}>
+        <View style={[styles.header, { borderBottomColor: t.line }]}>
           <Pressable
             onPress={() => setZenDim((v) => !v)}
             style={[
-              styles.zenPill,
+              styles.zenBtn,
               {
-                borderColor: zenDim ? t.ink : t.rule,
-                backgroundColor: zenDim ? t.ink : 'transparent',
+                borderColor: zenDim ? t.ink : t.line,
+                backgroundColor: zenDim ? t.ink : t.surface,
               },
             ]}
           >
+            <Moon size={14} strokeWidth={1.7} color={zenDim ? t.onInk : t.soft} />
             <Text style={[styles.pillText, { color: zenDim ? t.onInk : t.text }]}>
-              {zenDim ? 'Zen ON' : 'Zen'}
+              {zenDim ? 'Zen on' : 'Zen'}
             </Text>
           </Pressable>
 
-          <Pressable onPress={confirmExit} hitSlop={8} style={styles.closeBtn}>
-            <Text style={[styles.pillText, { color: t.soft }]}>Close</Text>
+          <Pressable
+            onPress={confirmExit}
+            hitSlop={8}
+            accessibilityLabel="Close timer"
+            style={[styles.closeBtn, { backgroundColor: t.wash, borderColor: t.line }]}
+          >
+            <X size={16} strokeWidth={1.7} color={t.soft} />
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
           {/* Mode Switch: Timer | Stopwatch */}
-          <View style={[styles.modeBox, { borderColor: t.rule }]}>
+          <View style={[styles.modeBox, { backgroundColor: t.wash, borderColor: t.line }]}>
             {(
               [
                 ['COUNTDOWN', 'Timer'],
                 ['STOPWATCH', 'Stopwatch'],
               ] as const
-            ).map(([m, label], i) => {
+            ).map(([m, label]) => {
               const active = snap.mode === m;
               return (
                 <Pressable
@@ -339,11 +346,10 @@ export function FocusEngineModal({
                   onPress={() => handleSelectMode(m)}
                   style={[
                     styles.modeSeg,
-                    i === 0 && { borderRightWidth: RULE_WIDTH, borderRightColor: t.rule },
-                    active && { backgroundColor: t.ink },
+                    active && { backgroundColor: t.surface, borderColor: t.line, borderWidth: 1 },
                   ]}
                 >
-                  <Text style={[styles.pillText, { color: active ? t.onInk : t.text }]}>
+                  <Text style={[styles.pillText, { color: active ? t.text : t.muted }]}>
                     {label}
                   </Text>
                 </Pressable>
@@ -353,15 +359,15 @@ export function FocusEngineModal({
 
           {/* Task Context */}
           <View style={styles.titleBlock}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft, textAlign: 'center' }]}>
-              {block ? `${block.subject} · Planned ${block.mins}m` : 'Standalone Focus Session'}
+            <Text style={[TYPE.meta, { color: t.muted, textAlign: 'center' }]}>
+              {block ? `${block.subject} · planned ${block.mins}m` : 'Free focus session'}
             </Text>
             <Text style={[styles.taskTitle, { color: t.text }]}>
-              {block ? block.title : 'Free Study Timer'}
+              {block ? block.title : 'Study timer'}
             </Text>
           </View>
 
-          {/* Hero Wall-Clock Digits */}
+          {/* Hero Wall-Clock Digits (IBM Plex Mono) */}
           <View style={styles.clockWrap}>
             <Text
               style={[
@@ -371,17 +377,15 @@ export function FocusEngineModal({
             >
               {formatted}
             </Text>
-            {snap.mode === 'COUNTDOWN' ? (
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-                {displaySec === 0
-                  ? 'Time complete — save or add +5 min'
-                  : `Elapsed ${formatTimerMmSs(elapsedSec)}`}
-              </Text>
-            ) : (
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-                {snap.running ? 'Counting accurately in background' : 'Paused'}
-              </Text>
-            )}
+            <Text style={[TYPE.mono, { color: t.muted }]}>
+              {snap.mode === 'COUNTDOWN'
+                ? displaySec === 0
+                  ? 'Time complete · save or add +5 min'
+                  : `Elapsed ${formatTimerMmSs(elapsedSec)}`
+                : snap.running
+                  ? 'Running in background'
+                  : 'Paused'}
+            </Text>
           </View>
 
           {/* Duration Presets (Countdown only) */}
@@ -396,12 +400,12 @@ export function FocusEngineModal({
                     style={[
                       styles.presetBtn,
                       {
-                        borderColor: active ? t.ink : t.rule,
-                        backgroundColor: active ? t.ink : 'transparent',
+                        borderColor: active ? t.ink : t.line,
+                        backgroundColor: active ? t.wash : t.surface,
                       },
                     ]}
                   >
-                    <Text style={[styles.pillText, { color: active ? t.onInk : t.text }]}>
+                    <Text style={[TYPE.monoMedium, { color: active ? t.ink : t.soft }]}>
                       {m}m
                     </Text>
                   </Pressable>
@@ -409,9 +413,9 @@ export function FocusEngineModal({
               })}
               <Pressable
                 onPress={handleExtend5}
-                style={[styles.presetBtn, { borderColor: t.rose }]}
+                style={[styles.presetBtn, { borderColor: t.rose, backgroundColor: t.surface }]}
               >
-                <Text style={[styles.pillText, { color: t.rose }]}>+5m</Text>
+                <Text style={[TYPE.monoMedium, { color: t.rose }]}>+5m</Text>
               </Pressable>
             </View>
           ) : null}
@@ -420,18 +424,24 @@ export function FocusEngineModal({
           <View style={styles.controlRow}>
             <Pressable
               onPress={handleReset}
-              style={[styles.ctrlOutline, { borderColor: t.rule }]}
+              style={[styles.ctrlOutline, { borderColor: t.line, backgroundColor: t.surface }]}
             >
+              <RotateCcw size={15} strokeWidth={1.7} color={t.soft} />
               <Text style={[styles.ctrlText, { color: t.text }]}>Reset</Text>
             </Pressable>
             <Pressable
               onPress={handleToggleRun}
               style={[
                 styles.ctrlPrimary,
-                { backgroundColor: snap.running ? t.ink : t.rose },
+                { backgroundColor: snap.running ? t.ctaBg : t.rose },
               ]}
             >
-              <Text style={[styles.ctrlText, { color: snap.running ? t.onInk : t.onRose }]}>
+              {snap.running ? (
+                <Pause size={16} strokeWidth={2} color={t.ctaFg} />
+              ) : (
+                <Play size={16} strokeWidth={2} color={t.onRose} />
+              )}
+              <Text style={[styles.ctrlText, { color: snap.running ? t.ctaFg : t.onRose }]}>
                 {snap.running ? 'Pause' : 'Resume'}
               </Text>
             </Pressable>
@@ -441,17 +451,21 @@ export function FocusEngineModal({
             onPress={handleFinish}
             style={[styles.finishBtn, { backgroundColor: t.donebg }]}
           >
+            <Check size={16} strokeWidth={2.2} color={t.onDone} />
             <Text style={[styles.ctrlText, { color: t.onDone }]}>
-              {block ? 'Finish & Mark Done ✓' : 'Finish & Save Session'}
+              {block ? 'Finish & mark done' : 'Finish & save session'}
             </Text>
           </Pressable>
 
           {/* Inline Checkable Subtopics for Task-Linked Timer */}
           {linkedTopic && subtopics.length > 0 ? (
-            <View style={[styles.subPanel, { borderColor: t.rule, backgroundColor: t.wash }]}>
-              <Text style={[SWISS_TYPE.eyebrow, { color: t.soft }]}>
-                TOPIC CHECKLIST ({doneSubtopics.length}/{subtopics.length})
-              </Text>
+            <View style={[styles.subPanel, { borderColor: t.line, backgroundColor: t.surface }]}>
+              <View style={styles.subHeader}>
+                <Text style={[TYPE.meta, { color: t.muted }]}>Topic checklist</Text>
+                <Text style={[TYPE.mono, { color: t.soft }]}>
+                  {doneSubtopics.length}/{subtopics.length}
+                </Text>
+              </View>
               {subtopics.map((st) => {
                 const checked = doneSubtopics.includes(st);
                 return (
@@ -466,21 +480,19 @@ export function FocusEngineModal({
                       style={[
                         styles.checkSq,
                         {
-                          borderColor: checked ? t.donebg : t.rule,
-                          backgroundColor: checked ? t.donebg : 'transparent',
+                          borderColor: checked ? t.success : t.rule,
+                          backgroundColor: checked ? t.success : 'transparent',
                         },
                       ]}
                     >
-                      {checked ? (
-                        <Text style={[styles.checkGlyph, { color: t.onDone }]}>✓</Text>
-                      ) : null}
+                      {checked ? <Check size={11} strokeWidth={2.5} color={t.onDone} /> : null}
                     </View>
                     <Text
                       style={[
-                        SWISS_TYPE.body,
+                        TYPE.body,
                         {
                           flex: 1,
-                          color: checked ? t.soft : t.text,
+                          color: checked ? t.muted : t.text,
                           textDecorationLine: checked ? 'line-through' : 'none',
                         },
                       ]}
@@ -504,34 +516,55 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: RULE_WIDTH,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
   },
-  zenPill: {
-    borderWidth: RULE_WIDTH,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+  zenBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    height: 36,
   },
-  closeBtn: { paddingHorizontal: 8, paddingVertical: 6 },
-  pillText: { fontFamily: ANEK_FONTS.bold, fontSize: 13 },
-  body: { padding: 20, gap: 20, paddingBottom: 44 },
-  modeBox: { flexDirection: 'row', borderWidth: RULE_WIDTH },
-  modeSeg: { flex: 1, paddingVertical: 11, alignItems: 'center' },
-  titleBlock: { gap: 6, paddingTop: 4 },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillText: { fontFamily: FONTS.medium, fontSize: 13 },
+  body: { padding: 16, gap: 18, paddingBottom: 40 },
+  modeBox: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    padding: 3,
+    gap: 3,
+  },
+  modeSeg: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: RADIUS.sm,
+    alignItems: 'center',
+  },
+  titleBlock: { gap: 4, paddingTop: 6 },
   taskTitle: {
-    fontFamily: ANEK_FONTS.semibold,
-    fontSize: 21,
-    lineHeight: 28,
+    fontFamily: FONTS.semibold,
+    fontSize: 19,
+    lineHeight: 26,
     textAlign: 'center',
-    letterSpacing: -0.35,
+    letterSpacing: -0.2,
   },
-  clockWrap: { alignItems: 'center', gap: 8, paddingVertical: 18 },
+  clockWrap: { alignItems: 'center', gap: 8, paddingVertical: 20 },
   clockText: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 64,
-    lineHeight: 72,
+    fontFamily: FONTS.monoMedium,
+    fontSize: 58,
+    lineHeight: 66,
     letterSpacing: -1.5,
     fontVariant: ['tabular-nums'],
   },
@@ -542,51 +575,64 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presetBtn: {
-    borderWidth: RULE_WIDTH,
-    borderRadius: 18,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: 14,
     paddingVertical: 8,
     minWidth: 54,
     alignItems: 'center',
   },
-  controlRow: { flexDirection: 'row', gap: 12 },
+  controlRow: { flexDirection: 'row', gap: 10 },
   ctrlOutline: {
     flex: 1,
-    height: 50,
-    borderWidth: RULE_WIDTH,
-    borderRadius: 25,
+    flexDirection: 'row',
+    gap: 7,
+    height: 46,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ctrlPrimary: {
     flex: 2,
-    height: 50,
-    borderRadius: 25,
+    flexDirection: 'row',
+    gap: 7,
+    height: 46,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   finishBtn: {
-    height: 50,
-    borderRadius: 25,
+    flexDirection: 'row',
+    gap: 8,
+    height: 46,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ctrlText: { fontFamily: ANEK_FONTS.bold, fontSize: 15 },
-  subPanel: { borderWidth: RULE_WIDTH, padding: 14, gap: 6, marginTop: 6 },
-  subRow: {
+  ctrlText: { fontFamily: FONTS.medium, fontSize: 14.5 },
+  subPanel: { borderWidth: 1, borderRadius: RADIUS.lg, padding: 14, gap: 4, marginTop: 4 },
+  subHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 6,
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 10,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderTopWidth: 1,
   },
   checkSq: {
-    width: 20,
-    height: 20,
-    borderWidth: RULE_WIDTH,
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.3,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
     flexShrink: 0,
   },
-  checkGlyph: { fontFamily: ANEK_FONTS.bold, fontSize: 12, lineHeight: 14 },
 });

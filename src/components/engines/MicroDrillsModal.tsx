@@ -12,7 +12,7 @@ import { getLogicalStudyDate } from '../../core/time/studyDate';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
 
 export type DrillInputMode = 'MCQ' | 'KEYPAD';
 
@@ -164,23 +164,23 @@ export function MicroDrillsModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
-        <View style={[styles.header, { borderBottomColor: t.rule }]}>
+        <View style={[styles.header, { borderBottomColor: t.line }]}>
           <View style={styles.flex1}>
-            <Text style={[SWISS_TYPE.headerTitle, { color: t.text }]}>Sharp Start</Text>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+            <Text style={[TYPE.sectionTitle, { color: t.text, fontSize: 18 }]}>Sharp start</Text>
+            <Text style={[TYPE.mono, { color: t.muted }]}>
               {secondsLeft}s left · {attempted > 0 ? `${avgSec}s/Q` : '—'}
             </Text>
           </View>
           <Pressable
             onPress={() => setInputMode((m) => (m === 'MCQ' ? 'KEYPAD' : 'MCQ'))}
-            style={[styles.modePill, { borderColor: t.ink }]}
+            style={[styles.modePill, { borderColor: t.line, backgroundColor: t.wash }]}
           >
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.ink }}>
-              {inputMode === 'MCQ' ? 'Keypad' : '4-Tap'}
+            <Text style={{ fontFamily: FONTS.medium, fontSize: 12.5, color: t.text }}>
+              {inputMode === 'MCQ' ? 'Keypad' : '4-tap'}
             </Text>
           </Pressable>
           <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-            <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: t.soft }}>Close</Text>
+            <Text style={{ fontFamily: FONTS.medium, fontSize: 13, color: t.soft }}>Close</Text>
           </Pressable>
         </View>
 
@@ -217,22 +217,22 @@ export function MicroDrillsModal({
         <ScrollView contentContainerStyle={styles.body}>
           {done || !card ? (
             <View style={styles.doneBox}>
-              <Text style={[SWISS_TYPE.progressCount, { color: t.ink }]}>
+              <Text style={[TYPE.statValue, { color: t.ink, fontSize: 34 }]}>
                 {correctCount} / {Math.max(1, attempted || cards.length)}
               </Text>
-              <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>
-                Sprint saved · Avg {avgSec}s/Q
+              <Text style={[TYPE.sectionTitle, { color: t.text }]}>
+                Sprint saved · avg {avgSec}s/Q
               </Text>
-              <Pressable onPress={restartSprint} style={[styles.primaryBtn, { backgroundColor: t.ink }]}>
-                <Text style={[styles.primaryText, { color: t.onInk }]}>Practice again</Text>
+              <Pressable onPress={restartSprint} style={[styles.primaryBtn, { backgroundColor: t.ctaBg }]}>
+                <Text style={[styles.primaryText, { color: t.ctaFg }]}>Practice again</Text>
               </Pressable>
-              <Pressable onPress={onClose} style={[styles.outlineBtn, { borderColor: t.rule }]}>
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 14, color: t.text }}>Done</Text>
+              <Pressable onPress={onClose} style={[styles.outlineBtn, { borderColor: t.line, backgroundColor: t.wash }]}>
+                <Text style={{ fontFamily: FONTS.medium, fontSize: 14, color: t.text }}>Done</Text>
               </Pressable>
             </View>
           ) : (
             <View style={styles.cardArea}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+              <Text style={[TYPE.mono, { color: t.muted }]}>
                 Q {idx + 1} / {cards.length} · Score {correctCount}
               </Text>
               <Text style={[styles.prompt, { color: t.text }]}>{card.prompt}</Text>
@@ -327,22 +327,22 @@ export function MicroDrillsModal({
               )}
 
               {answered !== null ? (
-                <View style={[styles.explainBox, { borderColor: t.rule, backgroundColor: t.wash }]}>
+                <View style={[styles.explainBox, { borderColor: t.line, backgroundColor: t.surface, borderRadius: RADIUS.lg }]}>
                   <Text
                     style={[
-                      SWISS_TYPE.meta,
+                      TYPE.meta,
                       {
-                        fontFamily: ANEK_FONTS.bold,
-                        color: answered.correct ? t.ink : t.rose,
+                        fontFamily: FONTS.semibold,
+                        color: answered.correct ? t.success : t.rose,
                       },
                     ]}
                   >
-                    {answered.correct ? 'Correct ✓' : `Answer: ${card.correctAnswer}`}
+                    {answered.correct ? 'Correct' : `Answer: ${card.correctAnswer}`}
                   </Text>
-                  <Text style={[SWISS_TYPE.body, { color: t.text }]}>{card.explanation}</Text>
-                  <Pressable onPress={handleNext} style={[styles.primaryBtn, { backgroundColor: t.ink }]}>
-                    <Text style={[styles.primaryText, { color: t.onInk }]}>
-                      {idx + 1 >= cards.length ? 'Finish Sprint' : 'Next →'}
+                  <Text style={[TYPE.body, { color: t.text }]}>{card.explanation}</Text>
+                  <Pressable onPress={handleNext} style={[styles.primaryBtn, { backgroundColor: t.ctaBg }]}>
+                    <Text style={[styles.primaryText, { color: t.ctaFg }]}>
+                      {idx + 1 >= cards.length ? 'Finish sprint' : 'Next'}
                     </Text>
                   </Pressable>
                 </View>
@@ -362,13 +362,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: RULE_WIDTH,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
   },
   modePill: {
-    borderWidth: RULE_WIDTH,
-    borderRadius: 16,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
@@ -379,88 +379,91 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingVertical: 10,
   },
   deckPill: {
-    borderWidth: RULE_WIDTH,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    minHeight: 34,
+    borderWidth: 1,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    minHeight: 32,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
   deckPillText: {
-    fontFamily: ANEK_FONTS.bold,
+    fontFamily: FONTS.medium,
     fontSize: 12.5,
     lineHeight: 16,
     includeFontPadding: false,
   },
-  body: { padding: 20, paddingBottom: 44 },
+  body: { padding: 16, paddingBottom: 40 },
   doneBox: { alignItems: 'center', gap: 14, paddingVertical: 32 },
   cardArea: { gap: 16 },
   prompt: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 28,
-    lineHeight: 36,
-    letterSpacing: -0.5,
+    fontFamily: FONTS.monoMedium,
+    fontSize: 26,
+    lineHeight: 34,
+    letterSpacing: -0.4,
     fontVariant: ['tabular-nums'],
   },
   opts: { gap: 10 },
   optBtn: {
-    borderWidth: RULE_WIDTH,
-    paddingVertical: 16,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingVertical: 15,
     paddingHorizontal: 16,
     alignItems: 'center',
   },
   optText: {
-    fontFamily: ANEK_FONTS.semibold,
+    fontFamily: FONTS.monoMedium,
     fontSize: 18,
     fontVariant: ['tabular-nums'],
   },
   keypadWrap: { gap: 12 },
   displayBox: {
-    borderWidth: RULE_WIDTH,
-    paddingVertical: 16,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingVertical: 15,
     paddingHorizontal: 16,
     alignItems: 'center',
   },
   displayText: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 26,
+    fontFamily: FONTS.monoMedium,
+    fontSize: 24,
     fontVariant: ['tabular-nums'],
   },
   padGrid: { gap: 8 },
   padRow: { flexDirection: 'row', gap: 8 },
   padKey: {
     flex: 1,
-    height: 54,
-    borderWidth: RULE_WIDTH,
+    height: 52,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   padKeyText: {
-    fontFamily: ANEK_FONTS.bold,
+    fontFamily: FONTS.monoMedium,
     fontSize: 20,
     fontVariant: ['tabular-nums'],
   },
-  explainBox: { borderWidth: RULE_WIDTH, padding: 14, gap: 10, marginTop: 4 },
+  explainBox: { borderWidth: 1, borderRadius: RADIUS.lg, padding: 14, gap: 10, marginTop: 4 },
   primaryBtn: {
-    height: 48,
-    borderRadius: 24,
+    height: 46,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
   outlineBtn: {
-    height: 46,
-    borderWidth: RULE_WIDTH,
-    borderRadius: 23,
+    height: 44,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
     paddingHorizontal: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 15 },
+  primaryText: { fontFamily: FONTS.semibold, fontSize: 14.5 },
 });

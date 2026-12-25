@@ -113,7 +113,7 @@ export function CustomizeSubjectSheet({
           </>
         ) : (
           <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-            Schedules sequential syllabus topics sorted by pts/hr yield across weekday blocks.
+            Schedules remaining syllabus topics in your exact syllabus order across study days.
           </Text>
         )}
 

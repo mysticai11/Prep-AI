@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
+import {
+  applyOverdueRecovery,
+  buildRevisionBlocksForTopic,
+  computeTopicProgress,
+  parseRevisionOffsets,
+  parseStringList,
+  type OverdueRecoveryMode,
+} from '../core/trustAudit';
 import { getLogicalStudyDate } from '../core/time/studyDate';
 import {
   deleteCustomTopicById,
@@ -24,6 +32,7 @@ import {
   restoreFullSnapshot,
   seedInitialDatabase,
   setPref,
+  setWorkspaceVerificationRow,
   syncReferenceCatalog,
   syncReferenceCatalogV4,
   trimPendingCourseClassesAbove,
@@ -34,6 +43,7 @@ import {
   updateCanonicalTopicRow,
   updateCanonicalTopicSubtopicsDone,
   updateStudyBlockRow,
+  updateTopicPriorityOrderRow,
   updateTopicsPriorityOrderBatch,
   updateWorkspaceMetadataRow,
   updateWorkspaceNccAndUrdu,
@@ -280,6 +290,17 @@ interface ExamStoreState {
     minsPerTopic: number;
     includeWeekends: boolean;
     subjectFilter?: string | null;
+  }) => { startDay: number; endDay: number; count: number };
+  verifyAndLockWorkspace: (sourceNote?: string | null) => void;
+  unlockWorkspaceDraft: () => void;
+  recoverOverdueBlocks: (mode: OverdueRecoveryMode) => { movedCount: number };
+  scheduleUnscheduledTopics: () => { addedCount: number };
+  reorderTopicPriority: (topicId: string, direction: 'UP' | 'DOWN') => void;
+  rebuildPendingInSyllabusOrder: (opts?: {
+    startDay?: number;
+    topicsPerDay?: number;
+    minsPerTopic?: number;
+    includeWeekends?: boolean;
   }) => { startDay: number; endDay: number; count: number };
   boostTomorrow: (subject: string, title: string, currentDay: number) => void;
   completeCbtDiagnosticAttempt: (attemptId: string, report: CbtAnalysisReport) => void;
@@ -661,23 +682,44 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       dayBlocks.length > 0 &&
       dayBlocks.every((b) => b.status === 'DONE');
 
-    // 2-way sync: updating a topic-linked block updates canonical_topics.mastery_status
+    // Strict 2-way sync: marking a block DONE checks ALL subtopics, sets SOLID, and queues +3d/+7d revisions
     let nextTopics = s.canonicalTopics;
+    let queuedRevisionsCount = 0;
     if (target.topic_id) {
       const topic = s.canonicalTopics.find((ct) => ct.id === target.topic_id);
       if (topic) {
-        let doneSubsCount = 0;
-        try {
-          const parsed = topic.subtopics_done_json ? JSON.parse(topic.subtopics_done_json) : [];
-          doneSubsCount = Array.isArray(parsed) ? parsed.length : 0;
-        } catch {
-          doneSubsCount = 0;
+        const allSubs = parseStringList(topic.subtopics_json);
+        const isRevision = target.block_kind === 'REVISION';
+        if (!isRevision) {
+          const nextDoneSubs = nextStatus === 'DONE' ? allSubs : [];
+          const nextMastery: DbCanonicalTopicRow['mastery_status'] =
+            nextStatus === 'DONE' ? 'SOLID' : 'TODO';
+          const updatedTopic: DbCanonicalTopicRow = {
+            ...topic,
+            mastery_status: nextMastery,
+            subtopics_done_json: JSON.stringify(nextDoneSubs),
+          };
+          updateCanonicalTopicRow(updatedTopic);
+          updateCanonicalTopicSubtopicsDone(topic.id, nextDoneSubs);
+          nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
+
+          if (nextStatus === 'DONE') {
+            const ws = s.workspaces.find((w) => w.id === target.workspace_id);
+            const revOffsets = parseRevisionOffsets(ws?.revision_days_json);
+            const newRevs = buildRevisionBlocksForTopic({
+              workspaceId: target.workspace_id,
+              topic: updatedTopic,
+              completedOnDay: target.day_index,
+              revisionOffsets: revOffsets,
+              existingBlocks: updated,
+            });
+            if (newRevs.length > 0) {
+              for (const r of newRevs) insertStudyBlockRow(r);
+              updated = [...updated, ...newRevs];
+              queuedRevisionsCount = newRevs.length;
+            }
+          }
         }
-        const nextMastery: DbCanonicalTopicRow['mastery_status'] =
-          nextStatus === 'DONE' ? 'SOLID' : doneSubsCount > 0 ? 'OKAY' : 'TODO';
-        const updatedTopic: DbCanonicalTopicRow = { ...topic, mastery_status: nextMastery };
-        updateCanonicalTopicRow(updatedTopic);
-        nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
       }
     }
 
@@ -686,7 +728,11 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       courseClasses: nextClasses,
       canonicalTopics: nextTopics,
       lastUndoPush: null,
-      toastMessage: allDayDone ? `Day ${target.day_index} cleared.` : null,
+      toastMessage: allDayDone
+        ? `Day ${target.day_index} cleared.`
+        : queuedRevisionsCount > 0
+          ? `Done. ${queuedRevisionsCount} revision checks queued.`
+          : null,
     });
     return { allDayDone, dayIndex: target.day_index };
   },
@@ -878,11 +924,80 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const s = get();
     const topic = s.canonicalTopics.find((t) => t.id === topicId);
     if (!topic) return;
-    const nextStatus = cycleMasteryStatus(topic.mastery_status);
-    const nextTopic: DbCanonicalTopicRow = { ...topic, mastery_status: nextStatus };
+    const prog = computeTopicProgress(topic);
+    const markingDone = !prog.isStrictlyDone;
+    const nextDoneSubs = markingDone ? prog.subtopics : [];
+    const nextStatus: DbCanonicalTopicRow['mastery_status'] = markingDone ? 'SOLID' : 'TODO';
+    const nextTopic: DbCanonicalTopicRow = {
+      ...topic,
+      mastery_status: nextStatus,
+      subtopics_done_json: JSON.stringify(nextDoneSubs),
+    };
     updateCanonicalTopicRow(nextTopic);
+    updateCanonicalTopicSubtopicsDone(topicId, nextDoneSubs);
+
+    let nextBlocks = s.studyBlocks;
+    let queuedRevs = 0;
+    if (markingDone) {
+      const targetBlk =
+        nextBlocks.find(
+          (b) =>
+            b.workspace_id === s.activeWorkspaceId &&
+            b.topic_id === topicId &&
+            (b.block_kind ?? 'STUDY') !== 'REVISION' &&
+            b.day_index === s.selectedDayIndex &&
+            b.status === 'PENDING',
+        ) ??
+        nextBlocks.find(
+          (b) =>
+            b.workspace_id === s.activeWorkspaceId &&
+            b.topic_id === topicId &&
+            (b.block_kind ?? 'STUDY') !== 'REVISION' &&
+            b.status === 'PENDING',
+        );
+      if (targetBlk) {
+        const doneBlk: DbStudyBlockRow = { ...targetBlk, status: 'DONE', completed_at: Date.now() };
+        updateStudyBlockRow(doneBlk);
+        nextBlocks = nextBlocks.map((b) => (b.id === doneBlk.id ? doneBlk : b));
+      }
+      const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+      const revOffsets = parseRevisionOffsets(ws?.revision_days_json);
+      const newRevs = buildRevisionBlocksForTopic({
+        workspaceId: s.activeWorkspaceId,
+        topic: nextTopic,
+        completedOnDay: targetBlk?.day_index ?? s.selectedDayIndex,
+        revisionOffsets: revOffsets,
+        existingBlocks: nextBlocks,
+      });
+      if (newRevs.length > 0) {
+        for (const r of newRevs) insertStudyBlockRow(r);
+        nextBlocks = [...nextBlocks, ...newRevs];
+        queuedRevs = newRevs.length;
+      }
+    } else {
+      nextBlocks = nextBlocks.map((b) => {
+        if (
+          b.workspace_id === s.activeWorkspaceId &&
+          b.topic_id === topicId &&
+          (b.block_kind ?? 'STUDY') !== 'REVISION' &&
+          b.status === 'DONE' &&
+          b.day_index === s.selectedDayIndex
+        ) {
+          const reopened: DbStudyBlockRow = { ...b, status: 'PENDING', completed_at: null };
+          updateStudyBlockRow(reopened);
+          return reopened;
+        }
+        return b;
+      });
+    }
+
     set({
       canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? nextTopic : t)),
+      studyBlocks: nextBlocks,
+      toastMessage:
+        queuedRevs > 0
+          ? `Topic done. ${queuedRevs} revision checks queued.`
+          : s.toastMessage,
     });
   },
 
@@ -1345,18 +1460,88 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const s = get();
     const topic = s.canonicalTopics.find((t) => t.id === topicId);
     if (!topic) return;
-    let done: string[] = [];
-    try {
-      done = JSON.parse(topic.subtopics_done_json ?? '[]');
-    } catch {
-      done = [];
+    const allSubs = parseStringList(topic.subtopics_json);
+    const prevDone = parseStringList(topic.subtopics_done_json);
+    const next = prevDone.includes(subtopic)
+      ? prevDone.filter((x) => x !== subtopic)
+      : [...prevDone, subtopic];
+    const cleanDone = allSubs.length > 0 ? allSubs.filter((st) => next.includes(st)) : next;
+    const isNowComplete = allSubs.length > 0 && cleanDone.length === allSubs.length;
+    const nextMastery: DbCanonicalTopicRow['mastery_status'] = isNowComplete
+      ? 'SOLID'
+      : cleanDone.length > 0
+        ? 'OKAY'
+        : 'TODO';
+
+    const updatedTopic: DbCanonicalTopicRow = {
+      ...topic,
+      subtopics_done_json: JSON.stringify(cleanDone),
+      mastery_status: nextMastery,
+    };
+    updateCanonicalTopicSubtopicsDone(topicId, cleanDone);
+    updateCanonicalTopicRow(updatedTopic);
+
+    // Sync linked STUDY block status on the active workspace
+    let nextBlocks = s.studyBlocks;
+    let queuedRevs = 0;
+    const linkedStudyBlocks = nextBlocks.filter(
+      (b) =>
+        b.workspace_id === s.activeWorkspaceId &&
+        b.topic_id === topicId &&
+        (b.block_kind ?? 'STUDY') !== 'REVISION',
+    );
+    if (isNowComplete) {
+      const targetBlk =
+        linkedStudyBlocks.find((b) => b.day_index === s.selectedDayIndex && b.status === 'PENDING') ??
+        linkedStudyBlocks.find((b) => b.status === 'PENDING');
+      if (targetBlk) {
+        const doneBlk: DbStudyBlockRow = {
+          ...targetBlk,
+          status: 'DONE',
+          completed_at: Date.now(),
+        };
+        updateStudyBlockRow(doneBlk);
+        nextBlocks = nextBlocks.map((b) => (b.id === doneBlk.id ? doneBlk : b));
+      }
+      const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+      const revOffsets = parseRevisionOffsets(ws?.revision_days_json);
+      const newRevs = buildRevisionBlocksForTopic({
+        workspaceId: s.activeWorkspaceId,
+        topic: updatedTopic,
+        completedOnDay: targetBlk?.day_index ?? s.selectedDayIndex,
+        revisionOffsets: revOffsets,
+        existingBlocks: nextBlocks,
+      });
+      if (newRevs.length > 0) {
+        for (const r of newRevs) insertStudyBlockRow(r);
+        nextBlocks = [...nextBlocks, ...newRevs];
+        queuedRevs = newRevs.length;
+      }
+    } else if (topic.mastery_status === 'SOLID') {
+      // Unchecked a subtopic on a previously completed topic -> reopen linked DONE STUDY block(s)
+      nextBlocks = nextBlocks.map((b) => {
+        if (
+          b.workspace_id === s.activeWorkspaceId &&
+          b.topic_id === topicId &&
+          (b.block_kind ?? 'STUDY') !== 'REVISION' &&
+          b.status === 'DONE' &&
+          b.day_index === s.selectedDayIndex
+        ) {
+          const reopened: DbStudyBlockRow = { ...b, status: 'PENDING', completed_at: null };
+          updateStudyBlockRow(reopened);
+          return reopened;
+        }
+        return b;
+      });
     }
-    const next = done.includes(subtopic) ? done.filter((x) => x !== subtopic) : [...done, subtopic];
-    updateCanonicalTopicSubtopicsDone(topicId, next);
+
     set({
-      canonicalTopics: s.canonicalTopics.map((t) =>
-        t.id === topicId ? { ...t, subtopics_done_json: JSON.stringify(next) } : t,
-      ),
+      canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? updatedTopic : t)),
+      studyBlocks: nextBlocks,
+      toastMessage:
+        queuedRevs > 0
+          ? `All subtopics done. ${queuedRevs} revision checks queued.`
+          : s.toastMessage,
     });
   },
 
@@ -1465,6 +1650,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       is_customized: 1,
       source_filename: null,
       imported_at: Date.now(),
+      verified_at: Date.now(),
+      verified_source: 'Created manually',
+      revision_days_json: '[3,7]',
     };
     insertWorkspaceRow(ws);
     setPref('active_workspace', id);
@@ -1749,6 +1937,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         is_customized: 1,
         source_filename: params.sourceFilename ?? null,
         imported_at: now,
+        verified_at: now,
+        verified_source: params.sourceFilename ?? 'Imported syllabus',
+        revision_days_json: '[3,7]',
       };
       insertWorkspaceRow(newWs);
       targetWsId = wsId;
@@ -1918,6 +2109,160 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           : 'No remaining topics to schedule.',
     });
     return { startDay: res.startDay, endDay: res.endDay, count: res.addedCount };
+  },
+
+  verifyAndLockWorkspace: (sourceNote) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const now = Date.now();
+    const source = sourceNote?.trim() || ws.source_filename || 'Reviewed & locked by you';
+    setWorkspaceVerificationRow(ws.id, now, source);
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, verified_at: now, verified_source: source, is_customized: 1 } : w,
+      ),
+      toastMessage: 'Syllabus locked as verified.',
+    });
+  },
+
+  unlockWorkspaceDraft: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    setWorkspaceVerificationRow(ws.id, null, null);
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, verified_at: null, verified_source: null } : w,
+      ),
+      toastMessage: 'Marked as draft for editing.',
+    });
+  },
+
+  recoverOverdueBlocks: (mode) => {
+    const s = get();
+    const overdueCount = s.studyBlocks.filter(
+      (b) =>
+        b.workspace_id === s.activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        b.day_index < s.selectedDayIndex,
+    ).length;
+    if (overdueCount === 0) return { movedCount: 0 };
+    const nextWsBlocks = applyOverdueRecovery({
+      mode,
+      workspaceId: s.activeWorkspaceId,
+      currentDayIndex: s.selectedDayIndex,
+      blocks: s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId),
+    });
+    upsertStudyBlocksForWorkspace(s.activeWorkspaceId, nextWsBlocks);
+    const label =
+      mode === 'MOVE_TO_TODAY'
+        ? `Moved ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'} to Day ${s.selectedDayIndex}.`
+        : mode === 'SPREAD_3_DAYS'
+          ? `Spread ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'} over the next 3 days.`
+          : `Shifted schedule forward to clear ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'}.`;
+    set({
+      studyBlocks: [
+        ...s.studyBlocks.filter((b) => b.workspace_id !== s.activeWorkspaceId),
+        ...nextWsBlocks,
+      ],
+      toastMessage: label,
+    });
+    return { movedCount: overdueCount };
+  },
+
+  scheduleUnscheduledTopics: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { addedCount: 0 };
+    const linkSet = new Set(
+      s.workspaceTopics
+        .filter((wt) => wt.workspace_id === ws.id)
+        .map((wt) => wt.topic_id),
+    );
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+    const scheduledIds = new Set(wsBlocks.map((b) => b.topic_id).filter(Boolean));
+    const missing = s.canonicalTopics
+      .filter(
+        (t) =>
+          linkSet.has(t.id) &&
+          t.skipped !== 1 &&
+          t.mastery_status !== 'SOLID' &&
+          !scheduledIds.has(t.id),
+      )
+      .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
+    if (missing.length === 0) return { addedCount: 0 };
+
+    const maxDay = wsBlocks.reduce((m, b) => Math.max(m, b.day_index), s.selectedDayIndex);
+    const now = Date.now();
+    const newBlocks: DbStudyBlockRow[] = missing.map((t, idx) => ({
+      id: `fill_${ws.id}_${t.id}_${now}_${idx}`,
+      workspace_id: ws.id,
+      day_index: maxDay + 1 + Math.floor(idx / 2),
+      topic_id: t.id,
+      title: t.title,
+      subject: t.subject,
+      mins: Math.max(30, Math.round((t.est_hours || 1) * 45)),
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 0,
+      block_kind: 'STUDY',
+      revision_step: null,
+    }));
+    for (const b of newBlocks) insertStudyBlockRow(b);
+    set({
+      studyBlocks: [...s.studyBlocks, ...newBlocks],
+      toastMessage: `Scheduled ${newBlocks.length} missing topic${newBlocks.length === 1 ? '' : 's'}.`,
+    });
+    return { addedCount: newBlocks.length };
+  },
+
+  reorderTopicPriority: (topicId, direction) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((t) => t.id === topicId);
+    if (!topic) return;
+    const linkSet = new Set(
+      s.workspaceTopics
+        .filter((wt) => wt.workspace_id === s.activeWorkspaceId)
+        .map((wt) => wt.topic_id),
+    );
+    const siblings = s.canonicalTopics
+      .filter((t) => linkSet.has(t.id) && t.subject === topic.subject && t.skipped !== 1)
+      .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
+    const idx = siblings.findIndex((t) => t.id === topicId);
+    if (idx === -1) return;
+    const swapIdx = direction === 'UP' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= siblings.length) return;
+
+    const reordered = [...siblings];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(swapIdx, 0, moved);
+    const orderById = new Map<string, number>();
+    reordered.forEach((t, i) => {
+      const order = (i + 1) * 10;
+      orderById.set(t.id, order);
+      updateTopicPriorityOrderRow(t.id, order);
+    });
+    set({
+      canonicalTopics: s.canonicalTopics.map((t) =>
+        orderById.has(t.id)
+          ? { ...t, priority_order: orderById.get(t.id), is_customized: 1 }
+          : t,
+      ),
+    });
+  },
+
+  rebuildPendingInSyllabusOrder: (opts) => {
+    const s = get();
+    return s.scheduleSyllabusAcrossDays({
+      startDay: opts?.startDay ?? s.selectedDayIndex,
+      topicsPerDay: opts?.topicsPerDay ?? 3,
+      minsPerTopic: opts?.minsPerTopic ?? 45,
+      includeWeekends: opts?.includeWeekends ?? false,
+      subjectFilter: null,
+    });
   },
 
   logTelemetry: (startedAt, endedAt, blockId, completed) => {
