@@ -97,3 +97,43 @@ None — zero UI or `src/` changes in Phase 2.
 6. **Typing `95%` vs `90%` (`scoring.ts:105`, `typing.ts:52`, `tp_jkssb_1`, `tp_v4_1`):**
    - Leaving **untouched** per your instruction until **Owner Step A** confirms the official `jkssb.nic.in` notification.
 7. **After GATE 2:** Confirm whether you want me to apply the approved Phase 2 relabel/fix edits in one commit and move to **Phase 3** (which needs **Owner Step A** for official exam facts first — or say if Phase 3 should proceed with placeholder/editable defaults only).
+
+---
+
+## Phase 2 Applied Edits (Post-GATE 2 `/grill-me` Approval)
+
+### Files changed
+- [subjects.tsx](file:///c:/Users/singh/exam/src/app/(tabs)/subjects.tsx): `"Past Qs"` → `"Practice"`, Blackbook tier → `"Curated"`, `"2026 Trap:"` → `"Study note (unverified):"`, NT Urdu banner tagged `Unverified — check official notice`, all question cards show `PRACTICE · <format> · <difficulty>`.
+- [CbtPyqMockModal.tsx](file:///c:/Users/singh/exam/src/components/engines/CbtPyqMockModal.tsx): `"past exam questions"` → `"practice questions"`.
+- [FullSyllabusLedger.tsx](file:///c:/Users/singh/exam/src/components/subjects/FullSyllabusLedger.tsx): `"OFFICIAL EXAM BLUEPRINT"` → `"STUDY BLUEPRINT (UNVERIFIED)"`, typing note → `Typing: ${wpm} WPM (accuracy rule unverified)`.
+- [scores.tsx](file:///c:/Users/singh/exam/src/app/(tabs)/scores.tsx): removed `95%`/`90%` pass/fail color/badge and unused `computeTypingScore` import (shows raw WPM, accuracy %, and source site only); tagged SSC Tier-2 CKT/DEST and JKSSB 2026 DV Floor banners `(Unverified — check official notice)`.
+- [TypingLabModal.tsx](file:///c:/Users/singh/exam/src/components/engines/TypingLabModal.tsx): fixed Midnight Dark contrast on active `t.ink` pills and `Save Typing Score` button (`color: t.paper`).
+- [atlasSeedV4.ts](file:///c:/Users/singh/exam/src/seeds/v4/atlasSeedV4.ts): `at_jk_gi_hist` → `Key GI Tags (count unverified)` / `Study note`; `at_nt_revenue` clarified `1 Karam = 5.5 ft (Jammu) / 5 ft (Kashmir)`.
+- [v2AcademicSeeds.ts](file:///c:/Users/singh/exam/src/seeds/v2AcademicSeeds.ts): `GK & J&K` cheat sheet → `Key GI Tags (count unverified):`.
+- [canonicalGraphV4.ts](file:///c:/Users/singh/exam/src/seeds/v4/canonicalGraphV4.ts): `t_comp_office` → `Unverified (MS Office combined)`; all 12 occurrences of `'6 Qs · 3/3 papers'` / `'4 Qs · 3/3 papers'` → `'Unverified'`.
+- [typingPassagesV4.ts](file:///c:/Users/singh/exam/src/seeds/v4/typingPassagesV4.ts): neutralized `tp_v4_7` into clearly fictional sample formatting text (`DEMO/2026/001`, `0000-0000000`, `sample@example.invalid`).
+- [passagesAndSets.ts](file:///c:/Users/singh/exam/src/seeds/v4/pyqBankV4/passagesAndSets.ts), [multiStatementPack.ts](file:///c:/Users/singh/exam/src/seeds/v4/pyqBankV4/multiStatementPack.ts), [quantReasPack.ts](file:///c:/Users/singh/exam/src/seeds/v4/pyqBankV4/quantReasPack.ts): replaced synthetic `pyq_exam` tags (`Kuon 2026 Set`, `JKSSB JA Trend`, `JKSSB Multi-Stmt`, `JKSSB NT Spec`, `JKSSB NT/SI`, `JKP SI / SSC`) with `'Practice'`.
+- [repository.ts](file:///c:/Users/singh/exam/src/db/repository.ts) & [useExamStore.ts](file:///c:/Users/singh/exam/src/stores/useExamStore.ts): added one-time idempotent `applyPhase2HonestySync()` guarded by internal pref `phase2_honesty_sync_v1` (preserves user progress & `is_customized = 1` rows).
+
+### Checks & Live Verification
+- `npx.cmd vitest run` → exit 0: **11 passed (11), 65 passed (65)** in `1.40s`.
+- `npm.cmd run verify:hygiene` → exit 0: `Hygiene guard passed (0 violations, safe-name fixtures clean).`
+- `npx.cmd tsc --noEmit` → exit 0 (0 errors).
+- Live screenshots inspected on **`kuon_phone`** (`com.personal.kuon.debug`, Midnight Dark):
+  - **Today:** `Quick Grind` label clean, 4/4 completed blocks preserved.
+  - **Quick Grind:** `Speed Maths & Fast Reasoning · 120s left`, Speed/Reas decks only (`Mixed Maths`, `Tables 12–40`, `Squares 1–40`, `Cubes 1–31`, ...).
+  - **Subjects > Practice:** Tab reads `Practice`, cards show `PRACTICE · SINGLE · MEDIUM` / `PRACTICE · SINGLE · EASY`.
+  - **Subjects > Full Syllabus:** Header reads `STUDY BLUEPRINT (UNVERIFIED) · JKSSB JUNIOR ASSISTANT`, `Typing: 35 WPM (accuracy rule unverified)`.
+  - **Scores:** Raw `11` WPM / `31.3% accuracy` (no pass/fail rule), `2026 DV Floor (Unverified — check official notice)`, `Log Typing Score`.
+  - **Typing Score Log:** Pre-upgrade typing row (`11 WPM · 31.3%`) survived migration v5 untouched; contrast fix applied (`t.paper` on `t.ink` active fills).
+
+### Pre-existing polish note observed in screenshots (not changed in Phase 2)
+- In **Midnight Dark**, `#FFFFFF` text on `t.ink` (`#B7C3FF`) pills/buttons in `subjects.tsx` (`Progress`, `All Types`), `scores.tsx` (`OMR Sheet`), `MicroDrillsModal.tsx` (`Tables 12–40`), and `plan.tsx` (`2 mos`) has low contrast. Recommend fixing those to `t.paper` in a small UI polish pass.
+- Gallery picker screenshot attachment + full-screen preview on `Typing Score Log` was not interactively tested end-to-end (requires selecting a photo on device).
+- Light and AMOLED Black themes were not re-captured in this pass.
+
+### Locked Phase 3 Direction (ready to start on your approval)
+- **Fixed Core Prep Sprint** (`6 wks / 2 mos / 3 mos / 4 mos` — NO 311-day syllabus stretch)
+- **Repeatable Weekly Mocks & Revision Loop** after Core Prep finishes (Mon–Fri weak-area practice + Mistake review + Quick Grind + Typing log; Sat blind retest; Sun full mock + error autopsy)
+- **Optional Exam Date** strictly as a countdown / optional 10-day Taper switch
+- **Shared Subject/Topic Mastery** across overlapping exams (finishing a topic once counts everywhere; switching exams highlights extra/delta topics)

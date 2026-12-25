@@ -8,7 +8,6 @@ import { FsrsRecallModal } from '../../components/engines/FsrsRecallModal';
 import { OmrEngineModal } from '../../components/engines/OmrEngineModal';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { computeHistoricalQuadrant } from '../../core/diagnosticEngine';
-import { computeTypingScore } from '../../core/engine/scoring';
 import {
   computeAutopsySummary,
   computeGuessingEv,
@@ -73,15 +72,6 @@ export default function ScoresScreen() {
   const breakevenPct = getEvBreakevenPct(ws?.pos_mark ?? 1, ws?.neg_mark ?? 0.25);
   const dueRecall = fsrsCards.filter((c) => c.due_at <= Date.now()).length;
 
-  const typingProjection = latestTyping
-    ? computeTypingScore({
-        netWpm: latestTyping.net_wpm,
-        accuracyPct: latestTyping.accuracy,
-        referenceTopperWpm: 93,
-        latestWrittenScore: latestMock?.score ?? 0,
-      })
-    : null;
-
   const cutoff = ws?.target_cutoff ?? 68;
   const maxMarks = ws?.max_marks && ws.max_marks > 0 ? ws.max_marks : 80;
 
@@ -134,18 +124,14 @@ export default function ScoresScreen() {
               style={[
                 SWISS_TYPE.meta,
                 {
-                  color: latestTyping
-                    ? latestTyping.net_wpm >= 35 && latestTyping.accuracy >= 95
-                      ? t.ink
-                      : t.rose
-                    : t.soft,
+                  color: latestTyping ? t.text : t.soft,
                   marginTop: 2,
                 },
               ]}
             >
-              {latestTyping && typingProjection
-                ? `${latestTyping.source_site ? `${latestTyping.source_site} · ` : ''}${typingProjection.projectedMarksOutOf20.toFixed(1)}/20 · ${latestTyping.accuracy}%`
-                : 'Min 35 WPM (95%)'}
+              {latestTyping
+                ? `${latestTyping.source_site ? `${latestTyping.source_site} · ` : ''}${latestTyping.accuracy}% accuracy`
+                : 'Log WPM + screenshot'}
             </Text>
           </View>
         </View>
@@ -154,10 +140,10 @@ export default function ScoresScreen() {
         {ws?.id === 'ssc' ? (
           <View style={[styles.panel, { backgroundColor: t.wash, borderColor: t.rose }]}>
             <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>
-              SSC Tier-2 CKT Qualifying Gate (20Q / 60M · 15m · +3/−1)
+              SSC Tier-2 CKT Qualifying Gate (Unverified — check official notice)
             </Text>
             <Text style={[SWISS_TYPE.body, { color: t.text, marginTop: 4 }]}>
-              UR Floor: 18/60 (30%) · Higher CPT Posts (ASO CSS/CBIC): 24–27/60. DEST: 2,000 KD in 15m (≤5% CPT / ≤7% LDC / ≤20% UR error).
+              20Q / 60M · 15m · +3/−1. UR Floor: 18/60 (30%) · Higher CPT Posts (ASO CSS/CBIC): 24–27/60. DEST: 2,000 KD in 15m (≤5% CPT / ≤7% LDC / ≤20% UR error).
             </Text>
           </View>
         ) : null}
@@ -178,7 +164,7 @@ export default function ScoresScreen() {
         {ws?.id === 'jkssb' ? (
           <View style={[styles.panel, { backgroundColor: t.wash, borderColor: t.rule }]}>
             <Text style={[SWISS_TYPE.meta, { color: t.text }]}>
-              2026 DV Floor: OM 53.35 · RBA 50.93 · EWS 47.17 · SC 46.25 (out of 100 = 80 Written + 20 Relative Typing)
+              2026 DV Floor (Unverified — check official notice): OM 53.35 · RBA 50.93 · EWS 47.17 · SC 46.25 (out of 100 = 80 Written + 20 Relative Typing)
             </Text>
           </View>
         ) : null}

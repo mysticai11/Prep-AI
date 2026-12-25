@@ -293,7 +293,7 @@ export default function SubjectsScreen() {
         </ScrollView>
       ) : (
         <>
-          {/* Compact Sub-Pill Strip Inside Progress: Topics | Notes | Vocab | Past Qs */}
+          {/* Compact Sub-Pill Strip Inside Progress: Topics | Notes | Vocab | Practice */}
           <View style={[styles.hScrollWrap, { borderBottomColor: t.rule, backgroundColor: t.wash }]}>
             <ScrollView
               horizontal
@@ -306,7 +306,7 @@ export default function SubjectsScreen() {
                   { id: 'SYLLABUS', label: 'Topics' },
                   { id: 'ATLAS', label: 'Notes' },
                   { id: 'BLACKBOOK', label: 'Vocab' },
-                  { id: 'PYQ', label: 'Past Qs' },
+                  { id: 'PYQ', label: 'Practice' },
                 ] as const
               ).map((s) => {
                 const active = segment === s.id;
@@ -460,7 +460,7 @@ export default function SubjectsScreen() {
                 Paper-II Urdu (50M Qualifying · 40% overall & ≥33% Read/Write)
               </Text>
               <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-                Deferred since Jul 2025 (CAT O.A. 975/2025)
+                Deferred since Jul 2025 (CAT O.A. 975/2025) · Unverified — check official notice
               </Text>
             </View>
             <Pressable
@@ -587,7 +587,7 @@ export default function SubjectsScreen() {
                     <Animated.View entering={FadeIn.duration(180)} style={[styles.expandBox, { backgroundColor: t.wash }]}>
                       {topic.trap_2026_note ? (
                         <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>
-                          2026 Trap: {topic.trap_2026_note}
+                          Study note (unverified): {topic.trap_2026_note}
                         </Text>
                       ) : null}
                       {topic.course_guidance ? (
@@ -731,7 +731,7 @@ export default function SubjectsScreen() {
                   style={styles.flex1}
                 >
                   <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-                    {bb.category.replace('_', '/')} · {bb.repeat_tier === 'EDITORIAL_2026' ? '2026 Editorial' : bb.repeat_tier === 'HIGH_TRAP' ? 'High Trap' : 'Top 200'}
+                    {bb.category.replace('_', '/')} · Curated
                   </Text>
                   <Text style={[SWISS_TYPE.blockTitle, { color: t.text }]}>{bb.term}</Text>
                   {isOpen ? (
@@ -799,7 +799,7 @@ export default function SubjectsScreen() {
                 style={[styles.atlasCard, idx > 0 && { borderTopWidth: RULE_WIDTH, borderTopColor: t.line }]}
               >
                 <Text style={[SWISS_TYPE.eyebrow, { color: t.rose }]}>
-                  {q.pyq_exam.toUpperCase()} {q.pyq_year} · {(q.question_format ?? 'SINGLE').replace('_', ' ')} · {q.difficulty}
+                  PRACTICE · {(q.question_format ?? 'SINGLE').replace('_', ' ')} · {q.difficulty}
                 </Text>
                 <RichQuestionStem stem={q.stem} />
                 <View style={{ borderLeftWidth: 3, borderLeftColor: t.ink, paddingLeft: 10, marginTop: 4 }}>

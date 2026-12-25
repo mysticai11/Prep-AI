@@ -343,7 +343,7 @@ export function CbtPyqMockModal({
                 Choose a Practice Test
               </Text>
               <Text style={[SWISS_TYPE.body, { color: t.soft }]}>
-                {availableQuestions.length} past exam questions saved offline for {ws?.name}.
+                {availableQuestions.length} practice questions saved offline for {ws?.name}.
               </Text>
               <View style={[styles.rowGap, { flexWrap: 'wrap' }]}>
                 {(

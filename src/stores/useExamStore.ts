@@ -12,6 +12,7 @@ import {
   isDatabaseSeeded,
   loadFullBackupData,
   loadFullSnapshot,
+  applyPhase2HonestySync,
   restoreFullSnapshot,
   seedInitialDatabase,
   setPref,
@@ -297,6 +298,12 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       atlasChapters: ATLAS_CHAPTERS_V4,
       blackbookItems: BLACKBOOK_ITEMS_V4,
     });
+
+    // One-time Phase 2 content honesty sync for existing installs (preserves user progress & customizations)
+    if (getPref('phase2_honesty_sync_v1', '0') !== '1') {
+      applyPhase2HonestySync();
+      setPref('phase2_honesty_sync_v1', '1');
+    }
 
     // One-time Smart Merge upgrade to Progressive 60–120d Curriculum (keeps every DONE block!)
     const compiledFlag = getPref('v4_progressive_compiled', '0');

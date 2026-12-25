@@ -137,7 +137,7 @@ function pq(
     workspace_ids_json: ws,
     subject,
     canonical_topic_id: topicId,
-    pyq_exam: 'Kuon 2026 Set',
+    pyq_exam: 'Practice',
     pyq_year: 2026,
     difficulty,
     stem,

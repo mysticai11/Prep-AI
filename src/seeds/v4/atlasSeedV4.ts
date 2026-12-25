@@ -149,8 +149,8 @@ export const ATLAS_CHAPTERS_V4: DbAtlasChapterRow[] = [
     workspace_ids_json: JK,
     subject: 'GK & J&K',
     canonical_topic_id: 't_gk_jk_cult',
-    title: 'J&K History Timeline, Dances & 25 GI Tags',
-    tag_label: '8 Qs · 3/3',
+    title: 'J&K History Timeline, Dances & Key GI Tags (count unverified)',
+    tag_label: 'Study note',
     high_yield_rank: 3,
     markdown_body: [
       '• Dynasty Order: Maurya → Kushana → Karkota (Lalitaditya, Martand) → Utpala (Avantivarman) → Lohara (Kalhana, Rajatarangini 1148 CE) → Shah Mir (1339, Zain-ul-Abidin) → Mughal → Afghan → Sikh → Dogra',
@@ -168,7 +168,7 @@ export const ATLAS_CHAPTERS_V4: DbAtlasChapterRow[] = [
     tag_label: 'NT/Patwari',
     high_yield_rank: 4,
     markdown_body: [
-      '• Land Units: 1 Kanal = 20 Marlas · 1 Acre = 8 Kanals = 160 Marlas · 1 Jareeb = 4 Kanals · 1 Karam = 5.5 ft · 1 Marla = 9 Sq. Karam',
+      '• Land Units: 1 Kanal = 20 Marlas · 1 Acre = 8 Kanals = 160 Marlas · 1 Jareeb = 4 Kanals · 1 Karam = 5.5 ft (Jammu) / 5 ft (Kashmir) · 1 Marla = 9 Sq. Karam',
       '• Crucial Split: Jammu 1 Marla = 272.25 sq ft (5,445 sq ft/Kanal) · Kashmir 1 Marla = 225 sq ft (4,500 sq ft/Kanal)',
       '• Key Records: Jamabandi (4-yr RoR, 12 cols) · Khasra Girdawari (Kharif Oct 1 / Rabi Apr 1) · Intiqal (Mutation attestation) · Shajra (map) · Shajra Nasb (family tree)',
       '• Holdings & Land Classes: Khewat (owners) · Khatauni (cultivators) · Tatima (sub-division) · Fard (extract) · Banjar Jadid (4 harvests fallow) · Banjar Kadim (older fallow) · Gair-Mumkin (uncultivable)',

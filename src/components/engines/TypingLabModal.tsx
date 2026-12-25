@@ -174,7 +174,7 @@ export function TypingLabModal({
                       <Text
                         style={[
                           styles.pillText,
-                          { color: active ? '#FFFFFF' : t.text },
+                          { color: active ? t.paper : t.text },
                         ]}
                       >
                         {src}
@@ -223,7 +223,7 @@ export function TypingLabModal({
                       <Text
                         style={[
                           styles.pillText,
-                          { color: active ? '#FFFFFF' : t.text },
+                          { color: active ? t.paper : t.text },
                         ]}
                       >
                         {label}
@@ -329,7 +329,7 @@ export function TypingLabModal({
               disabled={saving}
               style={[styles.saveBtn, { backgroundColor: t.ink, opacity: saving ? 0.6 : 1 }]}
             >
-              <Text style={styles.saveText}>Save Typing Score</Text>
+              <Text style={[styles.saveText, { color: t.paper }]}>Save Typing Score</Text>
             </Pressable>
 
             {/* History List */}
@@ -487,7 +487,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveText: { fontFamily: ANEK_FONTS.bold, fontSize: 14, color: '#FFFFFF' },
+  saveText: { fontFamily: ANEK_FONTS.bold, fontSize: 14 },
   historyHeader: {
     borderTopWidth: RULE_WIDTH,
     paddingTop: 14,

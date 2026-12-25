@@ -1284,3 +1284,48 @@ export function restoreFullSnapshot(data: NormalizedBackupData): void {
   const db = getDatabase();
   executeAtomicRestore(db, data);
 }
+
+/**
+ * One-time idempotent Phase 2 honesty sync for existing installs:
+ * - Relabels synthetic pyq_exam tags to 'Practice'
+ * - Fixes GK & J&K cheat_sheet '25 GI Tags:' -> 'Key GI Tags (count unverified):'
+ * - Refreshes read-only atlas_chapters 'at_jk_gi_hist' & 'at_nt_revenue'
+ * - Preserves all user progress, custom topics, and customized rows (is_customized = 1)
+ */
+export function applyPhase2HonestySync(): void {
+  const db = getDatabase();
+  db.withTransactionSync(() => {
+    db.runSync(
+      `UPDATE pyq_questions
+       SET pyq_exam = 'Practice'
+       WHERE pyq_exam IN ('Kuon 2026 Set', 'JKSSB JA Trend', 'JKSSB Multi-Stmt', 'JKSSB NT Spec', 'JKSSB NT/SI', 'JKP SI / SSC');`,
+    );
+    db.runSync(
+      `UPDATE cheat_sheets
+       SET markdown_content = REPLACE(markdown_content, '25 GI Tags:', 'Key GI Tags (count unverified):')
+       WHERE subject_id = 'GK & J&K' AND markdown_content LIKE '%25 GI Tags:%';`,
+    );
+    db.runSync(
+      `UPDATE atlas_chapters
+       SET title = 'J&K History Timeline, Dances & Key GI Tags (count unverified)',
+           tag_label = 'Study note'
+       WHERE id = 'at_jk_gi_hist';`,
+    );
+    db.runSync(
+      `UPDATE atlas_chapters
+       SET markdown_body = REPLACE(markdown_body, '1 Karam = 5.5 ft · 1 Marla = 9 Sq. Karam', '1 Karam = 5.5 ft (Jammu) / 5 ft (Kashmir) · 1 Marla = 9 Sq. Karam')
+       WHERE id = 'at_nt_revenue' AND markdown_body LIKE '%1 Karam = 5.5 ft · 1 Marla = 9 Sq. Karam%';`,
+    );
+    db.runSync(
+      `UPDATE canonical_topics
+       SET pyq_frequency_label = 'Unverified (MS Office combined)'
+       WHERE id = 't_comp_office' AND COALESCE(is_customized, 0) = 0 AND COALESCE(is_custom, 0) = 0;`,
+    );
+    db.runSync(
+      `UPDATE canonical_topics
+       SET pyq_frequency_label = 'Unverified'
+       WHERE pyq_frequency_label IN ('6 Qs · 3/3 papers', '4 Qs · 3/3 papers')
+         AND COALESCE(is_customized, 0) = 0 AND COALESCE(is_custom, 0) = 0;`,
+    );
+  });
+}

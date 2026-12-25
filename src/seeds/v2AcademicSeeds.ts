@@ -580,7 +580,7 @@ export function buildV2SeedSnapshot(): FullSqliteSnapshot {
       subject_id: 'GK & J&K',
       updated_at: now,
       markdown_content:
-        '• J&K Reorg Act 2019 (Act 34, 9 Aug 2019; effective 31 Oct 2019): Sec 3 Ladakh UT, Sec 4 J&K UT, Sec 6/8 4 RS seats, Sec 10 5+1 LS seats, Sec 14 Assembly 114 (90 elected: 7 SC, 9 ST + 24 PoJK); Sec 15A/15B (2023 Amend): 2 Kashmiri migrants + 1 PoJK displaced\n• 4 J&K UT National Parks (Hemis is in Ladakh!): Dachigam (Hangul), Kishtwar (Snow Leopard), Kazinag (Markhor), City Forest/Salim Ali\n• Hydro: Chenab (Salal 690MW, Dul Hasti 390MW, Baglihar 900MW, Ratle 850MW); Jhelum (Uri 480MW)\n• 25 GI Tags: Kani Shawl (1st), Kashmir Saffron (2020), Basohli Painting (1st Jammu), Mushqbudji Rice, Bhaderwah Rajmash, Ramban Sulai Honey, Udhampur Kaladi\n• Treaty of Amritsar: 16 March 1846 (Gulab Singh, 75 lakh rupees)',
+        '• J&K Reorg Act 2019 (Act 34, 9 Aug 2019; effective 31 Oct 2019): Sec 3 Ladakh UT, Sec 4 J&K UT, Sec 6/8 4 RS seats, Sec 10 5+1 LS seats, Sec 14 Assembly 114 (90 elected: 7 SC, 9 ST + 24 PoJK); Sec 15A/15B (2023 Amend): 2 Kashmiri migrants + 1 PoJK displaced\n• 4 J&K UT National Parks (Hemis is in Ladakh!): Dachigam (Hangul), Kishtwar (Snow Leopard), Kazinag (Markhor), City Forest/Salim Ali\n• Hydro: Chenab (Salal 690MW, Dul Hasti 390MW, Baglihar 900MW, Ratle 850MW); Jhelum (Uri 480MW)\n• Key GI Tags (count unverified): Kani Shawl (1st), Kashmir Saffron (2020), Basohli Painting (1st Jammu), Mushqbudji Rice, Bhaderwah Rajmash, Ramban Sulai Honey, Udhampur Kaladi\n• Treaty of Amritsar: 16 March 1846 (Gulab Singh, 75 lakh rupees)',
     },
     {
       subject_id: 'English',

@@ -63,7 +63,7 @@ export function FullSyllabusLedger({
       {/* Exam Blueprint Header Strip */}
       <View style={[styles.blueprint, { borderBottomColor: t.rule, backgroundColor: t.wash }]}>
         <Text style={[SWISS_TYPE.eyebrow, { color: t.rose }]}>
-          OFFICIAL EXAM BLUEPRINT · {workspace.name.toUpperCase()}
+          STUDY BLUEPRINT (UNVERIFIED) · {workspace.name.toUpperCase()}
         </Text>
         <View style={styles.bpGrid}>
           <View style={[styles.bpCell, { borderColor: t.rule }]}>
@@ -90,7 +90,7 @@ export function FullSyllabusLedger({
         <Text style={[SWISS_TYPE.meta, { color: t.text, marginTop: 4 }]}>
           {lockLabel}
           {workspace.typing_benchmark_wpm > 0
-            ? `  ·  Typing Gate: ${workspace.typing_benchmark_wpm} WPM (≥95% acc)`
+            ? `  ·  Typing: ${workspace.typing_benchmark_wpm} WPM (accuracy rule unverified)`
             : '  ·  No typing gate'}
         </Text>
       </View>
