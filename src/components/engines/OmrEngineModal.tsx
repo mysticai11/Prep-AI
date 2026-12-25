@@ -324,7 +324,7 @@ export function OmrEngineModal({
                     backgroundColor: shiftDiff === d ? t.ink : 'transparent',
                   }}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 11, color: shiftDiff === d ? '#FFFFFF' : t.text }}>
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 11, color: shiftDiff === d ? t.onInk : t.text }}>
                     {d}
                   </Text>
                 </Pressable>

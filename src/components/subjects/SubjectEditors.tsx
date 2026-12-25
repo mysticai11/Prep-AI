@@ -67,7 +67,7 @@ export function CustomizeSubjectSheet({
                   },
                 ]}
               >
-                <Text style={[styles.segText, { color: active ? '#FFFFFF' : t.text }]}>
+                <Text style={[styles.segText, { color: active ? t.onInk : t.text }]}>
                   {label}
                 </Text>
               </Pressable>
@@ -282,7 +282,7 @@ export function TopicEditorSheet({
                     { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
                   ]}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                     {sub}
                   </Text>
                 </Pressable>
@@ -480,7 +480,7 @@ export function StudyBlockEditorSheet({
                     { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
                   ]}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                     {sub}
                   </Text>
                 </Pressable>

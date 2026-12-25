@@ -1566,6 +1566,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         courseClasses: snap.courseClasses ?? [],
         toastMessage: `Restored backup cleanly (v${validated.data.sourceVersion}).`,
       });
+      get().rebuildSearchIndex();
       return { ok: true, message: 'Restored backup cleanly.' };
     } catch {
       return {

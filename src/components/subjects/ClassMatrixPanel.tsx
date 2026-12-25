@@ -327,7 +327,7 @@ export function ClassMatrixPanel({
                     }
                     style={[styles.pillBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
                   >
-                    <Text style={[styles.pillText, { color: '#FFFFFF' }]}>Open</Text>
+                    <Text style={[styles.pillText, { color: t.onInk }]}>Open</Text>
                   </Pressable>
                 ) : null}
               </View>

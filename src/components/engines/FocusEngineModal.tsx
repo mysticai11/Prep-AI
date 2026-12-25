@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import * as ImagePicker from 'expo-image-picker';
+import { pickAndPersistMistakePhoto } from '../../core/native/sfxAndPdf';
 import { useKeepAwake } from 'expo-keep-awake';
 import type { DbStudyBlockRow } from '../../db/repository';
 import type { ErrorBucket } from '../../core/scoring';
@@ -205,8 +205,8 @@ export function FocusEngineModal({
   };
 
   const handlePickPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
-    if (!res.canceled && res.assets[0]) setMPhotoUri(res.assets[0].uri);
+    const res = await pickAndPersistMistakePhoto();
+    if (res) setMPhotoUri(res.uri);
   };
 
   const handleSaveMistake = () => {
@@ -245,13 +245,13 @@ export function FocusEngineModal({
                 onPress={() => setShowPrime((p) => !p)}
                 style={[styles.pill, { borderColor: ruleCol, backgroundColor: showPrime ? t.rose : 'transparent' }]}
               >
-                <Text style={[styles.pillText, { color: showPrime ? '#FFFFFF' : fg }]}>2Q warm-up</Text>
+                <Text style={[styles.pillText, { color: showPrime ? t.onRose : fg }]}>2Q warm-up</Text>
               </Pressable>
               <Pressable
                 onPress={() => setReplayEnabled((r) => !r)}
                 style={[styles.pill, { borderColor: ruleCol, backgroundColor: replayEnabled ? t.ink : 'transparent' }]}
               >
-                <Text style={[styles.pillText, { color: replayEnabled ? '#FFFFFF' : fg }]}>Eye rest</Text>
+                <Text style={[styles.pillText, { color: replayEnabled ? t.onInk : fg }]}>Eye rest</Text>
               </Pressable>
               <Pressable
                 onPress={() => setZenDim((z) => !z)}
@@ -431,7 +431,7 @@ export function FocusEngineModal({
                             { borderColor: ruleCol, backgroundColor: mBucket === b.key ? t.rose : 'transparent' },
                           ]}
                         >
-                          <Text style={[styles.pillText, { color: mBucket === b.key ? '#FFFFFF' : fg }]}>
+                          <Text style={[styles.pillText, { color: mBucket === b.key ? t.onInk : fg }]}>
                             {b.label}
                           </Text>
                         </Pressable>

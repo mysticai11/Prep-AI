@@ -129,7 +129,7 @@ export function GlobalSearchModal({
                     { borderColor: t.rule, backgroundColor: active ? t.ink : 'transparent' },
                   ]}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                     {k.label}
                   </Text>
                 </Pressable>
@@ -166,7 +166,7 @@ export function GlobalSearchModal({
                 Instant Offline Vault Search (SQLite FTS5)
               </Text>
               <Text style={[SWISS_TYPE.body, { color: t.soft }]}>
-                Searches ~96 topics, 27 Reference Atlas chapters, 320+ Blackbook words/idioms, and 200+ post-2024 PYQs with zero internet.
+                Searches topics, 30 study note chapters, 320 vocab items, and 267 practice questions saved offline.
               </Text>
             </View>
           ) : hits.length === 0 ? (

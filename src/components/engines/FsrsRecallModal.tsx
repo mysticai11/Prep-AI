@@ -100,7 +100,7 @@ export function FsrsRecallModal({
                   },
                 ]}
               >
-                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? '#FFFFFF' : t.text }}>
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                   {m.label}
                 </Text>
               </Pressable>

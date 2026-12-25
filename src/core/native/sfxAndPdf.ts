@@ -106,6 +106,31 @@ export async function pickAndPersistTypingScreenshot(): Promise<{ uri: string; n
 }
 
 /**
+ * Picks a mistake photo inside Focus Mode and copies it into persistent
+ * `${documentDirectory}mistake-photos/` so Android cache cleanup cannot delete it.
+ */
+export async function pickAndPersistMistakePhoto(): Promise<{ uri: string; name: string } | null> {
+  try {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.75,
+    });
+    if (res.canceled || !res.assets[0]) return null;
+    const asset = res.assets[0];
+    const dir = `${FileSystem.documentDirectory}mistake-photos/`;
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    const rawExt = (asset.fileName || asset.uri).split('.').pop()?.split('?')[0]?.toLowerCase() ?? 'jpg';
+    const ext = /^(jpg|jpeg|png|webp)$/.test(rawExt) ? rawExt : 'jpg';
+    const name = `mistake_${Date.now()}.${ext}`;
+    const dest = `${dir}${name}`;
+    await FileSystem.copyAsync({ from: asset.uri, to: dest });
+    return { uri: dest, name };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Opens a persisted local PDF on Android via content URI + shows a "Jump to p.XX"
  * prompt because external Android PDF viewers often ignore `#page=` URI fragments.
  */

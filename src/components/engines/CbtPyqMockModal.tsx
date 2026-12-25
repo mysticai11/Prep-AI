@@ -364,7 +364,7 @@ export function CbtPyqMockModal({
                       },
                     ]}
                   >
-                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 11, color: formatPick === key ? '#FFFFFF' : t.text }}>
+                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 11, color: formatPick === key ? t.onInk : t.text }}>
                       {lbl}
                     </Text>
                   </Pressable>
@@ -638,7 +638,7 @@ export function CbtPyqMockModal({
                     style={{
                       fontFamily: ANEK_FONTS.bold,
                       fontSize: 12,
-                      color: markedSet[curQ.id] ? '#FFFFFF' : t.rose,
+                      color: markedSet[curQ.id] ? t.onRose : t.rose,
                     }}
                   >
                     Mark P2
@@ -659,7 +659,7 @@ export function CbtPyqMockModal({
                   onPress={() => setCurIdx((i) => Math.min(deck.length - 1, i + 1))}
                   style={[styles.navBtn, { backgroundColor: t.ink, borderColor: t.ink }]}
                 >
-                  <Text style={[styles.btnText, { color: '#FFFFFF' }]}>Next →</Text>
+                  <Text style={[styles.btnText, { color: t.onInk }]}>Next →</Text>
                 </Pressable>
               ) : (
                 <Pressable

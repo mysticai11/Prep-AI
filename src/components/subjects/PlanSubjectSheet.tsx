@@ -133,7 +133,7 @@ export function PlanSubjectSheet({
                     style={{
                       fontFamily: ANEK_FONTS.bold,
                       fontSize: 13,
-                      color: active ? '#FFFFFF' : t.text,
+                      color: active ? t.onInk : t.text,
                     }}
                   >
                     {sub}
@@ -167,7 +167,7 @@ export function PlanSubjectSheet({
                     },
                   ]}
                 >
-                  <Text style={[styles.segText, { color: active ? '#FFFFFF' : t.text }]}>
+                  <Text style={[styles.segText, { color: active ? t.onInk : t.text }]}>
                     {label}
                   </Text>
                 </Pressable>
