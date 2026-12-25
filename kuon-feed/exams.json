@@ -7,12 +7,12 @@
     "applyTo": null,
     "writtenWindow": null,
     "skillTestWindow": null,
-    "writtenMarks": null,
-    "negativeFraction": null,
-    "skillMarks": null,
-    "typingRule": null,
+    "writtenMarks": 80,
+    "negativeFraction": 0.25,
+    "skillMarks": 20,
+    "typingRule": "35 wpm, 90% accuracy (owner confirmed 2026-12-25)",
     "verifyAt": "jkssb.nic.in",
     "checkedOn": "2026-12-25",
-    "confidence": "unverified — confirm directly from official notification PDF on jkssb.nic.in"
+    "confidence": "marks/negative/90% accuracy confirmed by owner; advt/dates still pending official notification PDF"
   }
 ]
