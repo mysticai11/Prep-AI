@@ -362,7 +362,7 @@ export function ClassMatrixPanel({
                           style={{
                             fontFamily: ANEK_FONTS.semibold,
                             fontSize: 12,
-                            color: active ? '#FFFFFF' : t.text,
+                            color: active ? t.onInk : t.text,
                           }}
                         >
                           {topicTitleById[tp.id] ?? tp.title}

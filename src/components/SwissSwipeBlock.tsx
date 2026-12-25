@@ -21,6 +21,9 @@ const SWIPE_THRESHOLD = 72;
 export function SwissSwipeBlock({
   block,
   isNext,
+  subtopics = [],
+  subtopicsDone = [],
+  onToggleSubtopic,
   onPressBlock,
   onStartFocus,
   onToggleDone,
@@ -28,6 +31,9 @@ export function SwissSwipeBlock({
 }: {
   block: DbStudyBlockRow;
   isNext: boolean;
+  subtopics?: string[];
+  subtopicsDone?: string[];
+  onToggleSubtopic?: (sub: string) => void;
   onPressBlock: () => void;
   onStartFocus: () => void;
   onToggleDone: (originY?: number) => void;
@@ -36,11 +42,11 @@ export function SwissSwipeBlock({
   const t = useTokens();
   const reduced = useReducedMotion();
   const translateX = useSharedValue(0);
+  const [expanded, setExpanded] = React.useState(false);
 
   const isDone = block.status === 'DONE';
-  const bg = isDone ? t.donebg : isNext ? t.nextBg : t.paper;
-  const fg = isDone ? t.doneFg : isNext ? t.nextFg : t.text;
-  const subFg = isDone || isNext ? 'rgba(255,255,255,0.82)' : t.soft;
+  const railColor = isDone ? t.donebg : isNext ? t.rose : t.line;
+  const doneSubCount = subtopics.filter((s) => subtopicsDone.includes(s)).length;
 
   const fireDone = (originY?: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
@@ -53,7 +59,7 @@ export function SwissSwipeBlock({
   };
 
   const pan = Gesture.Pan()
-    .activeOffsetX([-16, 16])
+    .activeOffsetX([-18, 18])
     .failOffsetY([-10, 10])
     .onUpdate((e) => {
       translateX.value = Math.max(-108, Math.min(108, e.translationX));
@@ -81,9 +87,7 @@ export function SwissSwipeBlock({
       style={[
         styles.outer,
         {
-          flexGrow: Math.max(20, block.mins),
-          minHeight: isNext ? 184 : 84,
-          borderBottomColor: t.rule,
+          borderBottomColor: t.line,
           backgroundColor: t.wash,
         },
       ]}
@@ -94,56 +98,142 @@ export function SwissSwipeBlock({
       </View>
 
       <GestureDetector gesture={pan}>
-        <Animated.View style={[styles.block, { backgroundColor: bg }, animStyle]}>
-          <Pressable onPress={onPressBlock} style={styles.row}>
-            <View style={styles.contentCol}>
-              <Text style={[SWISS_TYPE.meta, { color: subFg }]}>
-                {block.subject} · {block.mins}m
-                {block.pushed_from_day ? ` · from Day ${block.pushed_from_day}` : ''}
-              </Text>
-              <Text style={[SWISS_TYPE.blockTitle, { color: fg, marginTop: 4 }]}>
-                {block.title}
-              </Text>
-              {isNext ? (
-                <SpringPressable
-                  scaleTo={0.95}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
-                    onStartFocus();
-                  }}
-                  style={[styles.startPill, { backgroundColor: t.startPillBg }]}
+        <Animated.View style={[styles.surface, { backgroundColor: t.paper }, animStyle]}>
+          {/* 4dp Calm Editorial Left Accent Rail */}
+          <View style={[styles.accentRail, { backgroundColor: railColor }]} />
+
+          <View style={styles.body}>
+            <View style={styles.topRow}>
+              <Pressable onPress={onPressBlock} style={styles.contentCol}>
+                <Text style={[SWISS_TYPE.meta, { color: isNext ? t.rose : t.soft }]}>
+                  {isNext ? 'UP NEXT · ' : isDone ? 'DONE · ' : ''}
+                  {block.subject} · {block.mins}m
+                  {block.pushed_from_day ? ` · from Day ${block.pushed_from_day}` : ''}
+                </Text>
+                <Text
+                  style={[
+                    styles.title,
+                    {
+                      color: isDone ? t.soft : t.text,
+                      textDecorationLine: isDone ? 'line-through' : 'none',
+                    },
+                  ]}
                 >
-                  <Text style={[styles.startPillText, { color: t.startPillFg }]}>
-                    Start timer
-                  </Text>
-                </SpringPressable>
-              ) : null}
+                  {block.title}
+                </Text>
+              </Pressable>
+
+              {/* 48x48dp accessible hit target */}
+              <SpringPressable
+                scaleTo={0.86}
+                onPress={(e) => fireDone(e.nativeEvent.pageY)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isDone }}
+                accessibilityLabel={`Mark ${block.title} complete`}
+                style={styles.checkHit}
+              >
+                <View
+                  style={[
+                    styles.checkRing,
+                    {
+                      borderColor: isDone ? t.donebg : isNext ? t.rose : t.rule,
+                      backgroundColor: isDone ? t.donebg : 'transparent',
+                    },
+                  ]}
+                >
+                  {isDone ? (
+                    <Text style={[styles.checkGlyph, { color: t.onDone }]}>✓</Text>
+                  ) : null}
+                </View>
+              </SpringPressable>
             </View>
 
-            {/* Right-aligned 44x44dp hit target with 28dp 2dp-stroke ring */}
-            <SpringPressable
-              scaleTo={0.86}
-              onPress={(e) => fireDone(e.nativeEvent.pageY)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: isDone }}
-              accessibilityLabel={`Mark ${block.title} complete`}
-              style={styles.checkHit}
-            >
-              <View
+            {/* Clear Calm Action Row */}
+            <View style={styles.actionRow}>
+              <SpringPressable
+                scaleTo={0.95}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                  onStartFocus();
+                }}
                 style={[
-                  styles.checkRing,
-                  {
-                    borderColor: isDone || isNext ? '#FFFFFF' : t.rule,
-                    backgroundColor: isDone ? '#FFFFFF' : 'transparent',
-                  },
+                  styles.timerBtn,
+                  isNext
+                    ? { backgroundColor: t.rose, borderColor: t.rose }
+                    : { backgroundColor: 'transparent', borderColor: t.rule },
                 ]}
               >
-                {isDone ? (
-                  <View style={[styles.checkDot, { backgroundColor: t.donebg }]} />
-                ) : null}
+                <Text
+                  style={[
+                    styles.timerBtnText,
+                    { color: isNext ? t.onRose : t.text },
+                  ]}
+                >
+                  ▶ Timer
+                </Text>
+              </SpringPressable>
+
+              {subtopics.length > 0 ? (
+                <Pressable
+                  onPress={() => setExpanded((v) => !v)}
+                  hitSlop={8}
+                  style={styles.metaBtn}
+                >
+                  <Text style={[SWISS_TYPE.meta, { color: t.ink }]}>
+                    {expanded ? 'Hide topics ▲' : `Subtopics (${doneSubCount}/${subtopics.length}) ▼`}
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              <Pressable onPress={firePush} hitSlop={8} style={styles.pushBtn}>
+                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Tomorrow →</Text>
+              </Pressable>
+            </View>
+
+            {/* Optional Inline Checkable Subtopics */}
+            {expanded && subtopics.length > 0 ? (
+              <View style={[styles.subList, { borderTopColor: t.line }]}>
+                {subtopics.map((st) => {
+                  const checked = subtopicsDone.includes(st);
+                  return (
+                    <Pressable
+                      key={st}
+                      onPress={() => onToggleSubtopic?.(st)}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked }}
+                      style={styles.subRow}
+                    >
+                      <View
+                        style={[
+                          styles.subBox,
+                          {
+                            borderColor: checked ? t.donebg : t.rule,
+                            backgroundColor: checked ? t.donebg : 'transparent',
+                          },
+                        ]}
+                      >
+                        {checked ? (
+                          <Text style={[styles.subCheck, { color: t.onDone }]}>✓</Text>
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[
+                          SWISS_TYPE.body,
+                          {
+                            flex: 1,
+                            color: checked ? t.soft : t.text,
+                            textDecorationLine: checked ? 'line-through' : 'none',
+                          },
+                        ]}
+                      >
+                        {st}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
-            </SpringPressable>
-          </Pressable>
+            ) : null}
+          </View>
         </Animated.View>
       </GestureDetector>
     </View>
@@ -152,59 +242,60 @@ export function SwissSwipeBlock({
 
 const styles = StyleSheet.create({
   outer: {
-    borderBottomWidth: RULE_WIDTH,
+    borderBottomWidth: 1,
     overflow: 'hidden',
     position: 'relative',
   },
   underlay: {
     position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+    inset: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
   },
   underText: {
     fontFamily: ANEK_FONTS.bold,
     fontSize: 13,
   },
-  block: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    justifyContent: 'center',
+  surface: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
   },
-  row: {
+  accentRail: {
+    width: 4,
+    flexShrink: 0,
+  },
+  body: {
+    flex: 1,
+    paddingLeft: 16,
+    paddingRight: 14,
+    paddingVertical: 16,
+    gap: 10,
+  },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
   contentCol: {
     flex: 1,
+    gap: 4,
   },
-  startPill: {
-    marginTop: 16,
-    height: 48,
-    borderRadius: 24,
-    paddingHorizontal: 24,
-    alignSelf: 'flex-start',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  startPillText: {
-    fontFamily: ANEK_FONTS.bold,
-    fontSize: 16,
-    letterSpacing: -0.2,
+  title: {
+    fontFamily: ANEK_FONTS.semibold,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
   },
   checkHit: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: -6,
+    marginRight: -6,
+    flexShrink: 0,
   },
   checkRing: {
     width: 28,
@@ -214,9 +305,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+  checkGlyph: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 15,
+    lineHeight: 17,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  timerBtn: {
+    borderWidth: RULE_WIDTH,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timerBtnText: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 13,
+    lineHeight: 16,
+  },
+  metaBtn: {
+    paddingVertical: 6,
+  },
+  pushBtn: {
+    marginLeft: 'auto',
+    paddingVertical: 6,
+  },
+  subList: {
+    borderTopWidth: 1,
+    paddingTop: 8,
+    gap: 4,
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+  },
+  subBox: {
+    width: 20,
+    height: 20,
+    borderWidth: RULE_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  subCheck: {
+    fontFamily: ANEK_FONTS.bold,
+    fontSize: 12,
+    lineHeight: 14,
   },
 });

@@ -174,7 +174,7 @@ export function TypingLabModal({
                       <Text
                         style={[
                           styles.pillText,
-                          { color: active ? t.paper : t.text },
+                          { color: active ? t.onInk : t.text },
                         ]}
                       >
                         {src}
@@ -223,7 +223,7 @@ export function TypingLabModal({
                       <Text
                         style={[
                           styles.pillText,
-                          { color: active ? t.paper : t.text },
+                          { color: active ? t.onInk : t.text },
                         ]}
                       >
                         {label}
@@ -329,7 +329,7 @@ export function TypingLabModal({
               disabled={saving}
               style={[styles.saveBtn, { backgroundColor: t.ink, opacity: saving ? 0.6 : 1 }]}
             >
-              <Text style={[styles.saveText, { color: t.paper }]}>Save Typing Score</Text>
+              <Text style={[styles.saveText, { color: t.onInk }]}>Save Typing Score</Text>
             </Pressable>
 
             {/* History List */}

@@ -83,7 +83,7 @@ function RootShell() {
               style={[styles.undoBtn, { backgroundColor: t.ink }]}
               hitSlop={8}
             >
-              <Text style={styles.undoText}>Undo</Text>
+              <Text style={[styles.undoText, { color: t.onInk }]}>Undo</Text>
             </Pressable>
           ) : null}
         </View>

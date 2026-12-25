@@ -22,9 +22,7 @@ import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../theme/tokens';
 const KINDS: Array<{ id: 'ALL' | SearchDocKind; label: string }> = [
   { id: 'ALL', label: 'All' },
   { id: 'TOPIC', label: 'Topics' },
-  { id: 'ATLAS', label: 'Atlas' },
-  { id: 'BLACKBOOK', label: 'Blackbook' },
-  { id: 'PYQ', label: 'PYQs' },
+  { id: 'ATLAS', label: 'Notes' },
 ];
 
 export function GlobalSearchModal({
@@ -166,7 +164,7 @@ export function GlobalSearchModal({
                 Instant Offline Vault Search (SQLite FTS5)
               </Text>
               <Text style={[SWISS_TYPE.body, { color: t.soft }]}>
-                Searches topics, 30 study note chapters, 320 vocab items, and 267 practice questions saved offline.
+                Searches your active syllabus topics, classes, and personal subject notes offline.
               </Text>
             </View>
           ) : hits.length === 0 ? (

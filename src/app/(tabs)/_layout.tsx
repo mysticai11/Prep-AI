@@ -7,7 +7,7 @@ import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { ANEK_FONTS, RULE_WIDTH } from '../../theme/tokens';
 
-const TAB_ORDER = ['index', 'plan', 'subjects', 'scores'] as const;
+const TAB_ORDER = ['index', 'subjects', 'drills'] as const;
 
 export default function TabsLayout() {
   const t = useTokens();
@@ -17,7 +17,7 @@ export default function TabsLayout() {
 
   const onTabFocus = (name: (typeof TAB_ORDER)[number]) => {
     const nextIdx = TAB_ORDER.indexOf(name);
-    if (nextIdx !== prevIdx.current) {
+    if (nextIdx !== -1 && nextIdx !== prevIdx.current) {
       const dir: 1 | -1 = nextIdx > prevIdx.current ? 1 : -1;
       prevIdx.current = nextIdx;
       Haptics.selectionAsync().catch(() => undefined);
@@ -36,14 +36,14 @@ export default function TabsLayout() {
           backgroundColor: t.paper,
           borderTopColor: t.rule,
           borderTopWidth: RULE_WIDTH,
-          height: 60 + insets.bottom,
-          paddingTop: 6,
+          height: 62 + insets.bottom,
+          paddingTop: 7,
           paddingBottom: Math.max(8, insets.bottom),
         },
         tabBarLabelStyle: {
           fontFamily: ANEK_FONTS.semibold,
-          fontSize: 12,
-          letterSpacing: -0.2,
+          fontSize: 12.5,
+          letterSpacing: -0.1,
         },
       }}
     >
@@ -54,21 +54,8 @@ export default function TabsLayout() {
           title: 'Today',
           tabBarIcon: ({ color }) => (
             <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-              <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth={1.8} />
-              <Path d="M12 7v5l3.5 2" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-            </Svg>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="plan"
-        listeners={{ focus: () => onTabFocus('plan') }}
-        options={{
-          title: 'Plan',
-          tabBarIcon: ({ color }) => (
-            <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-              <Rect x="3" y="4" width="18" height="17" stroke={color} strokeWidth={1.8} />
-              <Path d="M3 9h18M8 2v4M16 2v4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+              <Rect x="4" y="4" width="16" height="16" rx="2" stroke={color} strokeWidth={1.8} />
+              <Path d="M8 10h8M8 14h5" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
             </Svg>
           ),
         }}
@@ -77,27 +64,31 @@ export default function TabsLayout() {
         name="subjects"
         listeners={{ focus: () => onTabFocus('subjects') }}
         options={{
-          title: 'Subjects',
+          title: 'Syllabus',
           tabBarIcon: ({ color }) => (
             <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-              <Path d="M4 5h12a3 3 0 0 1 3 3v12H7a3 3 0 0 1-3-3V5z" stroke={color} strokeWidth={1.8} />
-              <Path d="M8 9h7M8 13h5" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+              <Path d="M5 4h11a3 3 0 0 1 3 3v13H7a2 2 0 0 1-2-2V4z" stroke={color} strokeWidth={1.8} />
+              <Path d="M9 8h6M9 12h6M9 16h4" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
             </Svg>
           ),
         }}
       />
       <Tabs.Screen
-        name="scores"
-        listeners={{ focus: () => onTabFocus('scores') }}
+        name="drills"
+        listeners={{ focus: () => onTabFocus('drills') }}
         options={{
-          title: 'Scores',
+          title: 'Drills',
           tabBarIcon: ({ color }) => (
             <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
-              <Path d="M4 19h16M6 15l4-4 3 3 5-6" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+              <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth={1.8} />
+              <Path d="M13 7l-3 5h4l-3 5" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
             </Svg>
           ),
         }}
       />
+      {/* Legacy routes kept hidden so deep links never crash */}
+      <Tabs.Screen name="plan" options={{ href: null }} />
+      <Tabs.Screen name="scores" options={{ href: null }} />
     </Tabs>
   );
 }
