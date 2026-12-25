@@ -5,6 +5,9 @@ export type DrillDeckId =
   | 'CUBES_31'
   | 'FRACTIONS_PCT'
   | 'ALPHABET_POS'
+  | 'NUMBER_SERIES'
+  | 'DIRECTION_ANGLES'
+  | 'CODING_SHIFT'
   | 'MS_SHORTCUTS'
   | 'PORTS_OSI'
   | 'JK_ONE_LINERS'
@@ -13,20 +16,19 @@ export type DrillDeckId =
 export interface DrillDeckMeta {
   id: DrillDeckId;
   label: string;
-  tag: string;
+  tag: 'Speed' | 'Reas';
 }
 
 export const DRILL_DECK_CATALOG: DrillDeckMeta[] = [
-  { id: 'MENTAL_MATHS', label: 'Mixed Maths', tag: 'PRNG' },
+  { id: 'MENTAL_MATHS', label: 'Mixed Maths', tag: 'Speed' },
   { id: 'TABLES_40', label: 'Tables 12–40', tag: 'Speed' },
   { id: 'SQUARES_40', label: 'Squares 1–40', tag: 'Speed' },
   { id: 'CUBES_31', label: 'Cubes 1–31', tag: 'Speed' },
-  { id: 'FRACTIONS_PCT', label: 'Fractions ↔ %', tag: 'Core' },
+  { id: 'FRACTIONS_PCT', label: 'Fractions ↔ %', tag: 'Speed' },
   { id: 'ALPHABET_POS', label: 'A=1..Z & Pairs', tag: 'Reas' },
-  { id: 'MS_SHORTCUTS', label: 'Excel / Office', tag: 'Comp' },
-  { id: 'PORTS_OSI', label: 'Ports & OSI', tag: 'Net' },
-  { id: 'JK_ONE_LINERS', label: 'J&K Rapid Fire', tag: 'UT GK' },
-  { id: 'POLITY_SCIENCE', label: 'Polity & NCERT', tag: 'GK/GS' },
+  { id: 'NUMBER_SERIES', label: 'Number Series', tag: 'Reas' },
+  { id: 'DIRECTION_ANGLES', label: 'Directions & Turns', tag: 'Reas' },
+  { id: 'CODING_SHIFT', label: 'Letter Shifts', tag: 'Reas' },
 ];
 
 export interface DrillCard {
@@ -58,7 +60,7 @@ function numOptions(ans: number, spread: number, randInt: (a: number, b: number)
 }
 
 export const STATIC_DRILL_DECKS: Record<
-  Exclude<DrillDeckId, 'MENTAL_MATHS' | 'TABLES_40' | 'SQUARES_40' | 'CUBES_31' | 'ALPHABET_POS'>,
+  'FRACTIONS_PCT' | 'MS_SHORTCUTS' | 'PORTS_OSI' | 'JK_ONE_LINERS' | 'POLITY_SCIENCE',
   DrillCard[]
 > = {
   FRACTIONS_PCT: [
@@ -202,6 +204,100 @@ export function generateDrillDeck(deckId: DrillDeckId, count = 12, seed = Date.n
         options: opts,
         correctIndex: opts.indexOf(String(pos)),
         explanation: `EJOTY anchor → ${ch} = ${pos}`,
+      };
+    });
+  }
+
+  if (deckId === 'NUMBER_SERIES') {
+    return Array.from({ length: count }, (_, i) => {
+      const kind = i % 3;
+      let seq: number[] = [];
+      let ans = 0;
+      let explanation = '';
+      if (kind === 0) {
+        const start = randInt(3, 25);
+        const step = randInt(4, 15);
+        seq = [start, start + step, start + step * 2, start + step * 3];
+        ans = start + step * 4;
+        explanation = `Constant difference +${step}: ${seq[3]} + ${step} = ${ans}`;
+      } else if (kind === 1) {
+        let cur = randInt(2, 18);
+        const d0 = randInt(2, 7);
+        const inc = randInt(2, 5);
+        seq = [cur];
+        for (let k = 0; k < 3; k++) {
+          cur += d0 + k * inc;
+          seq.push(cur);
+        }
+        const nextDiff = d0 + 3 * inc;
+        ans = cur + nextDiff;
+        explanation = `Rising gaps (+${d0}, +${d0 + inc}, +${d0 + 2 * inc}, +${nextDiff}): ${cur} + ${nextDiff} = ${ans}`;
+      } else {
+        const start = randInt(2, 12);
+        seq = [start];
+        let cur = start;
+        for (let k = 1; k <= 3; k++) {
+          cur += k * k;
+          seq.push(cur);
+        }
+        ans = cur + 16;
+        explanation = `Add consecutive squares (+1, +4, +9, +16): ${cur} + 16 = ${ans}`;
+      }
+      const opts = numOptions(ans, Math.max(8, Math.round(ans * 0.12)), randInt);
+      return {
+        id: `ns_${i}_${ans}`,
+        deckId,
+        prompt: `${seq.join(', ')}, ?`,
+        options: opts,
+        correctIndex: opts.indexOf(String(ans)),
+        explanation,
+      };
+    });
+  }
+
+  if (deckId === 'DIRECTION_ANGLES') {
+    const DIRS = ['North', 'East', 'South', 'West'] as const;
+    return Array.from({ length: count }, (_, i) => {
+      const startIdx = randInt(0, 3);
+      const cwDeg = [90, 180, 270][randInt(0, 2)];
+      const ccwDeg = [90, 180, 270][randInt(0, 2)];
+      const netSteps = (((cwDeg - ccwDeg) / 90) % 4 + 4) % 4;
+      const ans = DIRS[(startIdx + netSteps) % 4];
+      return {
+        id: `dir_${i}_${startIdx}_${cwDeg}_${ccwDeg}`,
+        deckId,
+        prompt: `Facing ${DIRS[startIdx]}. Turn ${cwDeg}° CW, then ${ccwDeg}° ACW. Now facing?`,
+        options: [...DIRS],
+        correctIndex: DIRS.indexOf(ans),
+        explanation: `Net turn: ${cwDeg - ccwDeg >= 0 ? `+${cwDeg - ccwDeg}` : cwDeg - ccwDeg}° CW from ${DIRS[startIdx]} → ${ans}`,
+      };
+    });
+  }
+
+  if (deckId === 'CODING_SHIFT') {
+    const shiftChar = (ch: string, delta: number) => {
+      const code = ch.charCodeAt(0) - 65;
+      return String.fromCharCode(65 + (((code + delta) % 26) + 26) % 26);
+    };
+    return Array.from({ length: count }, (_, i) => {
+      const shift = [2, 3, -2, -3, 4][randInt(0, 4)];
+      const letters = Array.from({ length: 3 }, () => String.fromCharCode(65 + randInt(0, 25))).join('');
+      const ans = letters.split('').map((c) => shiftChar(c, shift)).join('');
+      const pool = new Set<string>([ans]);
+      const altShifts = [shift + 1, shift - 1, -shift, shift + 2];
+      for (const alt of altShifts) {
+        if (pool.size >= 4) break;
+        pool.add(letters.split('').map((c) => shiftChar(c, alt)).join(''));
+      }
+      const opts = Array.from(pool).sort();
+      const label = shift > 0 ? `+${shift}` : `${shift}`;
+      return {
+        id: `cs_${i}_${letters}_${shift}`,
+        deckId,
+        prompt: `Apply ${label} letter shift to "${letters}":`,
+        options: opts,
+        correctIndex: opts.indexOf(ans),
+        explanation: `Each letter shifts ${label} positions (A=1..Z=26): ${letters} → ${ans}`,
       };
     });
   }

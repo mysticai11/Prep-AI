@@ -162,6 +162,9 @@ export interface DbTypingSessionRow {
   half_mistakes?: number;
   error_pct?: number;
   key_depressions?: number;
+  source_site?: string | null;
+  screenshot_uri?: string | null;
+  note?: string | null;
 }
 
 export interface DbTelemetrySessionRow {
@@ -733,8 +736,9 @@ export function insertTypingSessionRow(ts: DbTypingSessionRow): void {
   db.runSync(
     `INSERT OR REPLACE INTO typing_sessions
      (id, taken_at, mode, strict_no_backspace, net_wpm, accuracy, weak_keys_json,
-      eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions,
+      source_site, screenshot_uri, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       ts.id,
       ts.taken_at,
@@ -748,6 +752,9 @@ export function insertTypingSessionRow(ts: DbTypingSessionRow): void {
       ts.half_mistakes ?? 0,
       ts.error_pct ?? 0,
       ts.key_depressions ?? 0,
+      ts.source_site ?? null,
+      ts.screenshot_uri ?? null,
+      ts.note ?? null,
     ],
   );
 }
@@ -1252,6 +1259,9 @@ export function loadFullBackupData() {
       half_mistakes: ts.half_mistakes ?? 0,
       error_pct: ts.error_pct ?? 0,
       key_depressions: ts.key_depressions ?? 0,
+      source_site: ts.source_site ?? null,
+      screenshot_uri: ts.screenshot_uri ?? null,
+      note: ts.note ?? null,
     })),
     telemetrySessions: snap.telemetrySessions,
     subjectConfigs: snap.subjectConfigs ?? [],

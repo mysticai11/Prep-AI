@@ -43,8 +43,14 @@ export default function ScoresScreen() {
     [mockAttempts, activeWorkspaceId],
   );
   const latestMock = wsMocks.length > 0 ? wsMocks[wsMocks.length - 1] : null;
+  const numericTypingSessions = useMemo(
+    () => typingSessions.filter((s) => s.net_wpm > 0),
+    [typingSessions],
+  );
   const latestTyping =
-    typingSessions.length > 0 ? typingSessions[typingSessions.length - 1] : null;
+    numericTypingSessions.length > 0
+      ? numericTypingSessions[numericTypingSessions.length - 1]
+      : null;
 
   const autopsy = useMemo(
     () => computeAutopsySummary(wsMocks, ws?.pos_mark ?? 1, ws?.neg_mark ?? 0.25),
@@ -120,7 +126,7 @@ export default function ScoresScreen() {
           </View>
 
           <View style={styles.kpiHalf}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Wired typing WPM</Text>
+            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Latest typing WPM</Text>
             <Text style={[SWISS_TYPE.progressCount, { color: t.text, marginTop: 4 }]}>
               {latestTyping ? `${latestTyping.net_wpm}` : '—'}
             </Text>
@@ -138,7 +144,7 @@ export default function ScoresScreen() {
               ]}
             >
               {latestTyping && typingProjection
-                ? `${typingProjection.projectedMarksOutOf20.toFixed(1)}/20 · ${latestTyping.accuracy}%`
+                ? `${latestTyping.source_site ? `${latestTyping.source_site} · ` : ''}${typingProjection.projectedMarksOutOf20.toFixed(1)}/20 · ${latestTyping.accuracy}%`
                 : 'Min 35 WPM (95%)'}
             </Text>
           </View>
@@ -202,7 +208,7 @@ export default function ScoresScreen() {
               onPress={() => setShowTyping(true)}
               style={[styles.launchBtnOutline, { borderColor: t.rule }]}
             >
-              <Text style={[styles.launchOutlineText, { color: t.text }]}>Typing Test</Text>
+              <Text style={[styles.launchOutlineText, { color: t.text }]}>Log Typing Score</Text>
             </Pressable>
           ) : null}
           <Pressable

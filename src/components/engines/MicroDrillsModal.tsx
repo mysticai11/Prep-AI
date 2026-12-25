@@ -97,10 +97,10 @@ export function MicroDrillsModal({
         <View style={[styles.header, { borderBottomColor: t.rule }]}>
           <View style={styles.flex1}>
             <Text style={[SWISS_TYPE.headerTitle, { color: t.text }]}>
-              Quick Drills
+              Quick Grind
             </Text>
             <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
-              {secondsLeft}s left · {avgSec}s per question
+              Speed Maths & Fast Reasoning · {secondsLeft}s left · {avgSec}s/Q
             </Text>
           </View>
           <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>

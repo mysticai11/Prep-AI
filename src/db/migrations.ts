@@ -364,5 +364,17 @@ export function runMigrations(db: SQLiteDatabase): void {
         Date.now(),
       ]);
     });
+    current = 4;
+  }
+  if (current < 5) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'typing_sessions', 'source_site', 'TEXT');
+      addColumnIfMissing(db, 'typing_sessions', 'screenshot_uri', 'TEXT');
+      addColumnIfMissing(db, 'typing_sessions', 'note', 'TEXT');
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        5,
+        Date.now(),
+      ]);
+    });
   }
 }

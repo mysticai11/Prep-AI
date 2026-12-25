@@ -122,9 +122,9 @@ function seedRichUserDb(db: AdapterDb) {
   );
   db.runSync(
     `INSERT INTO typing_sessions
-     (id, taken_at, mode, strict_no_backspace, net_wpm, accuracy, weak_keys_json, eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    ['typ_1', 1798000005000, '10M', 1, 44.5, 96.2, '{"q":3}', 'SSC_DEST', 2, 3, 1.75, 2000],
+     (id, taken_at, mode, strict_no_backspace, net_wpm, accuracy, weak_keys_json, eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions, source_site, screenshot_uri, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['typ_1', 1798000005000, '10M', 1, 44.5, 96.2, '{"q":3}', 'SSC_DEST', 2, 3, 1.75, 2000, 'Monkeytype', 'file:///docs/typing-screenshots/typing_1.png', 'Wired USB'],
   );
   db.runSync(
     'INSERT INTO telemetry_sessions (id, started_at, ended_at, block_id, completion_hour, completed) VALUES (?, ?, ?, ?, ?, ?);',

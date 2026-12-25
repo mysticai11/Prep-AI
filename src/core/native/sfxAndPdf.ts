@@ -1,6 +1,7 @@
 import { createAudioPlayer } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { Alert, Linking, Platform } from 'react-native';
 
@@ -74,6 +75,31 @@ export async function pickAndPersistPdf(): Promise<{ uri: string; name: string }
     const dest = `${pdfDir}${Date.now()}_${safeName}`;
     await FileSystem.copyAsync({ from: asset.uri, to: dest });
     return { uri: dest, name: asset.name || safeName };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Picks a typing test result screenshot (e.g. Monkeytype / TypingClub) and copies it
+ * into persistent `${documentDirectory}typing-screenshots/` so cache cleanup never deletes it.
+ */
+export async function pickAndPersistTypingScreenshot(): Promise<{ uri: string; name: string } | null> {
+  try {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.85,
+    });
+    if (res.canceled || !res.assets[0]) return null;
+    const asset = res.assets[0];
+    const dir = `${FileSystem.documentDirectory}typing-screenshots/`;
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    const rawExt = (asset.fileName || asset.uri).split('.').pop()?.split('?')[0]?.toLowerCase() ?? 'jpg';
+    const ext = /^(jpg|jpeg|png|webp)$/.test(rawExt) ? rawExt : 'jpg';
+    const name = `typing_${Date.now()}.${ext}`;
+    const dest = `${dir}${name}`;
+    await FileSystem.copyAsync({ from: asset.uri, to: dest });
+    return { uri: dest, name };
   } catch {
     return null;
   }

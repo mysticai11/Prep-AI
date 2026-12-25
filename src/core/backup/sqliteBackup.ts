@@ -158,6 +158,9 @@ const TypingSessionSchema = z.object({
   half_mistakes: z.number().int().min(0).optional().default(0),
   error_pct: z.number().finite().min(0).optional().default(0),
   key_depressions: z.number().int().min(0).optional().default(0),
+  source_site: NullableString,
+  screenshot_uri: NullableString,
+  note: NullableString,
 });
 
 const TelemetrySessionSchema = z.object({
@@ -619,8 +622,9 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO typing_sessions
          (id, taken_at, mode, strict_no_backspace, net_wpm, accuracy, weak_keys_json,
-          eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          eval_profile, full_mistakes, half_mistakes, error_pct, key_depressions,
+          source_site, screenshot_uri, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           ts.id,
           ts.taken_at,
@@ -634,6 +638,9 @@ export function executeAtomicRestore(
           ts.half_mistakes,
           ts.error_pct,
           ts.key_depressions,
+          ts.source_site,
+          ts.screenshot_uri,
+          ts.note,
         ],
       );
     }

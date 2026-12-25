@@ -1340,9 +1340,13 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   logTypingSession: (row) => {
     insertTypingSessionRow(row);
+    const label =
+      row.net_wpm > 0
+        ? `Saved typing score (${row.net_wpm} WPM · ${row.accuracy}%).`
+        : `Saved typing screenshot (${row.source_site || 'Manual log'}).`;
     set((s) => ({
       typingSessions: [...s.typingSessions, row],
-      toastMessage: `Saved typing run (${row.net_wpm} WPM · ${row.accuracy}%).`,
+      toastMessage: label,
     }));
   },
 

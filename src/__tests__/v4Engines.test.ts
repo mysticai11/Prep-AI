@@ -94,14 +94,17 @@ describe('Kuon v4 Pure Core Engines', () => {
     expect(crammed.reps).toBe(hyper.reps);
   });
 
-  it('generates all 10 deterministic Morning Speed Gym decks', () => {
-    expect(DRILL_DECK_CATALOG.length).toBe(10);
+  it('loads only Speed Maths and Fast Reasoning decks in Quick Grind', () => {
+    expect(DRILL_DECK_CATALOG.length).toBe(9);
     for (const meta of DRILL_DECK_CATALOG) {
+      expect(['Speed', 'Reas']).toContain(meta.tag);
+      expect(['MS_SHORTCUTS', 'PORTS_OSI', 'JK_ONE_LINERS', 'POLITY_SCIENCE']).not.toContain(meta.id);
       const deck = generateDrillDeck(meta.id, 8, 12345);
       expect(deck.length).toBeGreaterThanOrEqual(8);
       for (const c of deck) {
         expect(c.options.length).toBe(4);
         expect(c.correctIndex).toBeGreaterThanOrEqual(0);
+        expect(c.correctIndex).toBeLessThan(4);
       }
     }
   });

@@ -348,7 +348,7 @@ export default function TodayScreen() {
             onPress={() => setDrillState({ visible: true, deck: 'TABLES_40' })}
             hitSlop={8}
           >
-            <Text style={[styles.inlineLink, { color: t.ink }]}>Drills</Text>
+            <Text style={[styles.inlineLink, { color: t.ink }]}>Quick Grind</Text>
           </Pressable>
           {dueRecallCount > 0 ? (
             <Pressable onPress={() => setShowRecall(true)} hitSlop={8}>
