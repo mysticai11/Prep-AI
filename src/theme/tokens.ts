@@ -13,6 +13,8 @@ export interface SwissTokens {
   donebg: string;
   onInk: string;
   onRose: string;
+  onDone: string;
+  onText: string;
   // Fixed semantic tokens across all 3 themes
   nextBg: '#B4265A';
   nextFg: '#FFFFFF';
@@ -36,6 +38,8 @@ export const LIGHT_SWISS: SwissTokens = {
   donebg: '#2B3FCB',
   onInk: '#FFFFFF',
   onRose: '#FFFFFF',
+  onDone: '#FFFFFF',
+  onText: '#FFFFFF',
   nextBg: '#B4265A',
   nextFg: '#FFFFFF',
   doneFg: '#FFFFFF',
@@ -58,6 +62,8 @@ export const MIDNIGHT_SWISS: SwissTokens = {
   donebg: '#2A3796',
   onInk: '#0B0F2A',
   onRose: '#0B0F2A',
+  onDone: '#FFFFFF',
+  onText: '#0B0F2A',
   nextBg: '#B4265A',
   nextFg: '#FFFFFF',
   doneFg: '#FFFFFF',
@@ -80,6 +86,8 @@ export const AMOLED_SWISS: SwissTokens = {
   donebg: '#2434A8',
   onInk: '#000000',
   onRose: '#000000',
+  onDone: '#FFFFFF',
+  onText: '#000000',
   nextBg: '#B4265A',
   nextFg: '#FFFFFF',
   doneFg: '#FFFFFF',
@@ -161,3 +169,26 @@ export const SWISS_TYPE = {
 } as const;
 
 export const RULE_WIDTH = 1.5;
+
+function hexToRelativeLuminance(hex: string): number {
+  const clean = hex.trim().replace(/^#/, '');
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean.slice(0, 6);
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const linear = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/**
+ * Pure WCAG 2.1 contrast ratio between two hex colors (1.0 .. 21.0).
+ */
+export function getContrastRatio(hexA: string, hexB: string): number {
+  const l1 = hexToRelativeLuminance(hexA);
+  const l2 = hexToRelativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}

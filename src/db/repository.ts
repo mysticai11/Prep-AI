@@ -27,6 +27,22 @@ export interface DbWorkspaceRow {
   sectional_locks_json?: string | null;
   section_weights_json?: string | null;
   urdu_paper2_enabled?: number;
+  is_custom?: number;
+  is_customized?: number;
+  source_filename?: string | null;
+  imported_at?: number | null;
+}
+
+export interface DbDrillSessionRow {
+  id: string;
+  date_iso: string;
+  deck_id: string;
+  taken_at: number;
+  correct_count: number;
+  total_count: number;
+  elapsed_sec: number;
+  avg_sec: number;
+  input_mode: 'MCQ' | 'KEYPAD';
 }
 
 export interface DbCanonicalTopicRow {
@@ -268,6 +284,7 @@ export interface FullSqliteSnapshot {
   blackbookItems?: DbBlackbookItemRow[];
   subjectConfigs?: DbSubjectConfigRow[];
   courseClasses?: DbCourseClassRow[];
+  drillSessions?: DbDrillSessionRow[];
 }
 
 export function isDatabaseSeeded(): boolean {
@@ -440,7 +457,7 @@ export function syncReferenceCatalog(
            SET name = ?, total_questions = ?, max_marks = ?, pos_mark = ?, neg_mark = ?,
                target_cutoff = ?, typing_benchmark_wpm = ?, subjects_json = ?,
                sectional_locks_json = ?, section_weights_json = ?
-           WHERE id = ?;`,
+           WHERE id = ? AND COALESCE(is_customized, 0) = 0 AND COALESCE(is_custom, 0) = 0;`,
           [
             w.name,
             w.total_questions,
@@ -543,6 +560,7 @@ export function loadFullSnapshot(): FullSqliteSnapshot {
     blackbookItems: db.getAllSync<DbBlackbookItemRow>('SELECT * FROM blackbook_items ORDER BY pass_level DESC, category ASC, term ASC;'),
     subjectConfigs: db.getAllSync<DbSubjectConfigRow>('SELECT * FROM subject_configs;'),
     courseClasses: db.getAllSync<DbCourseClassRow>('SELECT * FROM course_classes ORDER BY workspace_id ASC, subject_id ASC, class_number ASC;'),
+    drillSessions: db.getAllSync<DbDrillSessionRow>('SELECT * FROM drill_sessions ORDER BY taken_at DESC;'),
   };
 }
 
@@ -833,7 +851,7 @@ export function syncReferenceCatalogV4(params: {
 
     for (const wt of params.workspaceTopics) {
       db.runSync(
-        `INSERT OR REPLACE INTO workspace_topics (workspace_id, topic_id, is_delta, exam_weight)
+        `INSERT OR IGNORE INTO workspace_topics (workspace_id, topic_id, is_delta, exam_weight)
          VALUES (?, ?, ?, ?);`,
         [wt.workspace_id, wt.topic_id, wt.is_delta, wt.exam_weight],
       );
@@ -1217,6 +1235,10 @@ export function loadFullBackupData() {
       sectional_locks_json: w.sectional_locks_json ?? null,
       section_weights_json: w.section_weights_json ?? null,
       urdu_paper2_enabled: w.urdu_paper2_enabled ?? 0,
+      is_custom: w.is_custom ?? 0,
+      is_customized: w.is_customized ?? 0,
+      source_filename: w.source_filename ?? null,
+      imported_at: w.imported_at ?? null,
     })),
     canonicalTopics: snap.canonicalTopics.map((t) => ({
       ...t,
@@ -1266,6 +1288,7 @@ export function loadFullBackupData() {
     telemetrySessions: snap.telemetrySessions,
     subjectConfigs: snap.subjectConfigs ?? [],
     courseClasses: snap.courseClasses ?? [],
+    drillSessions: snap.drillSessions ?? [],
     pyqPacks: snap.pyqPacks ?? [],
     pyqPassages: snap.pyqPassages ?? [],
     pyqQuestions: (snap.pyqQuestions ?? []).map((q) => ({
@@ -1283,6 +1306,140 @@ export function loadFullBackupData() {
 export function restoreFullSnapshot(data: NormalizedBackupData): void {
   const db = getDatabase();
   executeAtomicRestore(db, data);
+}
+
+export function insertWorkspaceRow(w: DbWorkspaceRow): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR REPLACE INTO workspaces
+     (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
+      total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
+      ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
+      is_custom, is_customized, source_filename, imported_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      w.id,
+      w.name,
+      w.is_dated,
+      w.start_date,
+      w.exam_date,
+      w.pace_weeks,
+      w.emergency_mode,
+      w.taper_days,
+      w.total_questions,
+      w.max_marks,
+      w.pos_mark,
+      w.neg_mark,
+      w.target_cutoff,
+      w.typing_benchmark_wpm,
+      w.subjects_json,
+      w.ncc_bonus ?? 0,
+      w.sectional_locks_json ?? null,
+      w.section_weights_json ?? null,
+      w.urdu_paper2_enabled ?? 0,
+      w.is_custom ?? 1,
+      w.is_customized ?? 1,
+      w.source_filename ?? null,
+      w.imported_at ?? null,
+    ],
+  );
+}
+
+export function updateWorkspaceMetadataRow(params: {
+  id: string;
+  name: string;
+  subjects_json: string;
+  is_customized?: number;
+}): void {
+  const db = getDatabase();
+  db.runSync(
+    `UPDATE workspaces SET name = ?, subjects_json = ?, is_customized = ? WHERE id = ?;`,
+    [params.name, params.subjects_json, params.is_customized ?? 1, params.id],
+  );
+}
+
+export function deleteCustomWorkspaceCascade(workspaceId: string): void {
+  const db = getDatabase();
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM study_blocks WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM workspace_topics WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM subject_configs WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM course_classes WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM workspaces WHERE id = ? AND COALESCE(is_custom, 0) = 1;', [workspaceId]);
+  });
+}
+
+export function insertDrillSessionRow(ds: DbDrillSessionRow): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR REPLACE INTO drill_sessions
+     (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      ds.id,
+      ds.date_iso,
+      ds.deck_id,
+      ds.taken_at,
+      ds.correct_count,
+      ds.total_count,
+      ds.elapsed_sec,
+      ds.avg_sec,
+      ds.input_mode,
+    ],
+  );
+}
+
+export function loadDrillSessions(): DbDrillSessionRow[] {
+  const db = getDatabase();
+  return db.getAllSync<DbDrillSessionRow>('SELECT * FROM drill_sessions ORDER BY taken_at DESC;');
+}
+
+export function linkTopicToWorkspace(
+  workspaceId: string,
+  topicId: string,
+  isDelta = 0,
+  examWeight = 1,
+): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR IGNORE INTO workspace_topics (workspace_id, topic_id, is_delta, exam_weight)
+     VALUES (?, ?, ?, ?);`,
+    [workspaceId, topicId, isDelta, examWeight],
+  );
+}
+
+export function unlinkSubjectTopicsFromWorkspace(workspaceId: string, subjectId: string): void {
+  const db = getDatabase();
+  db.runSync(
+    `DELETE FROM workspace_topics
+     WHERE workspace_id = ?
+       AND topic_id IN (SELECT id FROM canonical_topics WHERE subject = ?);`,
+    [workspaceId, subjectId],
+  );
+}
+
+export function renameSubjectInDb(workspaceId: string, oldName: string, newName: string): void {
+  const db = getDatabase();
+  db.withTransactionSync(() => {
+    db.runSync(
+      `UPDATE canonical_topics SET subject = ?, is_customized = 1
+       WHERE subject = ?
+         AND id IN (SELECT topic_id FROM workspace_topics WHERE workspace_id = ?);`,
+      [newName, oldName, workspaceId],
+    );
+    db.runSync(
+      `UPDATE study_blocks SET subject = ? WHERE workspace_id = ? AND subject = ?;`,
+      [newName, workspaceId, oldName],
+    );
+    db.runSync(
+      `UPDATE subject_configs SET subject_id = ? WHERE workspace_id = ? AND subject_id = ?;`,
+      [newName, workspaceId, oldName],
+    );
+    db.runSync(
+      `UPDATE course_classes SET subject_id = ? WHERE workspace_id = ? AND subject_id = ?;`,
+      [newName, workspaceId, oldName],
+    );
+  });
 }
 
 /**

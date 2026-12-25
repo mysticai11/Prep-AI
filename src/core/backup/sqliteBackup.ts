@@ -8,6 +8,7 @@ export const USER_PREF_KEYS = [
   'if_then_cue',
   'reduced_motion',
   'sfx_enabled',
+  'sakuga_enabled',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
@@ -43,6 +44,10 @@ const WorkspaceSchema = z.object({
   sectional_locks_json: NullableString,
   section_weights_json: NullableString,
   urdu_paper2_enabled: z.number().int().min(0).max(1).optional().default(0),
+  is_custom: z.number().int().min(0).max(1).optional().default(0),
+  is_customized: z.number().int().min(0).max(1).optional().default(0),
+  source_filename: NullableString,
+  imported_at: NullableNumber,
 });
 
 const CanonicalTopicSchema = z.object({
@@ -248,6 +253,18 @@ const PyqAttemptItemSchema = z.object({
   autopsy_bucket: NullableString,
 });
 
+const DrillSessionSchema = z.object({
+  id: z.string().min(1),
+  date_iso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  deck_id: z.string().min(1),
+  taken_at: z.number().finite(),
+  correct_count: z.number().int().min(0),
+  total_count: z.number().int().min(0),
+  elapsed_sec: z.number().int().min(0),
+  avg_sec: z.number().finite().min(0),
+  input_mode: z.enum(['MCQ', 'KEYPAD']).optional().default('MCQ'),
+});
+
 const BlackbookProgressSchema = z.object({
   id: z.string().min(1),
   pass_level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -270,6 +287,7 @@ const BackupSnapshotSchema = z.object({
   telemetrySessions: z.array(TelemetrySessionSchema).optional().default([]),
   subjectConfigs: z.array(SubjectConfigSchema).optional().default([]),
   courseClasses: z.array(CourseClassSchema).optional().default([]),
+  drillSessions: z.array(DrillSessionSchema).optional().default([]),
   pyqPacks: z.array(PyqPackSchema).optional(),
   pyqPassages: z.array(PyqPassageSchema).optional(),
   pyqQuestions: z.array(PyqQuestionSchema).optional(),
@@ -279,14 +297,14 @@ const BackupSnapshotSchema = z.object({
 });
 
 const BackupEnvelopeSchema = z.object({
-  version: z.union([z.literal(2), z.literal(3)]).optional().default(2),
+  version: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional().default(2),
   appName: z.string().optional(),
   exportedAt: z.number().finite().optional(),
   snapshot: BackupSnapshotSchema,
 });
 
 export interface NormalizedBackupData {
-  sourceVersion: 2 | 3;
+  sourceVersion: 2 | 3 | 4;
   workspaces: Array<z.infer<typeof WorkspaceSchema>>;
   canonicalTopics: Array<z.infer<typeof CanonicalTopicSchema>>;
   workspaceTopics: Array<z.infer<typeof WorkspaceTopicSchema>>;
@@ -299,6 +317,7 @@ export interface NormalizedBackupData {
   telemetrySessions: Array<z.infer<typeof TelemetrySessionSchema>>;
   subjectConfigs: Array<z.infer<typeof SubjectConfigSchema>>;
   courseClasses: Array<z.infer<typeof CourseClassSchema>>;
+  drillSessions: Array<z.infer<typeof DrillSessionSchema>>;
   hasPyqTables: boolean;
   pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
   pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
@@ -333,6 +352,7 @@ export function buildSqliteBackupJson(snapshot: {
   telemetrySessions: NormalizedBackupData['telemetrySessions'];
   subjectConfigs: NormalizedBackupData['subjectConfigs'];
   courseClasses: NormalizedBackupData['courseClasses'];
+  drillSessions?: NormalizedBackupData['drillSessions'];
   pyqPacks: NormalizedBackupData['pyqPacks'];
   pyqPassages: NormalizedBackupData['pyqPassages'];
   pyqQuestions: NormalizedBackupData['pyqQuestions'];
@@ -342,11 +362,12 @@ export function buildSqliteBackupJson(snapshot: {
 }): string {
   return JSON.stringify(
     {
-      version: 3,
+      version: 4,
       appName: 'Kuon',
       exportedAt: Date.now(),
       snapshot: {
         ...snapshot,
+        drillSessions: snapshot.drillSessions ?? [],
         userPrefs: filterUserPrefs(snapshot.userPrefs),
       },
     },
@@ -401,6 +422,7 @@ export function parseSqliteBackupJson(raw: string):
       telemetrySessions: snapshot.telemetrySessions,
       subjectConfigs: snapshot.subjectConfigs,
       courseClasses: snapshot.courseClasses,
+      drillSessions: snapshot.drillSessions,
       hasPyqTables,
       pyqPacks: snapshot.pyqPacks ?? [],
       pyqPassages: snapshot.pyqPassages ?? [],
@@ -443,6 +465,7 @@ export function executeAtomicRestore(
       DELETE FROM telemetry_sessions;
       DELETE FROM subject_configs;
       DELETE FROM course_classes;
+      DELETE FROM drill_sessions;
     `);
 
     if (data.hasPyqTables) {
@@ -459,8 +482,9 @@ export function executeAtomicRestore(
         `INSERT INTO workspaces
          (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
           total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
-          ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
+          is_custom, is_customized, source_filename, imported_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           w.id,
           w.name,
@@ -481,6 +505,10 @@ export function executeAtomicRestore(
           w.sectional_locks_json,
           w.section_weights_json,
           w.urdu_paper2_enabled,
+          w.is_custom,
+          w.is_customized,
+          w.source_filename,
+          w.imported_at,
         ],
       );
     }
@@ -688,6 +716,25 @@ export function executeAtomicRestore(
           cc.pdf_uri,
           cc.pdf_page,
           cc.completed_at,
+        ],
+      );
+    }
+
+    for (const ds of data.drillSessions) {
+      db.runSync(
+        `INSERT INTO drill_sessions
+         (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          ds.id,
+          ds.date_iso,
+          ds.deck_id,
+          ds.taken_at,
+          ds.correct_count,
+          ds.total_count,
+          ds.elapsed_sec,
+          ds.avg_sec,
+          ds.input_mode,
         ],
       );
     }

@@ -1,25 +1,33 @@
 import { create } from 'zustand';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
+import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
+import { getLogicalStudyDate } from '../core/time/studyDate';
 import {
   deleteCustomTopicById,
+  deleteCustomWorkspaceCascade,
   deleteStudyBlockRow,
   getPref,
   getThemePref,
+  insertDrillSessionRow,
   insertMockAttemptRow,
   insertPyqAttemptItems,
   insertStudyBlockRow,
   insertTelemetryRow,
   insertTypingSessionRow,
+  insertWorkspaceRow,
   isDatabaseSeeded,
+  linkTopicToWorkspace,
   loadFullBackupData,
   loadFullSnapshot,
   applyPhase2HonestySync,
+  renameSubjectInDb,
   restoreFullSnapshot,
   seedInitialDatabase,
   setPref,
   syncReferenceCatalog,
   syncReferenceCatalogV4,
   trimPendingCourseClassesAbove,
+  unlinkSubjectTopicsFromWorkspace,
   updateBlackbookItemRow,
   updateCanonicalTopicDetails,
   updateCanonicalTopicDiagnosticBand,
@@ -27,6 +35,7 @@ import {
   updateCanonicalTopicSubtopicsDone,
   updateStudyBlockRow,
   updateTopicsPriorityOrderBatch,
+  updateWorkspaceMetadataRow,
   updateWorkspaceNccAndUrdu,
   updateWorkspaceRow,
   updateWorkspaceTopicDelta,
@@ -44,6 +53,7 @@ import {
   type DbCanonicalTopicRow,
   type DbCheatSheetRow,
   type DbCourseClassRow,
+  type DbDrillSessionRow,
   type DbFsrsCardRow,
   type DbMockAttemptRow,
   type DbPyqAttemptItemRow,
@@ -116,6 +126,7 @@ interface ExamStoreState {
   studyBlocks: DbStudyBlockRow[];
   subjectConfigs: DbSubjectConfigRow[];
   courseClasses: DbCourseClassRow[];
+  drillSessions: DbDrillSessionRow[];
   vocabDaily: DbVocabDailyRow[];
   cheatSheets: DbCheatSheetRow[];
   fsrsCards: DbFsrsCardRow[];
@@ -235,7 +246,42 @@ interface ExamStoreState {
   gradeRecallCard: (cardId: string, grade: RecallGradeKey) => void;
   logMockAttempt: (row: DbMockAttemptRow) => void;
   logTypingSession: (row: DbTypingSessionRow) => void;
+  logDrillSession: (row: DbDrillSessionRow) => void;
   logTelemetry: (startedAt: number, endedAt: number, blockId: string | null, completed: boolean) => void;
+  createCustomWorkspace: (name: string, subjects?: string[]) => string;
+  renameWorkspace: (workspaceId: string, name: string) => void;
+  deleteCustomWorkspace: (workspaceId: string) => void;
+  addSubjectToWorkspace: (subjectName: string) => void;
+  renameSubjectInWorkspace: (oldName: string, newName: string) => void;
+  removeSubjectFromWorkspace: (subjectName: string) => void;
+  addTopicToDay: (params: { dayIndex: number; topicId: string; mins?: number }) => void;
+  addSubtopicToTopic: (topicId: string, subtopic: string) => void;
+  removeSubtopicFromTopic: (topicId: string, subtopic: string) => void;
+  importCustomSyllabus: (params: {
+    mode: 'NEW' | 'APPEND';
+    workspaceName: string;
+    sourceFilename?: string | null;
+    subjects: Array<{
+      name: string;
+      classMode?: boolean;
+      classCount?: number;
+      topics: Array<{ title: string; subtopics: string[]; estHours?: number }>;
+    }>;
+    spreadPlan?: {
+      enabled: boolean;
+      startDay: number;
+      topicsPerDay: number;
+      minsPerTopic: number;
+      includeWeekends: boolean;
+    };
+  }) => { workspaceId: string; topicCount: number; subjectCount: number };
+  scheduleSyllabusAcrossDays: (params: {
+    startDay: number;
+    topicsPerDay: number;
+    minsPerTopic: number;
+    includeWeekends: boolean;
+    subjectFilter?: string | null;
+  }) => { startDay: number; endDay: number; count: number };
   boostTomorrow: (subject: string, title: string, currentDay: number) => void;
   completeCbtDiagnosticAttempt: (attemptId: string, report: CbtAnalysisReport) => void;
   applyDiagnosticAutoRebalance: (topicDiagnostics: TopicDiagnosticResult[]) => void;
@@ -264,6 +310,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   studyBlocks: [],
   subjectConfigs: [],
   courseClasses: [],
+  drillSessions: [],
   vocabDaily: [],
   cheatSheets: [],
   fsrsCards: [],
@@ -394,49 +441,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     const snap = loadFullSnapshot();
 
-    // Build unified FTS5 offline search index
-    try {
-      const docs: SearchDocInput[] = [
-        ...snap.canonicalTopics.map((ct) => ({
-          doc_id: ct.id,
-          kind: 'TOPIC' as const,
-          subject: ct.subject,
-          title: ct.title,
-          snippet: ct.trap_2026_note ?? ct.pyq_frequency_label ?? ct.subject,
-          body: `${ct.subject} ${ct.subtopics_json ?? ''} ${ct.trap_2026_note ?? ''} ${ct.course_guidance ?? ''}`,
-        })),
-        ...(snap.atlasChapters ?? []).map((ch) => ({
-          doc_id: ch.id,
-          kind: 'ATLAS' as const,
-          subject: ch.subject,
-          title: ch.title,
-          snippet: ch.markdown_body.split('\n')[0] ?? ch.tag_label,
-          body: `${ch.tag_label} ${ch.markdown_body}`,
-        })),
-        ...(snap.blackbookItems ?? []).map((bb) => ({
-          doc_id: bb.id,
-          kind: 'BLACKBOOK' as const,
-          subject: 'English',
-          title: `${bb.term} (${bb.category})`,
-          snippet: bb.meaning,
-          body: `${bb.meaning} ${bb.synonyms_antonyms ?? ''} ${bb.exam_example}`,
-        })),
-        ...(snap.pyqQuestions ?? []).map((q) => ({
-          doc_id: q.id,
-          kind: 'PYQ' as const,
-          subject: q.subject,
-          title: q.stem,
-          snippet: q.shortcut_tip || q.explanation,
-          body: `${q.pyq_exam} ${q.pyq_year} ${q.stem} ${q.explanation} ${q.shortcut_tip}`,
-        })),
-      ];
-      rebuildOfflineSearchIndex(docs);
-    } catch {
-      // Non-fatal if FTS table rebuild fails on an edge-case build
-    }
-
     const theme = getThemePref();
-    const activeWorkspaceId = getPref('active_workspace', 'jkssb');
+    const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
     const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
     const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
     set({
@@ -454,6 +460,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       blackbookItems: snap.blackbookItems ?? [],
       subjectConfigs: snap.subjectConfigs ?? [],
       courseClasses: snap.courseClasses ?? [],
+      drillSessions: snap.drillSessions ?? [],
     });
   },
 
@@ -469,42 +476,45 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   rebuildSearchIndex: () => {
     const s = get();
     try {
+      const wsLinks = new Set(
+        s.workspaceTopics
+          .filter((wt) => wt.workspace_id === s.activeWorkspaceId)
+          .map((wt) => wt.topic_id),
+      );
       const docs: SearchDocInput[] = [
-        ...s.canonicalTopics.map((ct) => ({
-          doc_id: ct.id,
-          kind: 'TOPIC' as const,
-          subject: ct.subject,
-          title: ct.title,
-          snippet: ct.trap_2026_note ?? ct.pyq_frequency_label ?? ct.subject,
-          body: `${ct.subject} ${ct.subtopics_json ?? ''} ${ct.trap_2026_note ?? ''} ${ct.course_guidance ?? ''}`,
-        })),
-        ...s.atlasChapters.map((ch) => ({
-          doc_id: ch.id,
-          kind: 'ATLAS' as const,
-          subject: ch.subject,
-          title: ch.title,
-          snippet: ch.markdown_body.split('\n')[0] ?? ch.tag_label,
-          body: `${ch.tag_label} ${ch.markdown_body}`,
-        })),
-        ...s.blackbookItems.map((bb) => ({
-          doc_id: bb.id,
-          kind: 'BLACKBOOK' as const,
-          subject: 'English',
-          title: `${bb.term} (${bb.category})`,
-          snippet: bb.meaning,
-          body: `${bb.meaning} ${bb.synonyms_antonyms ?? ''} ${bb.exam_example}`,
-        })),
-        ...s.pyqQuestions.map((q) => ({
-          doc_id: q.id,
-          kind: 'PYQ' as const,
-          subject: q.subject,
-          title: q.stem,
-          snippet: q.shortcut_tip || q.explanation,
-          body: `${q.pyq_exam} ${q.pyq_year} ${q.stem} ${q.explanation} ${q.shortcut_tip}`,
-        })),
+        ...s.canonicalTopics
+          .filter((ct) => wsLinks.has(ct.id) || ct.is_custom === 1)
+          .map((ct) => ({
+            doc_id: ct.id,
+            kind: 'TOPIC' as const,
+            subject: ct.subject,
+            title: ct.title,
+            snippet: ct.subject,
+            body: `${ct.subject} ${ct.subtopics_json ?? ''} ${ct.course_guidance ?? ''}`,
+          })),
+        ...s.courseClasses
+          .filter((cc) => cc.workspace_id === s.activeWorkspaceId && (cc.title || cc.notes))
+          .map((cc) => ({
+            doc_id: cc.id,
+            kind: 'TOPIC' as const,
+            subject: cc.subject_id,
+            title: `Class ${String(cc.class_number).padStart(2, '0')} — ${cc.title || cc.subject_id}`,
+            snippet: cc.notes || cc.subject_id,
+            body: `${cc.subject_id} ${cc.title} ${cc.notes}`,
+          })),
+        ...s.cheatSheets
+          .filter((cs) => cs.markdown_content.trim().length > 0)
+          .map((cs) => ({
+            doc_id: `note_${cs.subject_id}`,
+            kind: 'ATLAS' as const,
+            subject: cs.subject_id,
+            title: `${cs.subject_id} Notes`,
+            snippet: cs.markdown_content.split('\n')[0] ?? cs.subject_id,
+            body: cs.markdown_content,
+          })),
       ];
       rebuildOfflineSearchIndex(docs);
-      set({ toastMessage: `Rebuilt offline search index (${docs.length} docs).` });
+      set({ toastMessage: `Updated search index (${docs.length} items).` });
     } catch {
       set({ toastMessage: 'Could not rebuild search index.' });
     }
@@ -652,13 +662,30 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       dayBlocks.length > 0 &&
       dayBlocks.every((b) => b.status === 'DONE');
 
-    if (nextStatus === 'DONE') {
-      get().logTelemetry(Date.now() - target.mins * 60_000, Date.now(), target.id, true);
+    // 2-way sync: updating a topic-linked block updates canonical_topics.mastery_status
+    let nextTopics = s.canonicalTopics;
+    if (target.topic_id) {
+      const topic = s.canonicalTopics.find((ct) => ct.id === target.topic_id);
+      if (topic) {
+        let doneSubsCount = 0;
+        try {
+          const parsed = topic.subtopics_done_json ? JSON.parse(topic.subtopics_done_json) : [];
+          doneSubsCount = Array.isArray(parsed) ? parsed.length : 0;
+        } catch {
+          doneSubsCount = 0;
+        }
+        const nextMastery: DbCanonicalTopicRow['mastery_status'] =
+          nextStatus === 'DONE' ? 'SOLID' : doneSubsCount > 0 ? 'OKAY' : 'TODO';
+        const updatedTopic: DbCanonicalTopicRow = { ...topic, mastery_status: nextMastery };
+        updateCanonicalTopicRow(updatedTopic);
+        nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
+      }
     }
 
     set({
       studyBlocks: updated,
       courseClasses: nextClasses,
+      canonicalTopics: nextTopics,
       lastUndoPush: null,
       toastMessage: allDayDone ? `Day ${target.day_index} cleared.` : null,
     });
@@ -1402,6 +1429,498 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }));
   },
 
+  logDrillSession: (row) => {
+    insertDrillSessionRow(row);
+    set((s) => ({
+      drillSessions: [row, ...s.drillSessions],
+    }));
+  },
+
+  createCustomWorkspace: (name, subjects = ['General']) => {
+    const cleanName = name.trim() || 'My Syllabus';
+    const cleanSubs = subjects.map((x) => x.trim()).filter(Boolean);
+    const finalSubs = cleanSubs.length > 0 ? Array.from(new Set(cleanSubs)) : ['General'];
+    const id = `ws_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const today = getLogicalStudyDate(Date.now());
+    const ws: DbWorkspaceRow = {
+      id,
+      name: cleanName,
+      is_dated: 1,
+      start_date: today,
+      exam_date: null,
+      pace_weeks: 8,
+      emergency_mode: 0,
+      taper_days: 0,
+      total_questions: 0,
+      max_marks: 0,
+      pos_mark: 1,
+      neg_mark: 0,
+      target_cutoff: 0,
+      typing_benchmark_wpm: 0,
+      subjects_json: JSON.stringify(finalSubs),
+      ncc_bonus: 0,
+      sectional_locks_json: null,
+      section_weights_json: null,
+      urdu_paper2_enabled: 0,
+      is_custom: 1,
+      is_customized: 1,
+      source_filename: null,
+      imported_at: Date.now(),
+    };
+    insertWorkspaceRow(ws);
+    setPref('active_workspace', id);
+    setPref('selected_day', '1');
+    set((s) => ({
+      workspaces: [...s.workspaces, ws],
+      activeWorkspaceId: id,
+      selectedDayIndex: 1,
+      toastMessage: `Created "${cleanName}".`,
+    }));
+    return id;
+  },
+
+  renameWorkspace: (workspaceId, name) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === workspaceId);
+    if (!ws) return;
+    updateWorkspaceMetadataRow({
+      id: ws.id,
+      name: cleanName,
+      subjects_json: ws.subjects_json,
+      is_customized: 1,
+    });
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, name: cleanName, is_customized: 1 } : w,
+      ),
+      toastMessage: `Renamed to "${cleanName}".`,
+    });
+  },
+
+  deleteCustomWorkspace: (workspaceId) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === workspaceId);
+    if (!ws || ws.is_custom !== 1) return;
+    deleteCustomWorkspaceCascade(workspaceId);
+    const remaining = s.workspaces.filter((w) => w.id !== workspaceId);
+    const fallbackId = remaining[0]?.id ?? 'jkssb';
+    setPref('active_workspace', fallbackId);
+    setPref('selected_day', '1');
+    set({
+      workspaces: remaining,
+      studyBlocks: s.studyBlocks.filter((b) => b.workspace_id !== workspaceId),
+      workspaceTopics: s.workspaceTopics.filter((wt) => wt.workspace_id !== workspaceId),
+      subjectConfigs: s.subjectConfigs.filter((sc) => sc.workspace_id !== workspaceId),
+      courseClasses: s.courseClasses.filter((cc) => cc.workspace_id !== workspaceId),
+      activeWorkspaceId: fallbackId,
+      selectedDayIndex: 1,
+      toastMessage: `Removed "${ws.name}".`,
+    });
+  },
+
+  addSubjectToWorkspace: (subjectName) => {
+    const clean = subjectName.trim();
+    if (!clean) return;
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    let subs: string[] = [];
+    try {
+      subs = JSON.parse(ws.subjects_json);
+    } catch {
+      subs = [];
+    }
+    if (subs.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      set({ toastMessage: `"${clean}" already exists.` });
+      return;
+    }
+    const nextSubs = [...subs, clean];
+    const nextJson = JSON.stringify(nextSubs);
+    updateWorkspaceMetadataRow({
+      id: ws.id,
+      name: ws.name,
+      subjects_json: nextJson,
+      is_customized: 1,
+    });
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, subjects_json: nextJson, is_customized: 1 } : w,
+      ),
+      toastMessage: `Added subject "${clean}".`,
+    });
+  },
+
+  renameSubjectInWorkspace: (oldName, newName) => {
+    const clean = newName.trim();
+    if (!clean || clean === oldName) return;
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    let subs: string[] = [];
+    try {
+      subs = JSON.parse(ws.subjects_json);
+    } catch {
+      subs = [];
+    }
+    const nextSubs = subs.map((x) => (x === oldName ? clean : x));
+    const nextJson = JSON.stringify(nextSubs);
+    renameSubjectInDb(ws.id, oldName, clean);
+    updateWorkspaceMetadataRow({
+      id: ws.id,
+      name: ws.name,
+      subjects_json: nextJson,
+      is_customized: 1,
+    });
+    const wsTopicIds = new Set(
+      s.workspaceTopics.filter((wt) => wt.workspace_id === ws.id).map((wt) => wt.topic_id),
+    );
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, subjects_json: nextJson, is_customized: 1 } : w,
+      ),
+      canonicalTopics: s.canonicalTopics.map((ct) =>
+        ct.subject === oldName && wsTopicIds.has(ct.id)
+          ? { ...ct, subject: clean, is_customized: 1 }
+          : ct,
+      ),
+      studyBlocks: s.studyBlocks.map((b) =>
+        b.workspace_id === ws.id && b.subject === oldName ? { ...b, subject: clean } : b,
+      ),
+      subjectConfigs: s.subjectConfigs.map((sc) =>
+        sc.workspace_id === ws.id && sc.subject_id === oldName
+          ? { ...sc, subject_id: clean }
+          : sc,
+      ),
+      courseClasses: s.courseClasses.map((cc) =>
+        cc.workspace_id === ws.id && cc.subject_id === oldName
+          ? { ...cc, subject_id: clean }
+          : cc,
+      ),
+      toastMessage: `Renamed subject to "${clean}".`,
+    });
+  },
+
+  removeSubjectFromWorkspace: (subjectName) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    let subs: string[] = [];
+    try {
+      subs = JSON.parse(ws.subjects_json);
+    } catch {
+      subs = [];
+    }
+    const nextSubs = subs.filter((x) => x !== subjectName);
+    const nextJson = JSON.stringify(nextSubs.length > 0 ? nextSubs : ['General']);
+    unlinkSubjectTopicsFromWorkspace(ws.id, subjectName);
+    updateWorkspaceMetadataRow({
+      id: ws.id,
+      name: ws.name,
+      subjects_json: nextJson,
+      is_customized: 1,
+    });
+    const removedIds = new Set(
+      s.canonicalTopics.filter((ct) => ct.subject === subjectName).map((ct) => ct.id),
+    );
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, subjects_json: nextJson, is_customized: 1 } : w,
+      ),
+      workspaceTopics: s.workspaceTopics.filter(
+        (wt) => !(wt.workspace_id === ws.id && removedIds.has(wt.topic_id)),
+      ),
+      toastMessage: `Removed "${subjectName}" from this syllabus.`,
+    });
+  },
+
+  addTopicToDay: ({ dayIndex, topicId, mins = 45 }) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((ct) => ct.id === topicId);
+    if (!topic) return;
+    const block: DbStudyBlockRow = {
+      id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspace_id: s.activeWorkspaceId,
+      day_index: Math.max(1, dayIndex),
+      topic_id: topic.id,
+      title: topic.title,
+      subject: topic.subject,
+      mins: Math.max(10, Math.round(mins)),
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 1,
+    };
+    insertStudyBlockRow(block);
+    set({
+      studyBlocks: [...s.studyBlocks, block],
+      toastMessage: `Added "${topic.title}" to Day ${block.day_index}.`,
+    });
+  },
+
+  addSubtopicToTopic: (topicId, subtopic) => {
+    const clean = subtopic.trim();
+    if (!clean) return;
+    const s = get();
+    const topic = s.canonicalTopics.find((ct) => ct.id === topicId);
+    if (!topic) return;
+    let list: string[] = [];
+    try {
+      list = topic.subtopics_json ? JSON.parse(topic.subtopics_json) : [];
+    } catch {
+      list = [];
+    }
+    if (list.includes(clean)) return;
+    const nextList = [...list, clean];
+    const nextTopic: DbCanonicalTopicRow = {
+      ...topic,
+      subtopics_json: JSON.stringify(nextList),
+      is_customized: 1,
+    };
+    updateCanonicalTopicDetails(nextTopic);
+    set({
+      canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === topicId ? nextTopic : ct)),
+    });
+  },
+
+  removeSubtopicFromTopic: (topicId, subtopic) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((ct) => ct.id === topicId);
+    if (!topic) return;
+    let list: string[] = [];
+    let done: string[] = [];
+    try {
+      list = topic.subtopics_json ? JSON.parse(topic.subtopics_json) : [];
+      done = topic.subtopics_done_json ? JSON.parse(topic.subtopics_done_json) : [];
+    } catch {
+      // keep empty
+    }
+    const nextList = list.filter((x) => x !== subtopic);
+    const nextDone = done.filter((x) => x !== subtopic);
+    const nextTopic: DbCanonicalTopicRow = {
+      ...topic,
+      subtopics_json: JSON.stringify(nextList),
+      subtopics_done_json: JSON.stringify(nextDone),
+      is_customized: 1,
+    };
+    updateCanonicalTopicDetails(nextTopic);
+    updateCanonicalTopicSubtopicsDone(topicId, nextDone);
+    set({
+      canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === topicId ? nextTopic : ct)),
+    });
+  },
+
+  importCustomSyllabus: (params) => {
+    const s = get();
+    const now = Date.now();
+    let targetWsId = s.activeWorkspaceId;
+    let nextWorkspaces = s.workspaces;
+    let nextSubjects: string[] = [];
+
+    const incomingSubNames = params.subjects
+      .map((sub) => sub.name.trim())
+      .filter(Boolean);
+
+    if (params.mode === 'NEW') {
+      const wsId = `ws_imp_${now}_${Math.random().toString(36).slice(2, 6)}`;
+      nextSubjects = incomingSubNames.length > 0 ? Array.from(new Set(incomingSubNames)) : ['General'];
+      const newWs: DbWorkspaceRow = {
+        id: wsId,
+        name: params.workspaceName.trim() || 'Imported Syllabus',
+        is_dated: 1,
+        start_date: getLogicalStudyDate(now),
+        exam_date: null,
+        pace_weeks: 8,
+        emergency_mode: 0,
+        taper_days: 0,
+        total_questions: 0,
+        max_marks: 0,
+        pos_mark: 1,
+        neg_mark: 0,
+        target_cutoff: 0,
+        typing_benchmark_wpm: 0,
+        subjects_json: JSON.stringify(nextSubjects),
+        ncc_bonus: 0,
+        sectional_locks_json: null,
+        section_weights_json: null,
+        urdu_paper2_enabled: 0,
+        is_custom: 1,
+        is_customized: 1,
+        source_filename: params.sourceFilename ?? null,
+        imported_at: now,
+      };
+      insertWorkspaceRow(newWs);
+      targetWsId = wsId;
+      nextWorkspaces = [...s.workspaces, newWs];
+    } else {
+      const existing = s.workspaces.find((w) => w.id === targetWsId);
+      if (existing) {
+        let curSubs: string[] = [];
+        try {
+          curSubs = JSON.parse(existing.subjects_json);
+        } catch {
+          curSubs = [];
+        }
+        nextSubjects = Array.from(new Set([...curSubs, ...incomingSubNames]));
+        const nextJson = JSON.stringify(nextSubjects);
+        updateWorkspaceMetadataRow({
+          id: existing.id,
+          name: existing.name,
+          subjects_json: nextJson,
+          is_customized: 1,
+        });
+        nextWorkspaces = s.workspaces.map((w) =>
+          w.id === existing.id ? { ...w, subjects_json: nextJson, is_customized: 1 } : w,
+        );
+      }
+    }
+
+    const newTopics: DbCanonicalTopicRow[] = [];
+    const newLinks: DbWorkspaceTopicRow[] = [];
+    const newConfigs: DbSubjectConfigRow[] = [];
+    const newClasses: DbCourseClassRow[] = [];
+    let topicSeq = 0;
+
+    for (const sub of params.subjects) {
+      const subName = sub.name.trim() || 'General';
+      if (sub.classMode && (sub.classCount ?? 0) > 0) {
+        const cfg: DbSubjectConfigRow = {
+          workspace_id: targetWsId,
+          subject_id: subName,
+          tracking_mode: 'class_based',
+          course_name: subName,
+          total_classes: Math.max(1, Math.min(300, Math.floor(sub.classCount ?? 30))),
+          classes_per_day: 1,
+        };
+        upsertSubjectConfigRow(cfg);
+        newConfigs.push(cfg);
+        const clsRows = buildInitialCourseClasses(targetWsId, subName, cfg.total_classes);
+        upsertCourseClassBatch(clsRows);
+        newClasses.push(...clsRows);
+      }
+
+      for (const t of sub.topics) {
+        const title = t.title.trim();
+        if (!title) continue;
+        const tid = `ct_imp_${now}_${++topicSeq}_${Math.random().toString(36).slice(2, 5)}`;
+        const row: DbCanonicalTopicRow = {
+          id: tid,
+          title,
+          subject: subName,
+          yield_marks: 1,
+          est_hours: Math.max(0.5, Number(t.estHours ?? 1.5)),
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          diagnostic_band: null,
+          subtopics_json: JSON.stringify(t.subtopics ?? []),
+          subtopics_done_json: '[]',
+          pyq_frequency_label: null,
+          trap_2026_note: null,
+          course_guidance: null,
+          is_custom: 1,
+          is_customized: 1,
+          is_high_yield: 0,
+          priority_order: topicSeq,
+        };
+        upsertCustomCanonicalTopic(row, targetWsId, 0);
+        linkTopicToWorkspace(targetWsId, tid, 0, 1);
+        newTopics.push(row);
+        newLinks.push({ workspace_id: targetWsId, topic_id: tid, is_delta: 0, exam_weight: 1 });
+      }
+    }
+
+    let nextBlocks = s.studyBlocks;
+    if (params.spreadPlan?.enabled) {
+      const mergedTopics = [...s.canonicalTopics, ...newTopics];
+      const mergedLinks = [...s.workspaceTopics, ...newLinks];
+      const mergedConfigs = [
+        ...s.subjectConfigs.filter(
+          (sc) => !newConfigs.some((nc) => nc.workspace_id === sc.workspace_id && nc.subject_id === sc.subject_id),
+        ),
+        ...newConfigs,
+      ];
+      const mergedClasses = [...s.courseClasses, ...newClasses];
+      const res = buildMultiSubjectSchedule({
+        workspaceId: targetWsId,
+        subjects: nextSubjects,
+        canonicalTopics: mergedTopics,
+        workspaceTopics: mergedLinks,
+        subjectConfigs: mergedConfigs,
+        courseClasses: mergedClasses,
+        existingBlocks: s.studyBlocks,
+        startDay: params.spreadPlan.startDay,
+        topicsPerDay: params.spreadPlan.topicsPerDay,
+        minsPerTopic: params.spreadPlan.minsPerTopic,
+        includeWeekends: params.spreadPlan.includeWeekends,
+      });
+      upsertStudyBlocksForWorkspace(targetWsId, res.blocks);
+      nextBlocks = [...s.studyBlocks.filter((b) => b.workspace_id !== targetWsId), ...res.blocks];
+    }
+
+    setPref('active_workspace', targetWsId);
+    setPref('selected_day', '1');
+    set({
+      workspaces: nextWorkspaces,
+      activeWorkspaceId: targetWsId,
+      selectedDayIndex: 1,
+      canonicalTopics: [...s.canonicalTopics, ...newTopics],
+      workspaceTopics: [...s.workspaceTopics, ...newLinks],
+      subjectConfigs: [
+        ...s.subjectConfigs.filter(
+          (sc) => !newConfigs.some((nc) => nc.workspace_id === sc.workspace_id && nc.subject_id === sc.subject_id),
+        ),
+        ...newConfigs,
+      ],
+      courseClasses: [...s.courseClasses, ...newClasses],
+      studyBlocks: nextBlocks,
+      toastMessage: `Saved "${params.workspaceName}" (${newTopics.length} topics across ${params.subjects.length} subjects).`,
+    });
+    return {
+      workspaceId: targetWsId,
+      topicCount: newTopics.length,
+      subjectCount: params.subjects.length,
+    };
+  },
+
+  scheduleSyllabusAcrossDays: (params) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { startDay: 1, endDay: 1, count: 0 };
+    let subs: string[] = [];
+    try {
+      subs = JSON.parse(ws.subjects_json);
+    } catch {
+      subs = [];
+    }
+    const res = buildMultiSubjectSchedule({
+      workspaceId: ws.id,
+      subjects: subs,
+      canonicalTopics: s.canonicalTopics,
+      workspaceTopics: s.workspaceTopics,
+      subjectConfigs: s.subjectConfigs,
+      courseClasses: s.courseClasses,
+      existingBlocks: s.studyBlocks,
+      startDay: params.startDay,
+      topicsPerDay: params.topicsPerDay,
+      minsPerTopic: params.minsPerTopic,
+      includeWeekends: params.includeWeekends,
+      subjectFilter: params.subjectFilter ?? null,
+    });
+    upsertStudyBlocksForWorkspace(ws.id, res.blocks);
+    set({
+      studyBlocks: [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...res.blocks],
+      toastMessage:
+        res.addedCount > 0
+          ? `Scheduled ${res.addedCount} items across Days ${res.startDay}–${res.endDay}.`
+          : 'No remaining topics to schedule.',
+    });
+    return { startDay: res.startDay, endDay: res.endDay, count: res.addedCount };
+  },
+
   logTelemetry: (startedAt, endedAt, blockId, completed) => {
     const hour = new Date(endedAt).getHours();
     const row: DbTelemetrySessionRow = {
@@ -1564,6 +2083,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         blackbookItems: snap.blackbookItems ?? [],
         subjectConfigs: snap.subjectConfigs ?? [],
         courseClasses: snap.courseClasses ?? [],
+        drillSessions: snap.drillSessions ?? [],
         toastMessage: `Restored backup cleanly (v${validated.data.sourceVersion}).`,
       });
       get().rebuildSearchIndex();

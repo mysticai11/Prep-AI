@@ -376,5 +376,32 @@ export function runMigrations(db: SQLiteDatabase): void {
         Date.now(),
       ]);
     });
+    current = 5;
+  }
+  if (current < 6) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'workspaces', 'is_custom', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'workspaces', 'is_customized', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'workspaces', 'source_filename', 'TEXT');
+      addColumnIfMissing(db, 'workspaces', 'imported_at', 'INTEGER');
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS drill_sessions (
+          id TEXT PRIMARY KEY,
+          date_iso TEXT NOT NULL,
+          deck_id TEXT NOT NULL,
+          taken_at INTEGER NOT NULL,
+          correct_count INTEGER NOT NULL,
+          total_count INTEGER NOT NULL,
+          elapsed_sec INTEGER NOT NULL,
+          avg_sec REAL NOT NULL,
+          input_mode TEXT NOT NULL DEFAULT 'MCQ'
+        );
+        CREATE INDEX IF NOT EXISTS idx_drill_date ON drill_sessions (date_iso, taken_at);
+      `);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        6,
+        Date.now(),
+      ]);
+    });
   }
 }

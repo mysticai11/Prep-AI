@@ -19,6 +19,7 @@ const SPEEDLINE_COUNT = 28;
 export function SakugaOverlay() {
   const { width, height } = useWindowDimensions();
   const lastEvent = useSakugaStore((s) => s.lastEvent);
+  const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
   const reducedMotion = useSakugaStore((s) => s.reducedMotion);
   const zenDimActive = useSakugaStore((s) => s.zenDimActive);
 
@@ -33,7 +34,7 @@ export function SakugaOverlay() {
     return () => sub.remove();
   }, []);
 
-  const isReduced = reducedMotion || sysReduced;
+  const isReduced = !sakugaEnabled || reducedMotion || sysReduced;
 
   const flashOpacity = useSharedValue(0);
   const flashColorKind = useSharedValue(0); // 0 = cobalt, 1 = rose

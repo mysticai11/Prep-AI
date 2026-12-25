@@ -14,12 +14,14 @@ export type SakugaEvent =
   | { kind: 'MOCK_SUBMIT'; nonce: number };
 
 interface SakugaState {
+  sakugaEnabled: boolean;
   reducedMotion: boolean;
   sfxEnabled: boolean;
   zenDimActive: boolean;
   lastEvent: SakugaEvent | null;
 
   hydratePrefs: () => void;
+  setSakugaEnabled: (v: boolean) => void;
   setReducedMotion: (v: boolean) => void;
   setSfxEnabled: (v: boolean) => void;
   setZenDimActive: (v: boolean) => void;
@@ -27,6 +29,7 @@ interface SakugaState {
 }
 
 export const useSakugaStore = create<SakugaState>((set, get) => ({
+  sakugaEnabled: false, // OFF by default for Calm Editorial Minimalism
   reducedMotion: false,
   sfxEnabled: false, // OFF by default per AGENTS.md
   zenDimActive: false,
@@ -34,13 +37,23 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
 
   hydratePrefs: () => {
     try {
+      const sk = getPref('sakuga_enabled', '0') === '1';
       const rm = getPref('reduced_motion', '0') === '1';
       const sfx = getPref('sfx_enabled', '0') === '1';
       if (sfx) prewarmOfflineSfx();
-      set({ reducedMotion: rm, sfxEnabled: sfx });
+      set({ sakugaEnabled: sk, reducedMotion: rm, sfxEnabled: sfx });
     } catch {
       // ignore on test/web init
     }
+  },
+
+  setSakugaEnabled: (v) => {
+    try {
+      setPref('sakuga_enabled', v ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    set({ sakugaEnabled: v });
   },
 
   setReducedMotion: (v) => {
@@ -65,7 +78,7 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
   setZenDimActive: (v) => set({ zenDimActive: v }),
 
   trigger: (event) => {
-    const { sfxEnabled } = get();
+    const { sfxEnabled, sakugaEnabled } = get();
     if (event.kind === 'BLOCK_DONE' || event.kind === 'CORRECT_HIT') {
       playOfflineSfx('ink_snap', sfxEnabled);
     } else if (event.kind === 'START_FOCUS' || event.kind === 'CARD_PROMOTE') {
@@ -78,6 +91,8 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       playOfflineSfx('day_cleared', sfxEnabled);
     }
 
-    set({ lastEvent: event });
+    if (sakugaEnabled) {
+      set({ lastEvent: event });
+    }
   },
 }));
