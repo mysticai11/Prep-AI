@@ -830,3 +830,59 @@ export function executeAtomicRestore(
     }
   });
 }
+
+export interface BackupPreviewSummary {
+  exportedAtIso: string;
+  schemaVersion: number;
+  workspaceCount: number;
+  topicCount: number;
+  completedBlocksCount: number;
+  totalBlocksCount: number;
+  drillSessionsCount: number;
+  typingSessionsCount: number;
+  telemetrySessionsCount: number;
+}
+
+/**
+ * Pure read-only backup validator returning summary counts for user confirmation
+ * before any destructive restore runs.
+ */
+export function previewBackupPayload(
+  rawJson: string,
+): { ok: true; preview: BackupPreviewSummary } | { ok: false; error: string } {
+  const parsed = parseSqliteBackupJson(rawJson);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.message };
+  }
+  let exportedAtIso = 'Unknown';
+  let schemaVersion = 5;
+  try {
+    const rawObj = JSON.parse(rawJson) as { exportedAt?: unknown; version?: unknown };
+    if (typeof rawObj.exportedAt === 'string' && rawObj.exportedAt.length > 0) {
+      exportedAtIso = rawObj.exportedAt;
+    } else if (typeof rawObj.exportedAt === 'number' && Number.isFinite(rawObj.exportedAt)) {
+      exportedAtIso = new Date(rawObj.exportedAt).toISOString();
+    }
+    if (typeof rawObj.version === 'number' && Number.isFinite(rawObj.version)) {
+      schemaVersion = rawObj.version;
+    }
+  } catch {
+    // Already validated by parseSqliteBackupJson
+  }
+  const d = parsed.data;
+  const completedBlocksCount = d.studyBlocks.filter((b) => b.status === 'DONE').length;
+  return {
+    ok: true,
+    preview: {
+      exportedAtIso,
+      schemaVersion,
+      workspaceCount: d.workspaces.length,
+      topicCount: d.canonicalTopics.length,
+      completedBlocksCount,
+      totalBlocksCount: d.studyBlocks.length,
+      drillSessionsCount: d.drillSessions.length,
+      typingSessionsCount: d.typingSessions.length,
+      telemetrySessionsCount: d.telemetrySessions.length,
+    },
+  };
+}

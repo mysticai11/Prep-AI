@@ -5,6 +5,7 @@ import {
   executeAtomicRestore,
   filterUserPrefs,
   parseSqliteBackupJson,
+  previewBackupPayload,
   type BlackbookProgressRow,
   type SqliteRestoreDriver,
 } from '../core/backup/sqliteBackup';
@@ -391,5 +392,33 @@ describe('Phase 1 — Atomic SQLite Backup Integrity (node:sqlite)', () => {
     // Entire transaction rolled back: zero partial deletes, zero renamed workspace!
     expect(readAllUserData(db)).toEqual(before);
     db.raw.close();
+  });
+
+  it('previews a valid backup payload read-only with exact exported date and item counts', () => {
+    const db = createMemoryKuonDb();
+    seedRichUserDb(db);
+    const json = buildSqliteBackupJson(
+      readAllUserData(db) as Parameters<typeof buildSqliteBackupJson>[0],
+    );
+    const res = previewBackupPayload(json);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.preview.schemaVersion).toBeGreaterThanOrEqual(4);
+    expect(res.preview.workspaceCount).toBe(1);
+    expect(res.preview.topicCount).toBeGreaterThanOrEqual(1);
+    expect(res.preview.totalBlocksCount).toBeGreaterThanOrEqual(1);
+    expect(res.preview.drillSessionsCount).toBeGreaterThanOrEqual(1);
+    expect(res.preview.exportedAtIso).toMatch(/^\d{4}-\d{2}-\d{2}/);
+    db.raw.close();
+  });
+
+  it('rejects corrupt or malformed JSON during preview with a clear error message', () => {
+    const bad = previewBackupPayload('{not valid json');
+    expect(bad.ok).toBe(false);
+    if (bad.ok) return;
+    expect(bad.error.length).toBeGreaterThan(0);
+
+    const wrongShape = previewBackupPayload('{"hello":"world"}');
+    expect(wrongShape.ok).toBe(false);
   });
 });

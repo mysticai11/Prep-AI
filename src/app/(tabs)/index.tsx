@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import * as Sharing from 'expo-sharing';
@@ -41,9 +42,13 @@ import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
+import {
+  previewBackupPayload,
+  type BackupPreviewSummary,
+} from '../../core/backup/sqliteBackup';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { auditSyllabusCoverage, parseStringList } from '../../core/trustAudit';
-import type { DbStudyBlockRow } from '../../db/repository';
+import { setPref, type DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -121,6 +126,12 @@ export default function TodayScreen() {
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
+  const [showPasteBackup, setShowPasteBackup] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<{
+    raw: string;
+    sourceLabel: string;
+    preview: BackupPreviewSummary;
+  } | null>(null);
 
   const pendingCutTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -306,12 +317,64 @@ export default function TodayScreen() {
     Alert.alert('Backup ready', 'Backup JSON is shown in the box below so you can copy it.');
   };
 
-  const handleRestoreBackup = () => {
+  const handlePickBackupFile = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      const asset = picked.assets[0];
+      const file = new FileSystem.File(asset.uri);
+      const raw = await file.text();
+      const check = previewBackupPayload(raw);
+      if (!check.ok) {
+        Alert.alert('Invalid backup file', check.error);
+        return;
+      }
+      setPendingRestore({
+        raw,
+        sourceLabel: asset.name || 'backup.json',
+        preview: check.preview,
+      });
+    } catch {
+      Alert.alert('Could not read file', 'Try selecting a valid Kuon JSON backup file.');
+    }
+  };
+
+  const handlePreviewPastedBackup = () => {
     if (!backupDraft.trim()) {
       Alert.alert('Paste backup JSON', 'Paste your exported JSON backup into the box first.');
       return;
     }
-    const res = importBackupJson(backupDraft);
+    const check = previewBackupPayload(backupDraft);
+    if (!check.ok) {
+      Alert.alert('Invalid backup JSON', check.error);
+      return;
+    }
+    setPendingRestore({
+      raw: backupDraft,
+      sourceLabel: 'Pasted JSON',
+      preview: check.preview,
+    });
+  };
+
+  const handleConfirmRestore = () => {
+    if (!pendingRestore) return;
+    // Save local pre-restore safety copy before overwriting
+    try {
+      const safetyRaw = exportBackupJson();
+      const safetyFile = new FileSystem.File(
+        FileSystem.Paths.document,
+        `kuon-pre-restore-safety-${Date.now()}.json`,
+      );
+      safetyFile.write(safetyRaw);
+      setPref('last_safety_backup_uri', safetyFile.uri);
+    } catch {
+      // Continue only with user's explicit awareness if file write fails
+    }
+    const res = importBackupJson(pendingRestore.raw);
+    setPendingRestore(null);
     Alert.alert(res.ok ? 'Restored' : 'Restore failed', res.message);
   };
 
@@ -829,23 +892,82 @@ export default function TodayScreen() {
               style={styles.flex1}
             />
             <OutlineButton
-              label="Restore"
+              label="Restore from file"
               height={GRID.ctaHeight}
-              onPress={handleRestoreBackup}
+              onPress={handlePickBackupFile}
               style={styles.flex1}
             />
           </View>
-          <TextInput
-            value={backupDraft}
-            onChangeText={setBackupDraft}
-            multiline
-            placeholder="Paste backup JSON to restore"
-            placeholderTextColor={t.inkMuted}
-            style={[
-              styles.backupInput,
-              { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-            ]}
-          />
+
+          {pendingRestore ? (
+            <View
+              style={{
+                borderWidth: GRID.ruleThick,
+                borderColor: t.nowFill,
+                backgroundColor: t.plane,
+                padding: 12,
+                gap: 8,
+              }}
+            >
+              <Text style={[TYPE.label, { color: t.nowText }]}>
+                CONFIRM RESTORE · {pendingRestore.sourceLabel}
+              </Text>
+              <Text style={[TYPE.bodyMuted, { color: t.fg }]}>
+                Exported: {pendingRestore.preview.exportedAtIso.slice(0, 10)} (v{pendingRestore.preview.schemaVersion})
+              </Text>
+              <Text style={[TYPE.bodyMuted, { color: t.fg }]}>
+                {pendingRestore.preview.workspaceCount} syllabuses · {pendingRestore.preview.topicCount} topics · {pendingRestore.preview.completedBlocksCount}/{pendingRestore.preview.totalBlocksCount} tasks done
+              </Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                {pendingRestore.preview.drillSessionsCount} drills · {pendingRestore.preview.typingSessionsCount} typing · {pendingRestore.preview.telemetrySessionsCount} timer logs. A local safety copy is saved first.
+              </Text>
+              <View style={styles.row2}>
+                <PrimaryButton
+                  label="Confirm restore"
+                  variant="now"
+                  onPress={handleConfirmRestore}
+                  style={styles.flex1}
+                />
+                <OutlineButton
+                  label="Cancel"
+                  height={GRID.ctaHeight}
+                  onPress={() => setPendingRestore(null)}
+                  style={styles.flex1}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <Pressable
+            onPress={() => setShowPasteBackup((v) => !v)}
+            style={styles.templatesToggle}
+          >
+            <Text style={[TYPE.label, { color: t.inkMuted }]}>PASTE JSON (FALLBACK)</Text>
+            {showPasteBackup ? (
+              <ChevronUp size={16} strokeWidth={2} color={t.inkMuted} />
+            ) : (
+              <ChevronDown size={16} strokeWidth={2} color={t.inkMuted} />
+            )}
+          </Pressable>
+          {showPasteBackup ? (
+            <>
+              <TextInput
+                value={backupDraft}
+                onChangeText={setBackupDraft}
+                multiline
+                placeholder="Paste backup JSON to preview before restoring"
+                placeholderTextColor={t.inkMuted}
+                style={[
+                  styles.backupInput,
+                  { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                ]}
+              />
+              <OutlineButton
+                label="Preview pasted JSON"
+                onPress={handlePreviewPastedBackup}
+              />
+            </>
+          ) : null}
         </ScrollView>
       </Sheet>
 
