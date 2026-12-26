@@ -34,6 +34,7 @@ export interface DbWorkspaceRow {
   verified_at?: number | null;
   verified_source?: string | null;
   revision_days_json?: string | null;
+  profile_json?: string | null;
 }
 
 export interface DbDrillSessionRow {
@@ -116,6 +117,7 @@ export interface DbStudyBlockRow {
   is_custom?: number;
   block_kind?: 'STUDY' | 'REVISION' | 'CUSTOM';
   revision_step?: number | null;
+  track_kind?: 'PRIMARY' | 'SIDE';
 }
 
 export interface DbVocabDailyRow {
@@ -593,8 +595,8 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
     for (const b of blocks) {
       db.runSync(
         `INSERT INTO study_blocks
-         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -610,6 +612,7 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
           b.is_custom ?? 0,
           b.block_kind ?? 'STUDY',
           b.revision_step ?? null,
+          b.track_kind ?? 'PRIMARY',
         ],
       );
     }
@@ -620,7 +623,7 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `UPDATE study_blocks
-     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?
+     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?
      WHERE id = ?;`,
     [
       b.day_index,
@@ -634,6 +637,7 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
       b.is_custom ?? 0,
       b.block_kind ?? 'STUDY',
       b.revision_step ?? null,
+      b.track_kind ?? 'PRIMARY',
       b.id,
     ],
   );
@@ -643,8 +647,8 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `INSERT OR REPLACE INTO study_blocks
-     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       b.id,
       b.workspace_id,
@@ -660,6 +664,7 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
       b.is_custom ?? 0,
       b.block_kind ?? 'STUDY',
       b.revision_step ?? null,
+      b.track_kind ?? 'PRIMARY',
     ],
   );
 }
@@ -1253,6 +1258,7 @@ export function loadFullBackupData() {
       verified_at: w.verified_at ?? null,
       verified_source: w.verified_source ?? null,
       revision_days_json: w.revision_days_json ?? '[3,7]',
+      profile_json: w.profile_json ?? '{}',
     })),
     canonicalTopics: snap.canonicalTopics.map((t) => ({
       ...t,
@@ -1274,6 +1280,7 @@ export function loadFullBackupData() {
       is_custom: b.is_custom ?? 0,
       block_kind: b.block_kind ?? 'STUDY',
       revision_step: b.revision_step ?? null,
+      track_kind: b.track_kind ?? 'PRIMARY',
     })),
     vocabDaily: snap.vocabDaily,
     cheatSheets: snap.cheatSheets,
@@ -1331,8 +1338,8 @@ export function insertWorkspaceRow(w: DbWorkspaceRow): void {
      (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
       total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
       ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
-      is_custom, is_customized, source_filename, imported_at, verified_at, verified_source, revision_days_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      is_custom, is_customized, source_filename, imported_at, verified_at, verified_source, revision_days_json, profile_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       w.id,
       w.name,
@@ -1360,8 +1367,14 @@ export function insertWorkspaceRow(w: DbWorkspaceRow): void {
       w.verified_at ?? null,
       w.verified_source ?? null,
       w.revision_days_json ?? '[3,7]',
+      w.profile_json ?? '{}',
     ],
   );
+}
+
+export function updateWorkspaceProfileRow(workspaceId: string, profileJson: string): void {
+  const db = getDatabase();
+  db.runSync('UPDATE workspaces SET profile_json = ? WHERE id = ?;', [profileJson, workspaceId]);
 }
 
 export function setWorkspaceVerificationRow(

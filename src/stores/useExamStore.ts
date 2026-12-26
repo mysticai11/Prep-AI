@@ -2,6 +2,15 @@ import { create } from 'zustand';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
 import {
+  compileIntelligentPlan,
+  type SpreaderTopicInput,
+} from '../core/onboarding/intelligentSpreader';
+import {
+  parseWorkspaceProfile,
+  shouldLaunchOnboardingOnStartup,
+  type WorkspaceProfileConfig,
+} from '../core/onboarding/onboardingGuard';
+import {
   applyOverdueRecovery,
   buildRevisionBlocksForTopic,
   computeTodayDayIndex,
@@ -10,7 +19,7 @@ import {
   parseStringList,
   type OverdueRecoveryMode,
 } from '../core/trustAudit';
-import { getLogicalStudyDate } from '../core/time/studyDate';
+import { addDays, getLogicalStudyDate } from '../core/time/studyDate';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
   computePendingRevisionIdsToDelete,
@@ -57,6 +66,7 @@ import {
   updateTopicsPriorityOrderBatch,
   updateWorkspaceMetadataRow,
   updateWorkspaceNccAndUrdu,
+  updateWorkspaceProfileRow,
   updateWorkspaceRow,
   updateWorkspaceTopicDelta,
   upsertCheatSheetRow,
@@ -167,9 +177,40 @@ interface ExamStoreState {
   blackbookItems: DbBlackbookItemRow[];
   ifThenCue: string;
   activeTimerBanner: ActiveTimerSnapshot | null;
+  onboardingCompleted: boolean;
+  showSetupWizard: boolean;
+  setupWizardCanDismiss: boolean;
 
   hydrate: () => void;
   refreshActiveTimerBanner: () => void;
+  openSetupWizard: () => void;
+  dismissSetupWizard: () => void;
+  updateWorkspaceProfile: (patch: Partial<WorkspaceProfileConfig>) => void;
+  completeOnboardingWizard: (payload: {
+    workspaceName: string;
+    existingWorkspaceId?: string | null;
+    profile: WorkspaceProfileConfig;
+    totalDays: number;
+    examDateIso?: string | null;
+    sourceFilename?: string | null;
+    subjects: Array<{
+      name: string;
+      trackKind: 'PRIMARY' | 'SIDE';
+      classMode?: boolean;
+      classCount?: number;
+      topics: Array<{
+        title: string;
+        subtopics: string[];
+        estHours?: number;
+        yieldMarks?: number;
+      }>;
+    }>;
+  }) => { workspaceId: string; totalTopics: number; totalBlocks: number };
+  respreadRemainingPlan: (opts: {
+    totalDays: number;
+    dailyMinutes?: number;
+    includeMocks?: boolean;
+  }) => { endDay: number; totalBlocks: number };
   clearToast: () => void;
   setTheme: (mode: SwissThemeMode) => void;
   setIfThenCue: (cue: string) => void;
@@ -369,6 +410,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   atlasChapters: [],
   blackbookItems: [],
   ifThenCue: 'Start with 5 minutes as soon as you sit down.',
+  onboardingCompleted: false,
+  showSetupWizard: false,
+  setupWizardCanDismiss: true,
 
   hydrate: () => {
     if (get().hydrated) return;
@@ -505,6 +549,20 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     } catch {
       activeTimerBanner = null;
     }
+    const onboardingPref = getPref('onboarding_completed', '0');
+    const shouldLaunch = shouldLaunchOnboardingOnStartup({
+      onboardingCompletedPref: onboardingPref,
+      studyBlocks: snap.studyBlocks,
+      telemetrySessions: snap.telemetrySessions,
+      drillSessions: snap.drillSessions ?? [],
+      typingSessions: snap.typingSessions,
+      mockAttempts: snap.mockAttempts,
+      workspaces: snap.workspaces,
+    });
+    if (!shouldLaunch && onboardingPref !== '1') {
+      setPref('onboarding_completed', '1');
+    }
+
     set({
       hydrated: true,
       theme,
@@ -514,6 +572,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       startsInDays: todayInfo.startsInDays,
       ifThenCue,
       activeTimerBanner,
+      onboardingCompleted: !shouldLaunch,
+      showSetupWizard: shouldLaunch,
+      setupWizardCanDismiss: true,
       ...snap,
       pyqPacks: snap.pyqPacks ?? [],
       pyqPassages: snap.pyqPassages ?? [],
@@ -525,6 +586,272 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       courseClasses: snap.courseClasses ?? [],
       drillSessions: snap.drillSessions ?? [],
     });
+  },
+
+  openSetupWizard: () => set({ showSetupWizard: true, setupWizardCanDismiss: true }),
+
+  dismissSetupWizard: () => {
+    setPref('onboarding_completed', '1');
+    set({ showSetupWizard: false, onboardingCompleted: true });
+  },
+
+  updateWorkspaceProfile: (patch) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const current = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = { ...current, ...patch };
+    const nextJson = JSON.stringify(nextProfile);
+    updateWorkspaceProfileRow(ws.id, nextJson);
+    set({
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, profile_json: nextJson } : w,
+      ),
+    });
+  },
+
+  completeOnboardingWizard: (payload) => {
+    const s = get();
+    const todayIso = getLogicalStudyDate(Date.now());
+    const now = Date.now();
+
+    if (payload.existingWorkspaceId) {
+      const existing = s.workspaces.find((w) => w.id === payload.existingWorkspaceId);
+      if (existing) {
+        const nextJson = JSON.stringify(payload.profile);
+        updateWorkspaceProfileRow(existing.id, nextJson);
+        setPref('onboarding_completed', '1');
+        setPref('active_workspace', existing.id);
+        setPref('selected_day', '1');
+        set({
+          workspaces: s.workspaces.map((w) =>
+            w.id === existing.id ? { ...w, profile_json: nextJson } : w,
+          ),
+          activeWorkspaceId: existing.id,
+          selectedDayIndex: 1,
+          onboardingCompleted: true,
+          showSetupWizard: false,
+          toastMessage: `Switched to ${existing.name}.`,
+        });
+        return { workspaceId: existing.id, totalTopics: 0, totalBlocks: 0 };
+      }
+    }
+
+    const slug =
+      payload.workspaceName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 28) || 'plan';
+    const workspaceId = `ws_${slug}_${now}`;
+    const subjectNames = payload.subjects.map((sub) => sub.name.trim()).filter(Boolean);
+    const safeSubjects = subjectNames.length > 0 ? subjectNames : ['General'];
+    const safeDays = Math.max(7, Math.min(365, Math.round(payload.totalDays)));
+    const examDate =
+      payload.examDateIso && /^\d{4}-\d{2}-\d{2}$/.test(payload.examDateIso)
+        ? payload.examDateIso
+        : addDays(todayIso, safeDays - 1);
+
+    const newWs: DbWorkspaceRow = {
+      id: workspaceId,
+      name: payload.workspaceName.trim() || 'My Study Plan',
+      is_dated: 1,
+      start_date: todayIso,
+      exam_date: examDate,
+      pace_weeks: Math.max(1, Math.ceil(safeDays / 7)),
+      emergency_mode: 0,
+      taper_days: payload.profile.phases?.taperDays ?? Math.max(2, Math.round(safeDays * 0.08)),
+      total_questions: payload.profile.enableMocks ? 100 : 0,
+      max_marks: payload.profile.enableMocks ? 100 : 0,
+      pos_mark: 1,
+      neg_mark: payload.profile.goalCategory === 'COMPETITIVE' ? 0.25 : 0,
+      target_cutoff: payload.profile.enableMocks ? 65 : 0,
+      typing_benchmark_wpm: payload.profile.enableTyping ? 35 : 0,
+      subjects_json: JSON.stringify(safeSubjects),
+      ncc_bonus: 0,
+      urdu_paper2_enabled: 0,
+      is_custom: 1,
+      is_customized: 1,
+      source_filename: payload.sourceFilename ?? null,
+      imported_at: now,
+      verified_at: now,
+      verified_source: payload.sourceFilename ?? 'Setup Wizard',
+      revision_days_json: '[3,7]',
+      profile_json: JSON.stringify(payload.profile),
+    };
+    insertWorkspaceRow(newWs);
+
+    const createdTopics: DbCanonicalTopicRow[] = [];
+    const createdLinks: DbWorkspaceTopicRow[] = [];
+    const createdConfigs: DbSubjectConfigRow[] = [];
+    const createdClasses: DbCourseClassRow[] = [];
+    const spreaderTopics: SpreaderTopicInput[] = [];
+    let order = 1;
+
+    for (const sub of payload.subjects) {
+      const subName = sub.name.trim() || 'General';
+      if (sub.classMode && (sub.classCount ?? 0) > 0) {
+        const totalClasses = Math.max(1, Math.min(300, Math.floor(sub.classCount ?? 1)));
+        const cfg: DbSubjectConfigRow = {
+          workspace_id: workspaceId,
+          subject_id: subName,
+          tracking_mode: 'class_based',
+          course_name: subName,
+          total_classes: totalClasses,
+          classes_per_day: 1,
+        };
+        upsertSubjectConfigRow(cfg);
+        createdConfigs.push(cfg);
+        const clsRows = buildInitialCourseClasses(cfg, []);
+        upsertCourseClassBatch(clsRows);
+        createdClasses.push(...clsRows);
+        for (const cls of clsRows) {
+          spreaderTopics.push({
+            id: cls.id,
+            title: `${subName} — Class ${String(cls.class_number).padStart(2, '0')}`,
+            subject: subName,
+            estHours: 1.25,
+            classNumber: cls.class_number,
+            trackKind: sub.trackKind,
+          });
+        }
+        continue;
+      }
+
+      for (const t of sub.topics) {
+        const title = t.title.trim();
+        if (!title) continue;
+        const topicId = `ct_${workspaceId}_${order}_${now}`;
+        const row: DbCanonicalTopicRow = {
+          id: topicId,
+          title,
+          subject: subName,
+          yield_marks: t.yieldMarks ?? 1,
+          est_hours: t.estHours && t.estHours > 0 ? t.estHours : 1.5,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: JSON.stringify(t.subtopics ?? []),
+          subtopics_done_json: '[]',
+          is_custom: 1,
+          is_customized: 1,
+          is_high_yield: 0,
+          priority_order: order,
+        };
+        upsertCustomCanonicalTopic(row, workspaceId, 0, 1);
+        createdTopics.push(row);
+        createdLinks.push({
+          workspace_id: workspaceId,
+          topic_id: topicId,
+          is_delta: 0,
+          exam_weight: 1,
+        });
+        spreaderTopics.push({
+          id: topicId,
+          title,
+          subject: subName,
+          estHours: row.est_hours,
+          trackKind: sub.trackKind,
+        });
+        order += 1;
+      }
+    }
+
+    const compiled = compileIntelligentPlan({
+      workspaceId,
+      topics: spreaderTopics,
+      startDay: 1,
+      totalDays: safeDays,
+      dailyMinutes: payload.profile.dailyMinutes,
+      sideTrackDailyMinutes: payload.profile.sideTrackDailyMinutes,
+      studyDaysPerWeek: payload.profile.studyDaysPerWeek,
+      includeMocks: payload.profile.enableMocks,
+      nowStamp: now,
+    });
+    upsertStudyBlocksForWorkspace(workspaceId, compiled.blocks);
+
+    setPref('onboarding_completed', '1');
+    setPref('active_workspace', workspaceId);
+    setPref('selected_day', '1');
+
+    set({
+      workspaces: [...s.workspaces, newWs],
+      canonicalTopics: [...s.canonicalTopics, ...createdTopics],
+      workspaceTopics: [...s.workspaceTopics, ...createdLinks],
+      subjectConfigs: [...s.subjectConfigs, ...createdConfigs],
+      courseClasses: [...s.courseClasses, ...createdClasses],
+      studyBlocks: [...s.studyBlocks, ...compiled.blocks],
+      activeWorkspaceId: workspaceId,
+      selectedDayIndex: 1,
+      todayDayIndex: 1,
+      startsInDays: 0,
+      onboardingCompleted: true,
+      showSetupWizard: false,
+      toastMessage: `Built ${safeDays}-day plan · ${spreaderTopics.length} topics across ${compiled.totalBlocks} blocks.`,
+    });
+    get().rebuildSearchIndex();
+    return {
+      workspaceId,
+      totalTopics: spreaderTopics.length,
+      totalBlocks: compiled.totalBlocks,
+    };
+  },
+
+  respreadRemainingPlan: ({ totalDays, dailyMinutes, includeMocks }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { endDay: 1, totalBlocks: 0 };
+    const profile = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const sideSet = new Set(profile.sideTrackSubjects);
+    const wsLinks = new Set(
+      s.workspaceTopics.filter((wt) => wt.workspace_id === ws.id).map((wt) => wt.topic_id),
+    );
+    const activeTopics = s.canonicalTopics
+      .filter((ct) => wsLinks.has(ct.id) && ct.skipped !== 1 && ct.mastery_status !== 'SOLID')
+      .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100))
+      .map((ct) => ({
+        id: ct.id,
+        title: ct.title,
+        subject: ct.subject,
+        estHours: ct.est_hours,
+        trackKind: (sideSet.has(ct.subject) ? 'SIDE' : 'PRIMARY') as 'PRIMARY' | 'SIDE',
+      }));
+
+    const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+    const startDay = Math.max(1, s.todayDayIndex);
+    const safeDays = Math.max(7, Math.min(365, Math.round(totalDays)));
+    const compiled = compileIntelligentPlan({
+      workspaceId: ws.id,
+      topics: activeTopics,
+      existingBlocks: existingWsBlocks,
+      startDay,
+      totalDays: safeDays,
+      dailyMinutes: dailyMinutes ?? profile.dailyMinutes,
+      sideTrackDailyMinutes: profile.sideTrackDailyMinutes,
+      studyDaysPerWeek: profile.studyDaysPerWeek,
+      includeMocks: includeMocks ?? profile.enableMocks,
+    });
+    upsertStudyBlocksForWorkspace(ws.id, compiled.blocks);
+
+    const nextProfile: WorkspaceProfileConfig = {
+      ...profile,
+      dailyMinutes: dailyMinutes ?? profile.dailyMinutes,
+      enableMocks: includeMocks ?? profile.enableMocks,
+      totalPlannedDays: safeDays,
+      phases: compiled.phases,
+    };
+    const nextProfileJson = JSON.stringify(nextProfile);
+    updateWorkspaceProfileRow(ws.id, nextProfileJson);
+
+    set({
+      studyBlocks: [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...compiled.blocks],
+      workspaces: s.workspaces.map((w) =>
+        w.id === ws.id ? { ...w, profile_json: nextProfileJson } : w,
+      ),
+      toastMessage: `Re-spread remaining topics over ${safeDays} days (DONE blocks kept).`,
+    });
+    return { endDay: compiled.endDay, totalBlocks: compiled.totalBlocks };
   },
 
   setIfThenCue: (cue) => {

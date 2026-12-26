@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SakugaOverlay } from '../components/SakugaOverlay';
 import { KuonDialogHost } from '../components/KuonDialogHost';
+import { SetupWizardModal } from '../components/onboarding/SetupWizardModal';
 import { Toast } from '../components/primitives';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
@@ -71,6 +72,9 @@ function RootShell() {
   const toastUndo = useExamStore((s) => s.toastUndo);
   const clearToast = useExamStore((s) => s.clearToast);
   const undoLastToastAction = useExamStore((s) => s.undoLastToastAction);
+  const showSetupWizard = useExamStore((s) => s.showSetupWizard);
+  const setupWizardCanDismiss = useExamStore((s) => s.setupWizardCanDismiss);
+  const dismissSetupWizard = useExamStore((s) => s.dismissSetupWizard);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -91,6 +95,11 @@ function RootShell() {
         actionLabel={toastUndo ? 'Undo' : undefined}
         onAction={toastUndo ? undoLastToastAction : undefined}
         onDismiss={clearToast}
+      />
+      <SetupWizardModal
+        visible={showSetupWizard}
+        canDismiss={setupWizardCanDismiss}
+        onClose={dismissSetupWizard}
       />
       <KuonDialogHost />
     </View>

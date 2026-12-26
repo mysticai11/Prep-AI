@@ -179,4 +179,29 @@ Unit II — English
     expect(computeSpreadEndDay(5, 6, 1, false)).toBe(12);
     expect(computeSpreadEndDay(5, 6, 1, true)).toBe(10);
   });
+
+  it('parses Module headings, decimal outlines (1.1 / 1.1.1), inline (hrs)/(marks), dense paragraphs, and merges duplicates', () => {
+    const raw = `
+Module 1 — Operating Systems (12 hrs)
+1.1 Processes & Threads (4 hrs)
+1.1.1 Context Switching
+1.1.2 Thread Lifecycle
+1.2 Scheduling (20 marks): FCFS, SJF, Round Robin, Priority scheduling, Multilevel Feedback Queue, Real-Time Scheduling
+Processes & Threads: PCB
+`;
+    const draft = parseSyllabusText(raw, 'CS Sem 5');
+    expect(draft.subjects.length).toBe(1);
+    expect(draft.subjects[0].name).toContain('Operating Systems');
+    const proc = draft.subjects[0].topics.find((t) => t.title === 'Processes & Threads');
+    expect(proc).toBeDefined();
+    expect(proc?.estHours).toBe(4);
+    expect(proc?.subtopics).toEqual(
+      expect.arrayContaining(['Context Switching', 'Thread Lifecycle', 'PCB']),
+    );
+    const sched = draft.subjects[0].topics.find((t) => t.title === 'Scheduling');
+    expect(sched?.yieldMarks).toBe(20);
+    expect(sched?.subtopics.length).toBeGreaterThanOrEqual(5);
+    // Duplicate merged cleanly
+    expect(draft.subjects[0].topics.length).toBe(2);
+  });
 });

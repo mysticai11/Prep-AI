@@ -249,7 +249,8 @@ export function SwissSwipeBlock({
             <View style={styles.nextContent}>
               <View style={styles.metaRow}>
                 <Text style={[TYPE.label, { color: 'rgba(255,255,255,0.88)', flexShrink: 1 }]}>
-                  NEXT · {isRevision ? 'REVIEW · ' : ''}
+                  NEXT · {block.track_kind === 'SIDE' ? 'SIDE · ' : ''}
+                  {isRevision ? 'REVIEW · ' : ''}
                   {block.subject}
                 </Text>
                 {subtopics.length > 0 ? (
@@ -519,7 +520,16 @@ export function SwissSwipeBlock({
                 style={styles.textCol}
               >
                 <View style={styles.metaRow}>
-                  <Text style={[TYPE.label, { color: isRevision ? t.nowText : t.inkMuted, flexShrink: 1 }]}>
+                  <Text
+                    style={[
+                      TYPE.label,
+                      {
+                        color: isRevision || block.track_kind === 'SIDE' ? t.nowText : t.inkMuted,
+                        flexShrink: 1,
+                      },
+                    ]}
+                  >
+                    {block.track_kind === 'SIDE' ? 'SIDE · ' : ''}
                     {isRevision ? 'REVIEW · ' : ''}
                     {block.subject}
                     {block.pushed_from_day && !isRevision ? ` · D${block.pushed_from_day}` : ''}
