@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   AppState,
   Pressable,
   ScrollView,
@@ -313,7 +313,7 @@ export default function TodayScreen() {
     } catch {
       // Fallback alert below.
     }
-    Alert.alert('Backup ready', 'Backup JSON is shown in the box below so you can copy it.');
+    showKuonAlert('Backup ready', 'Backup JSON is shown in the box below so you can copy it.');
   };
 
   const handlePickBackupFile = async () => {
@@ -328,7 +328,7 @@ export default function TodayScreen() {
       const raw = await file.text();
       const check = previewBackupPayload(raw);
       if (!check.ok) {
-        Alert.alert('Invalid backup file', check.error);
+        showKuonAlert('Invalid backup file', check.error);
         return;
       }
       setPendingRestore({
@@ -337,18 +337,18 @@ export default function TodayScreen() {
         preview: check.preview,
       });
     } catch {
-      Alert.alert('Could not read file', 'Try selecting a valid Kuon JSON backup file.');
+      showKuonAlert('Could not read file', 'Try selecting a valid Kuon JSON backup file.');
     }
   };
 
   const handlePreviewPastedBackup = () => {
     if (!backupDraft.trim()) {
-      Alert.alert('Paste backup JSON', 'Paste your exported JSON backup into the box first.');
+      showKuonAlert('Paste backup JSON', 'Paste your exported JSON backup into the box first.');
       return;
     }
     const check = previewBackupPayload(backupDraft);
     if (!check.ok) {
-      Alert.alert('Invalid backup JSON', check.error);
+      showKuonAlert('Invalid backup JSON', check.error);
       return;
     }
     setPendingRestore({
@@ -374,7 +374,7 @@ export default function TodayScreen() {
     }
     const res = importBackupJson(pendingRestore.raw);
     setPendingRestore(null);
-    Alert.alert(res.ok ? 'Restored' : 'Restore failed', res.message);
+    showKuonAlert(res.ok ? 'Restored' : 'Restore failed', res.message);
   };
 
   const getSubtopicProps = (block: DbStudyBlockRow) => {
@@ -730,7 +730,7 @@ export default function TodayScreen() {
                     </Pressable>
                     <Pressable
                       onPress={() =>
-                        Alert.alert(
+                        showKuonAlert(
                           'Delete syllabus',
                           `Remove "${w.name}" and its scheduled blocks?`,
                           [

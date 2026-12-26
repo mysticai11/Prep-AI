@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   BackHandler,
   Modal,
   Pressable,
@@ -115,7 +115,7 @@ export function CbtPyqMockModal({
       onClose();
       return;
     }
-    Alert.alert(
+    showKuonAlert(
       'Exit mock test?',
       'Your current mock progress will be lost if you close now.',
       [

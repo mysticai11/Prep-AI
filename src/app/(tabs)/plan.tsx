@@ -1,6 +1,6 @@
 import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -176,7 +176,7 @@ export default function PlanScreen() {
     : '—';
 
   const handleConfirmRebuild = () => {
-    Alert.alert(
+    showKuonAlert(
       'Rebuild pending days in order',
       'Keeps every completed and custom task untouched, and schedules remaining topics strictly in your syllabus order.',
       [
@@ -192,7 +192,7 @@ export default function PlanScreen() {
             });
             setSelectedWeek(1);
             setShowAuditSheet(false);
-            Alert.alert(
+            showKuonAlert(
               'Plan rebuilt',
               res.count > 0
                 ? `Scheduled ${res.count} items from Day ${res.startDay} to Day ${res.endDay}.`
@@ -212,7 +212,7 @@ export default function PlanScreen() {
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
-      Alert.alert('Invalid date', 'Use YYYY-MM-DD (example: 2027-02-24).');
+      showKuonAlert('Invalid date', 'Use YYYY-MM-DD (example: 2027-02-24).');
       return;
     }
     setWorkspaceExamDate(clean);
