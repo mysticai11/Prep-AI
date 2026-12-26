@@ -271,15 +271,7 @@ export default function TodayScreen() {
     }
   };
 
-  const handleStartFocus = (block: DbStudyBlockRow, numeralRect?: MeasuredRect) => {
-    if (sakugaEnabled && numeralRect) {
-      triggerSakuga({
-        kind: 'START_FLIGHT',
-        nonce: Date.now(),
-        text: `${block.mins}`,
-        rect: numeralRect,
-      });
-    }
+  const handleStartFocus = (block: DbStudyBlockRow) => {
     setFocusState({ visible: true, block });
   };
 
@@ -517,7 +509,7 @@ export default function TodayScreen() {
                 variant="next"
                 {...getSubtopicProps(nextBlock)}
                 onPressBlock={() => setBlockEditor({ visible: true, mode: 'EDIT', block: nextBlock })}
-                onStartFocus={(rect) => handleStartFocus(nextBlock, rect)}
+                onStartFocus={() => handleStartFocus(nextBlock)}
                 onToggleDone={(rect) => handleToggleDone(nextBlock.id, rect)}
                 onPushTomorrow={() => pushBlockToTomorrow(nextBlock.id)}
               />
@@ -538,7 +530,7 @@ export default function TodayScreen() {
                     variant="queue"
                     {...getSubtopicProps(block)}
                     onPressBlock={() => setBlockEditor({ visible: true, mode: 'EDIT', block })}
-                    onStartFocus={(rect) => handleStartFocus(block, rect)}
+                    onStartFocus={() => handleStartFocus(block)}
                     onToggleDone={(rect) => handleToggleDone(block.id, rect)}
                     onPushTomorrow={() => pushBlockToTomorrow(block.id)}
                   />
@@ -572,7 +564,7 @@ export default function TodayScreen() {
                         onPressBlock={() =>
                           setBlockEditor({ visible: true, mode: 'EDIT', block })
                         }
-                        onStartFocus={(rect) => handleStartFocus(block, rect)}
+                        onStartFocus={() => handleStartFocus(block)}
                         onToggleDone={(rect) => handleToggleDone(block.id, rect)}
                         onPushTomorrow={() => pushBlockToTomorrow(block.id)}
                       />
