@@ -5,7 +5,7 @@ import { BookOpen, CalendarRange, CheckSquare, Zap } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS } from '../../theme/tokens';
+import { FONTS, GRID } from '../../theme/tokens';
 
 const TAB_ORDER = ['index', 'plan', 'subjects', 'drills'] as const;
 
@@ -30,20 +30,21 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         animation: 'none',
-        tabBarActiveTintColor: t.ink,
-        tabBarInactiveTintColor: t.muted,
+        tabBarActiveTintColor: t.actionText,
+        tabBarInactiveTintColor: t.inkMuted,
         tabBarStyle: {
-          backgroundColor: t.paper,
-          borderTopColor: t.line,
-          borderTopWidth: 1,
+          backgroundColor: t.bg,
+          borderTopColor: t.fg,
+          borderTopWidth: GRID.ruleThick,
           height: 62 + insets.bottom,
           paddingTop: 7,
           paddingBottom: Math.max(8, insets.bottom),
         },
         tabBarLabelStyle: {
-          fontFamily: FONTS.semibold,
-          fontSize: 12.5,
-          letterSpacing: 0,
+          fontFamily: FONTS.bold,
+          fontSize: 11.5,
+          letterSpacing: 0.6,
+          textTransform: 'uppercase',
         },
       }}
     >
@@ -52,7 +53,7 @@ export default function TabsLayout() {
         listeners={{ focus: () => onTabFocus('index') }}
         options={{
           title: 'Today',
-          tabBarIcon: ({ color }) => <CheckSquare size={19} strokeWidth={1.8} color={color} />,
+          tabBarIcon: ({ color }) => <CheckSquare size={19} strokeWidth={2} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -60,7 +61,7 @@ export default function TabsLayout() {
         listeners={{ focus: () => onTabFocus('plan') }}
         options={{
           title: 'Plan',
-          tabBarIcon: ({ color }) => <CalendarRange size={19} strokeWidth={1.8} color={color} />,
+          tabBarIcon: ({ color }) => <CalendarRange size={19} strokeWidth={2} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -68,7 +69,7 @@ export default function TabsLayout() {
         listeners={{ focus: () => onTabFocus('subjects') }}
         options={{
           title: 'Syllabus',
-          tabBarIcon: ({ color }) => <BookOpen size={19} strokeWidth={1.8} color={color} />,
+          tabBarIcon: ({ color }) => <BookOpen size={19} strokeWidth={2} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -76,7 +77,7 @@ export default function TabsLayout() {
         listeners={{ focus: () => onTabFocus('drills') }}
         options={{
           title: 'Drills',
-          tabBarIcon: ({ color }) => <Zap size={19} strokeWidth={1.8} color={color} />,
+          tabBarIcon: ({ color }) => <Zap size={19} strokeWidth={2} color={color} />,
         }}
       />
       <Tabs.Screen name="scores" options={{ href: null }} />

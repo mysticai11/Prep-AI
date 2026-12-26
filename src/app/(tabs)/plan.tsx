@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -20,21 +20,31 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Square,
 } from 'lucide-react-native';
-import { SheetModal } from '../../components/SheetModal';
+import {
+  OutlineButton,
+  PrimaryButton,
+  Sheet,
+  Stamp,
+  Tally,
+  type TallyCellState,
+} from '../../components/primitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
-import { auditSyllabusCoverage } from '../../core/trustAudit';
+import { auditSyllabusCoverage, computeTopicProgress } from '../../core/trustAudit';
 import type { DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 import type { StudyDate } from '../../types/schema';
 
 function formatShortDate(base: string | null | undefined, dayIndex: number): string {
-  const start = (base && /^\d{4}-\d{2}-\d{2}$/.test(base)
-    ? base
-    : getLogicalStudyDate(Date.now())) as StudyDate;
+  const start = (
+    base && /^\d{4}-\d{2}-\d{2}$/.test(base)
+      ? base
+      : getLogicalStudyDate(Date.now())
+  ) as StudyDate;
   const iso = addDays(start, Math.max(0, dayIndex - 1));
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d, 12, 0, 0).toLocaleDateString('en-US', {
@@ -43,6 +53,19 @@ function formatShortDate(base: string | null | undefined, dayIndex: number): str
     day: 'numeric',
   });
 }
+
+function getDayNumeral(base: string | null | undefined, dayIndex: number): string {
+  const start = (
+    base && /^\d{4}-\d{2}-\d{2}$/.test(base)
+      ? base
+      : getLogicalStudyDate(Date.now())
+  ) as StudyDate;
+  const iso = addDays(start, Math.max(0, dayIndex - 1));
+  return iso.slice(8, 10);
+}
+
+const WEEK_CELL_WIDTH = 56;
+const WEEK_CELL_GAP = 6;
 
 export default function PlanScreen() {
   const t = useTokens();
@@ -58,11 +81,13 @@ export default function PlanScreen() {
   const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
 
-  const [selectedWeek, setSelectedWeek] = useState(1);
+  const activeWeekInit = Math.max(1, Math.ceil(selectedDayIndex / 7));
+  const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
   const [examDateDraft, setExamDateDraft] = useState('');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
+  const weekScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const subjects: string[] = useMemo(() => {
@@ -100,6 +125,33 @@ export default function PlanScreen() {
   const weekCount = Math.max(1, Math.ceil(maxDay / 7));
   const safeWeek = Math.min(selectedWeek, weekCount);
   const weekDays = Array.from({ length: 7 }, (_, i) => (safeWeek - 1) * 7 + 1 + i);
+
+  // Auto-scroll active week cell into view
+  useEffect(() => {
+    const x = Math.max(0, (safeWeek - 2) * (WEEK_CELL_WIDTH + WEEK_CELL_GAP));
+    weekScrollRef.current?.scrollTo({ x, animated: false });
+  }, [safeWeek]);
+
+  // Subject-grouped topic Tally data for Coverage audit sheet
+  const subjectTallyGroups = useMemo(() => {
+    const linkIds = new Set(
+      workspaceTopics
+        .filter((wt) => wt.workspace_id === activeWorkspaceId)
+        .map((wt) => wt.topic_id),
+    );
+    const activeTopics = canonicalTopics.filter((ct) => linkIds.has(ct.id) && ct.skipped !== 1);
+    return subjects.map((sub) => {
+      const items = activeTopics.filter((tp) => tp.subject === sub);
+      const cells: TallyCellState[] = items.map((tp) => {
+        const prog = computeTopicProgress(tp);
+        if (prog.isStrictlyDone) return 'done';
+        if (prog.doneSubtopics > 0) return 'now';
+        return 'todo';
+      });
+      const done = cells.filter((c) => c === 'done').length;
+      return { subject: sub, done, total: items.length, cells };
+    });
+  }, [subjects, workspaceTopics, activeWorkspaceId, canonicalTopics]);
 
   const finishDateLabel = audit.estimatedFinishDate
     ? formatShortDate(ws?.start_date, audit.estimatedFinishDay)
@@ -150,113 +202,176 @@ export default function PlanScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
-      {/* Flat Header */}
-      <View style={[styles.header, { borderBottomColor: t.line }]}>
+    <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
+      {/* Header */}
+      <View style={[styles.header, { borderBottomColor: t.hairline }]}>
         <View style={styles.flex1}>
-          <Text style={[TYPE.pageTitle, { color: t.text }]}>Plan</Text>
-          <Text style={[TYPE.meta, { color: t.soft }]}>{ws?.name ?? 'My syllabus'}</Text>
+          <Text style={[TYPE.screenTitle, { color: t.fg }]}>PLAN</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
+            AM I ON SCHEDULE?
+          </Text>
         </View>
-        <Pressable
+        <OutlineButton
+          label={ws?.exam_date ?? 'SET DATE'}
+          height={40}
+          icon={<Calendar size={15} strokeWidth={2} color={t.fg} />}
           onPress={() => {
             setExamDateDraft(ws?.exam_date ?? '');
             setShowTargetSheet(true);
           }}
-          style={styles.dateBtn}
-        >
-          <Calendar size={16} strokeWidth={1.8} color={t.ink} />
-          <Text style={[TYPE.mono, { color: t.ink }]}>
-            {ws?.exam_date ?? 'Set date'}
-          </Text>
-        </Pressable>
+        />
       </View>
 
-      {/* Open Single-Band Coverage Summary (ZERO Nested Card!) */}
+      {/* Single-Band Coverage Audit Trigger */}
       <Pressable
         onPress={() => setShowAuditSheet(true)}
-        style={[styles.coverageBand, { backgroundColor: t.wash, borderBottomColor: t.line }]}
+        style={[
+          styles.coverageBand,
+          { backgroundColor: t.plane, borderBottomColor: t.hairline },
+        ]}
       >
+        <View style={styles.coverageNumCol}>
+          <Text style={[TYPE.numeral, { color: t.actionText, fontSize: 28, lineHeight: 30 }]}>
+            {audit.scheduledCount}
+          </Text>
+          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10, lineHeight: 12 }]}>
+            /{audit.totalTopics}
+          </Text>
+        </View>
+        <View style={[styles.coverageRule, { backgroundColor: t.hairline }]} />
         <View style={styles.flex1}>
-          <Text style={[styles.coverageBig, { color: t.text }]}>
-            {audit.scheduledCount}/{audit.totalTopics} scheduled · {audit.doneTopics}/{audit.totalTopics} done
+          <Text style={[TYPE.body, { color: t.fg }]}>
+            {audit.doneTopics}/{audit.totalTopics} done · Est. {finishDateLabel}
           </Text>
           <View style={styles.coverageSubRow}>
             {audit.isVerifiedByUser ? (
-              <ShieldCheck size={14} strokeWidth={2} color={t.success} />
+              <ShieldCheck size={14} strokeWidth={2} color={t.actionText} />
             ) : (
-              <ShieldAlert size={14} strokeWidth={2} color={t.rose} />
+              <ShieldAlert size={14} strokeWidth={2} color={t.nowText} />
             )}
-            <Text style={[TYPE.meta, { color: t.soft }]}>
-              {audit.isVerifiedByUser ? 'Verified' : 'Starter draft'} · Est. finish {finishDateLabel}
+            <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 11 }]}>
+              {audit.isVerifiedByUser ? 'VERIFIED' : 'STARTER DRAFT'}
             </Text>
           </View>
         </View>
         <View style={styles.auditTrigger}>
-          <Text style={[styles.auditTriggerText, { color: t.ink }]}>Audit</Text>
-          <ArrowRight size={14} strokeWidth={2} color={t.ink} />
+          <Text style={[TYPE.label, { color: t.actionText }]}>AUDIT</Text>
+          <ArrowRight size={14} strokeWidth={2.2} color={t.actionText} />
         </View>
       </Pressable>
 
-      {/* Underline Week Tabs */}
-      <View style={[styles.weekWrap, { borderBottomColor: t.line }]}>
+      {/* Equal-Cell W1–Wn Week Strip with Bottom Progress Fill */}
+      <View style={[styles.weekStripWrap, { borderBottomColor: t.fg }]}>
         <ScrollView
+          ref={weekScrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={styles.hScroll}
-          contentContainerStyle={styles.weekInner}
+          contentContainerStyle={styles.weekStripInner}
         >
           {Array.from({ length: weekCount }, (_, i) => i + 1).map((wk) => {
             const active = wk === safeWeek;
+            const wkStart = (wk - 1) * 7 + 1;
+            const wkBlocks = wsBlocks.filter(
+              (b) => b.day_index >= wkStart && b.day_index < wkStart + 7,
+            );
+            const wkDone = wkBlocks.filter((b) => b.status === 'DONE').length;
+            const wkPct = wkBlocks.length > 0 ? Math.round((wkDone / wkBlocks.length) * 100) : 0;
+
             return (
               <Pressable
                 key={wk}
                 onPress={() => setSelectedWeek(wk)}
                 style={[
-                  styles.weekTab,
-                  active && { borderBottomColor: t.ink, borderBottomWidth: 2 },
+                  styles.weekCell,
+                  {
+                    backgroundColor: active ? t.actionFill : t.plane,
+                    borderColor: active ? t.actionFill : t.hairline,
+                  },
                 ]}
               >
                 <Text
                   style={[
-                    styles.weekTabText,
-                    { color: active ? t.ink : t.muted },
+                    TYPE.label,
+                    { color: active ? t.onFill : t.fg, fontSize: 13 },
                   ]}
+                  allowFontScaling={false}
                 >
                   W{wk}
                 </Text>
+                <View
+                  style={[
+                    styles.weekProgTrack,
+                    { backgroundColor: active ? 'rgba(255,255,255,0.28)' : t.hairline },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.weekProgFill,
+                      {
+                        width: `${wkPct}%`,
+                        backgroundColor: active ? t.onFill : t.actionFill,
+                      },
+                    ]}
+                  />
+                </View>
               </Pressable>
             );
           })}
         </ScrollView>
       </View>
 
-      {/* Full-Bleed Scrollable Day List */}
+      {/* Day List Aligned to Shared 64dp Date Column */}
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
         {weekDays.map((day) => {
           const dayBlocks = wsBlocks.filter((b) => b.day_index === day);
           const done = dayBlocks.filter((b) => b.status === 'DONE').length;
           const isToday = day === selectedDayIndex;
-          const hasOverdue = day < selectedDayIndex && dayBlocks.some((b) => b.status === 'PENDING');
+          const isCleared = dayBlocks.length > 0 && done === dayBlocks.length;
+          const hasOverdue =
+            day < selectedDayIndex && dayBlocks.some((b) => b.status === 'PENDING');
 
           return (
             <View
               key={day}
-              style={[styles.dayRow, { borderBottomColor: t.line }]}
+              style={[
+                styles.dayRow,
+                { borderBottomColor: t.hairline, backgroundColor: t.bg },
+              ]}
             >
+              {/* 64dp Date Numeral Column */}
+              <View style={styles.dateNumCol}>
+                <Text
+                  style={[
+                    TYPE.numeral,
+                    { color: isToday ? t.nowText : isCleared ? t.actionText : t.fg },
+                  ]}
+                  allowFontScaling={false}
+                >
+                  {getDayNumeral(ws?.start_date, day)}
+                </Text>
+                <Text
+                  style={[TYPE.label, { color: t.inkMuted, fontSize: 10, lineHeight: 12 }]}
+                  allowFontScaling={false}
+                >
+                  D{day}
+                </Text>
+              </View>
+
               <View
                 style={[
-                  styles.dayRail,
+                  styles.dayVertRule,
                   {
                     backgroundColor: isToday
-                      ? t.rose
-                      : dayBlocks.length > 0 && done === dayBlocks.length
-                        ? t.donebg
+                      ? t.nowFill
+                      : isCleared
+                        ? t.actionFill
                         : hasOverdue
-                          ? t.rose
-                          : 'transparent',
+                          ? t.nowFill
+                          : t.hairline,
                   },
                 ]}
               />
+
               <View style={styles.dayBody}>
                 <Pressable
                   onPress={() => {
@@ -265,23 +380,27 @@ export default function PlanScreen() {
                   }}
                   style={styles.dayHead}
                 >
-                  <Text style={[styles.dayLabel, { color: isToday ? t.rose : t.text }]}>
-                    Day {day} · {formatShortDate(ws?.start_date, day)}
-                  </Text>
+                  <View style={styles.dayHeadLeft}>
+                    <Text
+                      style={[
+                        TYPE.label,
+                        { color: isToday ? t.nowText : t.fg },
+                      ]}
+                    >
+                      {formatShortDate(ws?.start_date, day)}
+                    </Text>
+                    {isCleared ? <Stamp label="CLEARED" compact tone="action" /> : null}
+                  </View>
                   <View style={styles.dayHeadRight}>
-                    {dayBlocks.length > 0 ? (
-                      <Text
-                        style={[
-                          TYPE.mono,
-                          { color: done === dayBlocks.length ? t.success : t.soft },
-                        ]}
-                      >
-                        {done}/{dayBlocks.length}
-                      </Text>
-                    ) : (
-                      <Text style={[TYPE.meta, { color: t.muted }]}>Open</Text>
-                    )}
-                    <ChevronRight size={16} strokeWidth={1.8} color={t.muted} />
+                    <Text
+                      style={[
+                        TYPE.label,
+                        { color: isCleared ? t.actionText : t.inkMuted },
+                      ]}
+                    >
+                      {dayBlocks.length > 0 ? `${done}/${dayBlocks.length}` : 'OPEN'}
+                    </Text>
+                    <ChevronRight size={16} strokeWidth={2} color={t.inkMuted} />
                   </View>
                 </Pressable>
 
@@ -293,23 +412,26 @@ export default function PlanScreen() {
                       return (
                         <View key={blk.id} style={styles.dayItemRow}>
                           {isDone ? (
-                            <Check size={14} strokeWidth={2.4} color={t.success} />
+                            <Check size={15} strokeWidth={2.6} color={t.actionText} />
                           ) : isRev ? (
-                            <RotateCcw size={13} strokeWidth={2} color={t.ink} />
+                            <RotateCcw size={14} strokeWidth={2.2} color={t.nowText} />
                           ) : (
-                            <View style={[styles.itemDot, { backgroundColor: t.ink }]} />
+                            <Square size={14} strokeWidth={2} color={t.inkMuted} />
                           )}
                           <Text
                             style={[
-                              styles.dayItemText,
+                              TYPE.bodyMuted,
                               {
-                                color: isDone ? t.muted : t.soft,
+                                flex: 1,
+                                color: isDone ? t.inkMuted : t.fg,
                                 textDecorationLine: isDone ? 'line-through' : 'none',
                               },
                             ]}
                           >
                             {isRev ? 'Review: ' : ''}
-                            {blk.title.replace(/^Review:\s*/i, '').replace(/\s*\+\s*typing\s*$/i, '')}
+                            {blk.title
+                              .replace(/^Review:\s*/i, '')
+                              .replace(/\s*\+\s*typing\s*$/i, '')}
                           </Text>
                         </View>
                       );
@@ -317,9 +439,13 @@ export default function PlanScreen() {
                   </View>
                 ) : null}
 
-                <Pressable onPress={() => setBlockEditorDay(day)} hitSlop={6} style={styles.addDayLink}>
-                  <Plus size={14} strokeWidth={2} color={t.ink} />
-                  <Text style={[styles.addDayText, { color: t.ink }]}>Add task</Text>
+                <Pressable
+                  onPress={() => setBlockEditorDay(day)}
+                  hitSlop={6}
+                  style={styles.addDayLink}
+                >
+                  <Plus size={14} strokeWidth={2.2} color={t.actionText} />
+                  <Text style={[TYPE.label, { color: t.actionText }]}>ADD TASK</Text>
                 </Pressable>
               </View>
             </View>
@@ -327,121 +453,128 @@ export default function PlanScreen() {
         })}
       </ScrollView>
 
-      {/* Full Coverage Audit & Rebuild Sheet */}
-      <SheetModal
+      {/* Coverage Audit Sheet — Subject-Grouped Topic Tally Grid + 64dp Column */}
+      <Sheet
         visible={showAuditSheet}
-        title="Coverage audit"
+        title="COVERAGE AUDIT"
+        subtitle={`${audit.scheduledCount}/${audit.totalTopics} scheduled · ${audit.unscheduledTopics.length} missing`}
         onClose={() => setShowAuditSheet(false)}
       >
-        <View style={styles.sheetGap}>
-          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
-            <Text style={[TYPE.body, { color: t.soft }]}>Status</Text>
-            <Text style={[TYPE.body, { color: audit.isVerifiedByUser ? t.success : t.rose }]}>
-              {audit.isVerifiedByUser ? 'Verified by you' : 'Starter draft'}
-            </Text>
-          </View>
-          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
-            <Text style={[TYPE.body, { color: t.soft }]}>Completed</Text>
-            <Text style={[TYPE.monoMedium, { color: t.text }]}>
-              {audit.doneTopics} / {audit.totalTopics}
-            </Text>
-          </View>
-          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
-            <Text style={[TYPE.body, { color: t.soft }]}>Scheduled</Text>
-            <Text
-              style={[
-                TYPE.monoMedium,
-                { color: audit.unscheduledTopics.length === 0 ? t.success : t.rose },
-              ]}
+        <ScrollView contentContainerStyle={styles.auditSheetBody}>
+          {subjectTallyGroups.map((grp) => (
+            <View
+              key={grp.subject}
+              style={[styles.auditGroupRow, { borderBottomColor: t.hairline }]}
             >
-              {audit.scheduledCount} / {audit.totalTopics} ({audit.unscheduledTopics.length} missing)
-            </Text>
-          </View>
-          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
-            <Text style={[TYPE.body, { color: t.soft }]}>Revisions queued</Text>
-            <Text style={[TYPE.monoMedium, { color: t.text }]}>
-              {audit.pendingRevisions.length} (+3d / +7d)
-            </Text>
-          </View>
-          <View style={[styles.auditRow, { borderBottomColor: t.line }]}>
-            <Text style={[TYPE.body, { color: t.soft }]}>Estimated finish</Text>
-            <Text style={[TYPE.monoMedium, { color: t.text }]}>
-              Day {audit.estimatedFinishDay} · {finishDateLabel}
-            </Text>
-          </View>
+              <View style={styles.auditCountCol}>
+                <Text
+                  style={[
+                    TYPE.numeral,
+                    { fontSize: 24, lineHeight: 26, color: grp.done === grp.total && grp.total > 0 ? t.actionText : t.fg },
+                  ]}
+                  allowFontScaling={false}
+                >
+                  {grp.done}
+                </Text>
+                <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10, lineHeight: 12 }]}>
+                  /{grp.total}
+                </Text>
+              </View>
+              <View style={[styles.coverageRule, { backgroundColor: t.hairline }]} />
+              <View style={styles.flex1}>
+                <Text style={[TYPE.body, { color: t.fg, marginBottom: 6 }]}>
+                  {grp.subject}
+                </Text>
+                <Tally cells={grp.cells} cellSize={10} gap={3} />
+              </View>
+            </View>
+          ))}
 
-          {audit.daysDeltaVsExam !== null ? (
-            <Text
-              style={[
-                TYPE.body,
-                { color: audit.daysDeltaVsExam >= 0 ? t.success : t.rose },
-              ]}
-            >
-              {audit.daysDeltaVsExam >= 0
-                ? `${audit.daysDeltaVsExam} days before your target date.`
-                : `${Math.abs(audit.daysDeltaVsExam)} days past your target date.`}
-            </Text>
-          ) : null}
-
-          {audit.unscheduledTopics.length > 0 ? (
-            <Pressable
-              onPress={() => {
-                scheduleUnscheduledTopics();
-                setShowAuditSheet(false);
-              }}
-              style={[styles.solidBtn, { backgroundColor: t.ink }]}
-            >
-              <Plus size={16} strokeWidth={2} color={t.onInk} />
-              <Text style={[styles.solidBtnText, { color: t.onInk }]}>
-                Schedule {audit.unscheduledTopics.length} missing topics
+          <View style={styles.auditMetaWrap}>
+            <View style={[styles.auditMetaRow, { borderBottomColor: t.hairline }]}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>REVISIONS QUEUED</Text>
+              <Text style={[TYPE.label, { color: t.fg }]}>
+                {audit.pendingRevisions.length} (+3D / +7D)
               </Text>
-            </Pressable>
-          ) : null}
+            </View>
+            <View style={[styles.auditMetaRow, { borderBottomColor: t.hairline }]}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>EST. FINISH</Text>
+              <Text style={[TYPE.label, { color: t.fg }]}>
+                DAY {audit.estimatedFinishDay} · {finishDateLabel}
+              </Text>
+            </View>
+            {audit.daysDeltaVsExam !== null ? (
+              <Text
+                style={[
+                  TYPE.bodyMuted,
+                  { color: audit.daysDeltaVsExam >= 0 ? t.actionText : t.nowText, marginTop: 6 },
+                ]}
+              >
+                {audit.daysDeltaVsExam >= 0
+                  ? `${audit.daysDeltaVsExam} days before your target date.`
+                  : `${Math.abs(audit.daysDeltaVsExam)} days past your target date.`}
+              </Text>
+            ) : null}
+          </View>
 
-          <Pressable
-            onPress={handleConfirmRebuild}
-            style={[styles.outlineBtn, { borderColor: t.rule }]}
-          >
-            <RefreshCw size={15} strokeWidth={1.8} color={t.text} />
-            <Text style={[styles.outlineBtnText, { color: t.text }]}>
-              Rebuild pending in syllabus order
-            </Text>
-          </Pressable>
-        </View>
-      </SheetModal>
+          <View style={styles.auditActions}>
+            {audit.unscheduledTopics.length > 0 ? (
+              <PrimaryButton
+                label={`Schedule ${audit.unscheduledTopics.length} missing topics`}
+                icon={<Plus size={16} strokeWidth={2.2} color={t.onFill} />}
+                onPress={() => {
+                  scheduleUnscheduledTopics();
+                  setShowAuditSheet(false);
+                }}
+              />
+            ) : null}
+            <OutlineButton
+              label="Rebuild pending in order"
+              height={GRID.ctaHeight}
+              icon={<RefreshCw size={15} strokeWidth={2} color={t.fg} />}
+              onPress={handleConfirmRebuild}
+            />
+          </View>
+        </ScrollView>
+      </Sheet>
 
-      <SheetModal
+      <Sheet
         visible={showTargetSheet}
-        title="Target exam date"
+        title="TARGET EXAM DATE"
         onClose={() => setShowTargetSheet(false)}
       >
-        <View style={styles.sheetGap}>
-          <Text style={[TYPE.body, { color: t.soft }]}>
+        <View style={styles.sheetBody}>
+          <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
             Optional. Enter YYYY-MM-DD (e.g. 2027-02-24).
           </Text>
           <TextInput
             value={examDateDraft}
             onChangeText={setExamDateDraft}
             placeholder="2027-02-24"
-            placeholderTextColor={t.muted}
-            style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+            placeholderTextColor={t.inkMuted}
+            style={[
+              styles.input,
+              { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+            ]}
           />
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pressable onPress={handleSaveExamDate} style={[styles.solidBtn, styles.flex1, { backgroundColor: t.ink }]}>
-              <Text style={[styles.solidBtnText, { color: t.onInk }]}>Save</Text>
-            </Pressable>
-            <Pressable
+          <View style={styles.row2}>
+            <PrimaryButton
+              label="Save"
+              onPress={handleSaveExamDate}
+              style={styles.flex1}
+            />
+            <OutlineButton
+              label="Clear"
+              height={GRID.ctaHeight}
               onPress={() => {
                 setWorkspaceExamDate(null);
                 setShowTargetSheet(false);
               }}
-              style={[styles.outlineBtn, { borderColor: t.rule, paddingHorizontal: 20 }]}
-            >
-              <Text style={[styles.outlineBtnText, { color: t.text }]}>Clear</Text>
-            </Pressable>
+              style={styles.flex1}
+            />
           </View>
         </View>
-      </SheetModal>
+      </Sheet>
 
       <StudyBlockEditorSheet
         visible={blockEditorDay !== null}
@@ -462,117 +595,113 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-  },
-  dateBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: GRID.ruleHair,
   },
   coverageBand: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 15,
-    borderBottomWidth: 1,
+    alignItems: 'stretch',
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderBottomWidth: GRID.ruleHair,
   },
-  coverageBig: {
-    fontFamily: FONTS.bold,
-    fontSize: 16.5,
+  coverageNumCol: {
+    width: GRID.timeColWidth,
+    paddingRight: 10,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  coverageRule: {
+    width: GRID.ruleThick,
+    marginRight: 12,
   },
   coverageSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 3,
+    gap: 5,
+    marginTop: 2,
   },
   auditTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    marginLeft: 8,
   },
-  auditTriggerText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14,
+  weekStripWrap: {
+    borderBottomWidth: GRID.ruleThick,
+    paddingVertical: 10,
   },
-  weekWrap: {
-    borderBottomWidth: 1,
-    flexGrow: 0,
-    flexShrink: 0,
-    alignSelf: 'stretch',
+  weekStripInner: {
+    paddingHorizontal: GRID.outerMargin,
+    gap: WEEK_CELL_GAP,
   },
-  hScroll: { flexGrow: 0, flexShrink: 0 },
-  weekInner: {
-    paddingHorizontal: 20,
-    gap: 24,
+  weekCell: {
+    width: WEEK_CELL_WIDTH,
+    height: 44,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    overflow: 'hidden',
   },
-  weekTab: {
-    paddingVertical: 12,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+  weekProgTrack: {
+    width: '100%',
+    height: 5,
   },
-  weekTabText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14.5,
+  weekProgFill: {
+    height: '100%',
   },
   listScroll: {
     paddingBottom: 36,
   },
   dayRow: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
+    alignItems: 'stretch',
+    paddingHorizontal: GRID.outerMargin,
+    borderBottomWidth: GRID.ruleHair,
   },
-  dayRail: {
-    width: 3,
+  dateNumCol: {
+    width: GRID.timeColWidth,
+    paddingRight: 10,
+    paddingTop: 14,
+    alignItems: 'flex-end',
+  },
+  dayVertRule: {
+    width: GRID.ruleThick,
+    marginRight: 12,
   },
   dayBody: {
     flex: 1,
-    paddingLeft: 17,
-    paddingRight: 20,
-    paddingVertical: 16,
+    paddingVertical: 14,
     gap: 8,
   },
   dayHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
-  dayLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 17.5,
+  dayHeadLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
   },
   dayHeadRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   dayItems: {
     gap: 6,
-    paddingTop: 2,
   },
   dayItemRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 9,
-  },
-  itemDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    marginTop: 8,
-    marginLeft: 4,
-    marginRight: 4,
-  },
-  dayItemText: {
-    flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 15,
-    lineHeight: 21,
+    gap: 8,
   },
   addDayLink: {
     flexDirection: 'row',
@@ -581,46 +710,50 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingTop: 2,
   },
-  addDayText: {
-    fontFamily: FONTS.semibold,
-    fontSize: 13.5,
+  auditSheetBody: {
+    paddingBottom: 28,
   },
-  sheetGap: { gap: 12 },
-  auditRow: {
+  auditGroupRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  auditCountCol: {
+    width: GRID.timeColWidth,
+    paddingRight: 10,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  auditMetaWrap: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 10,
+  },
+  auditMetaRow: {
+    flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 11,
-    borderBottomWidth: 1,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  auditActions: {
+    padding: GRID.outerMargin,
+    gap: 10,
+  },
+  sheetBody: {
+    padding: GRID.outerMargin,
     gap: 12,
   },
-  solidBtn: {
+  row2: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 46,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 18,
+    gap: 10,
   },
-  solidBtnText: { fontFamily: FONTS.bold, fontSize: 14.5 },
-  outlineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 46,
-    borderWidth: 1.2,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 16,
-  },
-  outlineBtnText: { fontFamily: FONTS.semibold, fontSize: 14.5 },
   input: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 12,
-    height: 46,
-    fontFamily: FONTS.mono,
+    height: 48,
+    fontFamily: FONTS.bold,
     fontSize: 15,
   },
 });
