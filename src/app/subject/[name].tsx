@@ -247,7 +247,7 @@ export default function SubjectDetailRoute() {
                     styles.rail,
                     {
                       backgroundColor: isDone
-                        ? t.actionFill
+                        ? t.railAccent
                         : prog.doneSubtopics > 0
                           ? t.nowFill
                           : 'transparent',
@@ -271,8 +271,8 @@ export default function SubjectDetailRoute() {
                         style={[
                           styles.checkBox,
                           {
-                            borderColor: isDone ? t.actionFill : t.controlOutline,
-                            backgroundColor: isDone ? t.actionFill : 'transparent',
+                            borderColor: isDone ? t.railAccent : t.controlOutline,
+                            backgroundColor: isDone ? t.railAccent : 'transparent',
                           },
                         ]}
                       >
@@ -427,11 +427,19 @@ export default function SubjectDetailRoute() {
                           <Text style={[TYPE.label, { color: t.fg }]}>EDIT</Text>
                         </Pressable>
                         <View style={styles.reorderBtns}>
-                          <Pressable onPress={() => reorderTopicPriority(topic.id, 'UP')} hitSlop={8}>
-                            <ArrowUp size={16} strokeWidth={2} color={t.fg} />
+                          <Pressable
+                            onPress={() => reorderTopicPriority(topic.id, 'UP')}
+                            accessibilityLabel={`Move ${topic.title} up`}
+                            style={styles.iconHit48}
+                          >
+                            <ArrowUp size={18} strokeWidth={2} color={t.fg} />
                           </Pressable>
-                          <Pressable onPress={() => reorderTopicPriority(topic.id, 'DOWN')} hitSlop={8}>
-                            <ArrowDown size={16} strokeWidth={2} color={t.fg} />
+                          <Pressable
+                            onPress={() => reorderTopicPriority(topic.id, 'DOWN')}
+                            accessibilityLabel={`Move ${topic.title} down`}
+                            style={styles.iconHit48}
+                          >
+                            <ArrowDown size={18} strokeWidth={2} color={t.fg} />
                           </Pressable>
                         </View>
                       </>
@@ -680,11 +688,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   checkHit: {
-    width: 32,
-    height: 32,
+    width: GRID.touchMin,
+    height: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -4,
+    marginTop: -12,
+    marginLeft: -10,
   },
   checkBox: {
     width: 22,
@@ -699,6 +708,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    minHeight: GRID.touchMin,
     paddingVertical: 4,
   },
   subMain: {
@@ -718,8 +728,14 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   subTrash: {
-    width: 36,
-    height: 36,
+    width: GRID.touchMin,
+    height: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconHit48: {
+    width: GRID.touchMin,
+    height: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
   },
