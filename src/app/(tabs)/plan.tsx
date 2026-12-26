@@ -99,6 +99,7 @@ export default function PlanScreen() {
   const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
   const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
+  const respreadRemainingPlan = useExamStore((s) => s.respreadRemainingPlan);
 
   const activeWeekInit = Math.max(1, Math.ceil(todayDayIndex / 7));
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
@@ -106,6 +107,7 @@ export default function PlanScreen() {
   const [showTargetSheet, setShowTargetSheet] = useState(false);
   const [showExamSheet, setShowExamSheet] = useState(false);
   const [examDateDraft, setExamDateDraft] = useState('');
+  const [respreadDaysDraft, setRespreadDaysDraft] = useState('30');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
   const weekScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
@@ -580,6 +582,39 @@ export default function PlanScreen() {
               icon={<RefreshCw size={15} strokeWidth={2} color={t.fg} />}
               onPress={handleConfirmRebuild}
             />
+            <View style={{ marginTop: 8, gap: 6 }}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                RE-SPREAD REMAINING TOPICS (DAYS)
+              </Text>
+              <View style={styles.row2}>
+                <TextInput
+                  value={respreadDaysDraft}
+                  onChangeText={setRespreadDaysDraft}
+                  keyboardType="number-pad"
+                  placeholder="30"
+                  placeholderTextColor={t.inkMuted}
+                  style={[
+                    styles.input,
+                    styles.flex1,
+                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                  ]}
+                />
+                <OutlineButton
+                  label="Re-spread"
+                  variant="action"
+                  height={48}
+                  onPress={() => {
+                    const days = parseInt(respreadDaysDraft, 10);
+                    if (!Number.isFinite(days) || days < 7 || days > 365) {
+                      showKuonAlert('Invalid days', 'Enter a number between 7 and 365.');
+                      return;
+                    }
+                    respreadRemainingPlan({ totalDays: days });
+                    setShowAuditSheet(false);
+                  }}
+                />
+              </View>
+            </View>
           </View>
         </ScrollView>
       </Sheet>

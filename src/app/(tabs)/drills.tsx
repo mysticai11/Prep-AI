@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronRight, Play } from 'lucide-react-native';
 import {
+  OutlineButton,
   PrimaryButton,
   SectionRule,
   Segmented,
@@ -12,6 +13,9 @@ import {
   DRILL_DECK_CATALOG,
   type DrillDeckId,
 } from '../../core/drills';
+import { parseWorkspaceProfile } from '../../core/onboarding/onboardingGuard';
+import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
+import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
 import {
   MicroDrillsModal,
   type DrillInputMode,
@@ -31,10 +35,21 @@ export default function DrillsScreen() {
   const t = useTokens();
   const drillSessions = useExamStore((s) => s.drillSessions);
   const typingSessions = useExamStore((s) => s.typingSessions);
+  const workspaces = useExamStore((s) => s.workspaces);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const updateWorkspaceProfile = useExamStore((s) => s.updateWorkspaceProfile);
 
   const [inputMode, setInputMode] = useState<DrillInputMode>('MCQ');
   const [modalDeck, setModalDeck] = useState<DrillDeckId | null>(null);
   const [showTypingLog, setShowTypingLog] = useState(false);
+  const [showExamSheet, setShowExamSheet] = useState(false);
+  const [showFreeTimer, setShowFreeTimer] = useState(false);
+
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const profile = useMemo(
+    () => parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm),
+    [activeWs?.profile_json, activeWs?.typing_benchmark_wpm],
+  );
 
   const todayIso = getLogicalStudyDate(Date.now());
   const summary = useMemo(
@@ -59,13 +74,49 @@ export default function DrillsScreen() {
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
       <View style={[styles.header, { borderBottomColor: t.hairline }]}>
-        <Text style={[TYPE.screenTitle, { color: t.fg }]}>DRILLS</Text>
-        <Text style={[TYPE.label, { color: headerSubColor, marginTop: 2 }]}>
-          {headerSub}
+        <Text style={[TYPE.screenTitle, { color: t.fg }]}>
+          {profile.enableSpeedDrills ? 'DRILLS' : 'PRACTICE'}
+        </Text>
+        <Text style={[TYPE.label, { color: profile.enableSpeedDrills ? headerSubColor : t.inkMuted, marginTop: 2 }]}>
+          {profile.enableSpeedDrills ? headerSub : activeWs?.name ?? 'FOCUSED STUDY MODE'}
         </Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        {!profile.enableSpeedDrills ? (
+          <>
+            <View
+              style={[
+                styles.emptyBand,
+                { backgroundColor: t.plane, borderBottomColor: t.hairline },
+              ]}
+            >
+              <Text style={[TYPE.title, { color: t.fg }]}>
+                Focused on your syllabus
+              </Text>
+              <Text style={[TYPE.bodyMuted, { color: t.inkMuted, marginTop: 6 }]}>
+                Speed Maths & Reasoning drills are turned off for this plan so the app stays uncluttered.
+              </Text>
+            </View>
+            <View style={styles.ctaWrap}>
+              <PrimaryButton
+                label="Start 25m focus timer"
+                icon={<Play size={16} strokeWidth={2.2} color={t.onFill} fill={t.onFill} />}
+                onPress={() => setShowFreeTimer(true)}
+              />
+              <OutlineButton
+                label="Open exam sheet poster"
+                onPress={() => setShowExamSheet(true)}
+              />
+              <OutlineButton
+                label="Enable speed drills for this plan"
+                variant="action"
+                onPress={() => updateWorkspaceProfile({ enableSpeedDrills: true })}
+              />
+            </View>
+          </>
+        ) : (
+          <>
         {/* Empty State ONLY when all-time history is empty */}
         {!summary.hasAnyHistory ? (
           <View
@@ -180,28 +231,34 @@ export default function DrillsScreen() {
           </Pressable>
         ))}
 
-        <SectionRule label="TYPING LOG" topSpacing={20} />
-        <Pressable
-          onPress={() => setShowTypingLog(true)}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.deckRow,
-            {
-              borderBottomColor: t.hairline,
-              backgroundColor: pressed ? t.hairline : t.plane,
-            },
-          ]}
-        >
-          <View style={styles.flex1}>
-            <Text style={[TYPE.body, { color: t.fg }]}>Typing score log</Text>
-            <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
-              {latestTyping
-                ? `Latest: ${latestTyping.net_wpm} WPM · ${latestTyping.accuracy}%`
-                : 'Save scores or screenshots from Monkeytype'}
-            </Text>
-          </View>
-          <ChevronRight size={18} strokeWidth={2} color={t.fg} />
-        </Pressable>
+        {profile.enableTyping ? (
+          <>
+            <SectionRule label="TYPING LOG" topSpacing={20} />
+            <Pressable
+              onPress={() => setShowTypingLog(true)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.deckRow,
+                {
+                  borderBottomColor: t.hairline,
+                  backgroundColor: pressed ? t.hairline : t.plane,
+                },
+              ]}
+            >
+              <View style={styles.flex1}>
+                <Text style={[TYPE.body, { color: t.fg }]}>Typing score log</Text>
+                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                  {latestTyping
+                    ? `Latest: ${latestTyping.net_wpm} WPM · ${latestTyping.accuracy}%`
+                    : 'Save scores or screenshots from Monkeytype'}
+                </Text>
+              </View>
+              <ChevronRight size={18} strokeWidth={2} color={t.fg} />
+            </Pressable>
+          </>
+        ) : null}
+          </>
+        )}
       </ScrollView>
 
       <MicroDrillsModal
@@ -211,6 +268,12 @@ export default function DrillsScreen() {
         onClose={() => setModalDeck(null)}
       />
       <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
+      <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
+      <FocusEngineModal
+        visible={showFreeTimer}
+        block={null}
+        onClose={() => setShowFreeTimer(false)}
+      />
     </SafeAreaView>
   );
 }

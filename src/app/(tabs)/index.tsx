@@ -112,6 +112,7 @@ export default function TodayScreen() {
   const setWorkspaceStartDate = useExamStore((s) => s.setWorkspaceStartDate);
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
+  const openSetupWizard = useExamStore((s) => s.openSetupWizard);
 
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
   const sfxEnabled = useSakugaStore((s) => s.sfxEnabled);
@@ -690,6 +691,15 @@ export default function TodayScreen() {
             }}
           />
 
+          <PrimaryButton
+            label="New study plan (wizard)"
+            icon={<Plus size={16} strokeWidth={2.4} color={t.onFill} />}
+            onPress={() => {
+              setShowSwitcher(false);
+              openSetupWizard();
+            }}
+          />
+
           <View style={styles.inlineCreate}>
             <TextInput
               value={newBlankName}
@@ -924,6 +934,15 @@ export default function TodayScreen() {
             onPress={() => {
               setShowSettings(false);
               setShowExamSheet(true);
+            }}
+          />
+
+          <OutlineButton
+            label="Run setup wizard"
+            variant="action"
+            onPress={() => {
+              setShowSettings(false);
+              openSetupWizard();
             }}
           />
 
