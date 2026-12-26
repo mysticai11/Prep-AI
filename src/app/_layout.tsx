@@ -82,6 +82,7 @@ function RootShell() {
       <StatusBar style={t.isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="subject/[name]" options={{ headerShown: false }} />
       </Stack>
       <SakugaOverlay />
       <Toast
