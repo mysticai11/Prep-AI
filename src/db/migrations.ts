@@ -423,5 +423,17 @@ export function runMigrations(db: SQLiteDatabase): void {
         Date.now(),
       ]);
     });
+    current = 7;
+  }
+  if (current < 8) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'workspaces', 'profile_json', "TEXT NOT NULL DEFAULT '{}'");
+      addColumnIfMissing(db, 'study_blocks', 'track_kind', "TEXT NOT NULL DEFAULT 'PRIMARY'");
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        8,
+        Date.now(),
+      ]);
+    });
+    current = 8;
   }
 }

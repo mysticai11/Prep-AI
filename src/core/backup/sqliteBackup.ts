@@ -9,6 +9,7 @@ export const USER_PREF_KEYS = [
   'reduced_motion',
   'sfx_enabled',
   'sakuga_enabled',
+  'onboarding_completed',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
@@ -51,6 +52,7 @@ const WorkspaceSchema = z.object({
   verified_at: NullableNumber,
   verified_source: NullableString,
   revision_days_json: z.string().optional().default('[3,7]'),
+  profile_json: z.string().optional().default('{}'),
 });
 
 const CanonicalTopicSchema = z.object({
@@ -101,6 +103,7 @@ const StudyBlockSchema = z.object({
   is_custom: z.number().int().min(0).max(1).optional().default(0),
   block_kind: z.enum(['STUDY', 'REVISION', 'CUSTOM']).optional().default('STUDY'),
   revision_step: NullableNumber,
+  track_kind: z.enum(['PRIMARY', 'SIDE']).optional().default('PRIMARY'),
 });
 
 const VocabDailySchema = z.object({
@@ -488,8 +491,8 @@ export function executeAtomicRestore(
          (id, name, is_dated, start_date, exam_date, pace_weeks, emergency_mode, taper_days,
           total_questions, max_marks, pos_mark, neg_mark, target_cutoff, typing_benchmark_wpm, subjects_json,
           ncc_bonus, sectional_locks_json, section_weights_json, urdu_paper2_enabled,
-          is_custom, is_customized, source_filename, imported_at, verified_at, verified_source, revision_days_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          is_custom, is_customized, source_filename, imported_at, verified_at, verified_source, revision_days_json, profile_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           w.id,
           w.name,
@@ -517,6 +520,7 @@ export function executeAtomicRestore(
           w.verified_at,
           w.verified_source,
           w.revision_days_json,
+          w.profile_json,
         ],
       );
     }
@@ -564,8 +568,8 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO study_blocks
          (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
-          class_number, is_custom, block_kind, revision_step)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          class_number, is_custom, block_kind, revision_step, track_kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -581,6 +585,7 @@ export function executeAtomicRestore(
           b.is_custom,
           b.block_kind,
           b.revision_step,
+          b.track_kind,
         ],
       );
     }
