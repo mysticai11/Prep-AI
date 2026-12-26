@@ -8,7 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
@@ -40,6 +40,7 @@ import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 export default function SubjectDetailRoute() {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ name?: string | string[] }>();
   const rawName = Array.isArray(params.name) ? params.name[0] : params.name;
   const activeSubject = rawName ? decodeURIComponent(rawName) : 'Subject';
@@ -145,7 +146,16 @@ export default function SubjectDetailRoute() {
   const subDoneCount = subjectTopics.filter((tp) => computeTopicProgress(tp).isStrictlyDone).length;
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top', 'bottom']}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: t.bg,
+          paddingTop: Math.max(insets.top, 24),
+          paddingBottom: insets.bottom,
+        },
+      ]}
+    >
       <View style={[styles.detailHeader, { borderBottomColor: t.hairline }]}>
         <Pressable
           onPress={() => router.back()}
@@ -619,7 +629,7 @@ export default function SubjectDetailRoute() {
         isDeltaInitial={topicEditorState.isDelta}
         onClose={() => setTopicEditorState((prev) => ({ ...prev, visible: false }))}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 

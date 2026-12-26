@@ -417,8 +417,12 @@ export default function TodayScreen() {
           </View>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2, letterSpacing: 0.6 }]}>
             {dateLabel} · {doneBlocks.length}/{dayBlocks.length} · {totalMins}M
-            {startsInDays > 0 ? ` · STARTS IN ${startsInDays}D` : ''}
           </Text>
+          {startsInDays > 0 ? (
+            <Text style={[TYPE.label, { color: t.nowText, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.6 }]}>
+              STARTS IN {startsInDays}D
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.dayArrows}>
