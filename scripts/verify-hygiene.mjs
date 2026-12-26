@@ -67,6 +67,9 @@ for (const file of walk(path.join(ROOT, 'src'))) {
   if (/use(?:Core|Logs|Timer|Exam|Sakuga)Store\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>[^;\n]*\?\?\s*[\{\[]/.test(content)) {
     errors.push(`Unstable fallback literal in Zustand selector in ${path.relative(ROOT, file)} — use a module-level constant`);
   }
+  if (/\bAlert\.alert\s*\(/.test(content)) {
+    errors.push(`Native Alert.alert forbidden in ${path.relative(ROOT, file)} — use showKuonAlert from src/stores/useDialogStore.ts`);
+  }
 }
 
 // 4. Optional APK existence & basic size sanity check (--apk <path>)

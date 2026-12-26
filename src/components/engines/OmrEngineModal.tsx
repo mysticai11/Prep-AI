@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   BackHandler,
   FlatList,
   Modal,
@@ -117,7 +117,7 @@ export function OmrEngineModal({
       onClose();
       return;
     }
-    Alert.alert(
+    showKuonAlert(
       'Exit OMR sheet?',
       'Your marked bubbles and pass timers will be discarded.',
       [

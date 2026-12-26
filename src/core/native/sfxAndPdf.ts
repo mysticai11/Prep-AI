@@ -1,9 +1,10 @@
 import { createAudioPlayer } from 'expo-audio';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import { Alert, Linking, Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 export type SfxKind = 'ink_snap' | 'ignition_click' | 'paper_flick' | 'focus_chime' | 'day_cleared';
 
@@ -149,12 +150,12 @@ export async function openPersistedPdf(uri: string, page?: number | null): Promi
       }
       await Linking.openURL(uri);
     } catch {
-      Alert.alert('Could not open PDF', 'Make sure a PDF viewer app is installed on this device.');
+      showKuonAlert('Could not open PDF', 'Make sure a PDF viewer app is installed on this device.');
     }
   };
 
   if (page && page > 0) {
-    Alert.alert(
+    showKuonAlert(
       `Jump to p.${page}`,
       `Android PDF viewers may open at page 1. Jump directly to page ${page} once it opens.`,
       [

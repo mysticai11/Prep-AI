@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showKuonAlert } from '../../stores/useDialogStore';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SheetModal } from '../SheetModal';
 import type {
   DbCanonicalTopicRow,
@@ -215,7 +216,7 @@ export function TopicEditorSheet({
 
   const handleSave = () => {
     if (!title.trim()) {
-      Alert.alert('Title required', 'Enter a topic name.');
+      showKuonAlert('Title required', 'Enter a topic name.');
       return;
     }
     const subtopics = subtopicsText
@@ -386,7 +387,7 @@ export function TopicEditorSheet({
         {mode === 'EDIT' && topic && (topic.is_custom ?? 0) === 1 ? (
           <Pressable
             onPress={() => {
-              Alert.alert('Delete custom topic?', `Remove "${topic.title}" permanently?`, [
+              showKuonAlert('Delete custom topic?', `Remove "${topic.title}" permanently?`, [
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Delete',

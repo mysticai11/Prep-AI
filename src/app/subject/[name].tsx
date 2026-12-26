@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -524,7 +524,7 @@ export default function SubjectDetailRoute() {
           <Pressable
             onPress={() => {
               setShowSubjectMenu(false);
-              Alert.alert('Remove subject', `Remove "${activeSubject}" from this syllabus?`, [
+              showKuonAlert('Remove subject', `Remove "${activeSubject}" from this syllabus?`, [
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Remove',

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -79,7 +79,7 @@ export function TypingLabModal({
     const hasNumeric = rawWpm.length > 0 || rawAcc.length > 0;
 
     if (!hasNumeric && !screenshotUri) {
-      Alert.alert(
+      showKuonAlert(
         'Nothing to save',
         'Enter WPM and accuracy, or attach a screenshot of your typing result.',
       );
@@ -93,11 +93,11 @@ export function TypingLabModal({
       const parsedWpm = Number(rawWpm);
       const parsedAcc = rawAcc.length > 0 ? Number(rawAcc) : NaN;
       if (!Number.isFinite(parsedWpm) || parsedWpm <= 0 || parsedWpm > 300) {
-        Alert.alert('Invalid WPM', 'Enter a Net WPM between 1 and 300.');
+        showKuonAlert('Invalid WPM', 'Enter a Net WPM between 1 and 300.');
         return;
       }
       if (!Number.isFinite(parsedAcc) || parsedAcc < 0 || parsedAcc > 100) {
-        Alert.alert('Invalid accuracy', 'Enter an accuracy percentage between 0 and 100.');
+        showKuonAlert('Invalid accuracy', 'Enter an accuracy percentage between 0 and 100.');
         return;
       }
       netWpm = Number(parsedWpm.toFixed(1));

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -135,7 +135,7 @@ export default function SyllabusScreen() {
       subjectFilter: null,
     });
     setShowSpread(false);
-    Alert.alert(
+    showKuonAlert(
       res.count > 0 ? 'Schedule created' : 'Nothing left to schedule',
       res.count > 0
         ? `Scheduled ${res.count} items strictly in syllabus order across Days ${res.startDay}–${res.endDay}.`

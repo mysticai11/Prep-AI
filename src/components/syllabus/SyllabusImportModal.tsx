@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -80,7 +80,7 @@ export function SyllabusImportModal({
     try {
       const res = await pickAndParseSyllabusFile();
       if (!res.ok) {
-        if (!res.cancelled) Alert.alert('Could not import file', res.error);
+        if (!res.cancelled) showKuonAlert('Could not import file', res.error);
         return;
       }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
@@ -92,7 +92,7 @@ export function SyllabusImportModal({
 
   const handleParsePaste = () => {
     if (!rawText.trim()) {
-      Alert.alert('Paste your syllabus', 'Add subjects or topics in the text box first.');
+      showKuonAlert('Paste your syllabus', 'Add subjects or topics in the text box first.');
       return;
     }
     const draft = parseSyllabusText(rawText, 'My Syllabus');
@@ -158,7 +158,7 @@ export function SyllabusImportModal({
 
   const handleSave = () => {
     if (subjects.length === 0) {
-      Alert.alert('Add at least one subject', 'Use "+ Add Subject" to add subjects before saving.');
+      showKuonAlert('Add at least one subject', 'Use "+ Add Subject" to add subjects before saving.');
       return;
     }
     const cleanedSubjects = subjects
@@ -177,7 +177,7 @@ export function SyllabusImportModal({
       .filter((s) => s.topics.length > 0 || s.classMode);
 
     if (cleanedSubjects.length === 0) {
-      Alert.alert('No valid topics', 'Enter at least one topic name or turn on Class Mode.');
+      showKuonAlert('No valid topics', 'Enter at least one topic name or turn on Class Mode.');
       return;
     }
 

@@ -14,6 +14,7 @@ import { IBMPlexMono_400Regular } from '@expo-google-fonts/ibm-plex-mono';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SakugaOverlay } from '../components/SakugaOverlay';
+import { KuonDialogHost } from '../components/KuonDialogHost';
 import { Toast } from '../components/primitives';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
@@ -91,6 +92,7 @@ function RootShell() {
         onAction={toastUndo ? undoLastToastAction : undefined}
         onDismiss={clearToast}
       />
+      <KuonDialogHost />
     </View>
   );
 }

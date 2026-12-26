@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   AppState,
   Pressable,
   ScrollView,
@@ -39,6 +39,7 @@ import {
 import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeBlock';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
+import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
@@ -137,6 +138,7 @@ export default function TodayScreen() {
   const [showPickFromSyllabus, setShowPickFromSyllabus] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showTypingLog, setShowTypingLog] = useState(false);
+  const [showExamSheet, setShowExamSheet] = useState(false);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
@@ -313,7 +315,7 @@ export default function TodayScreen() {
     } catch {
       // Fallback alert below.
     }
-    Alert.alert('Backup ready', 'Backup JSON is shown in the box below so you can copy it.');
+    showKuonAlert('Backup ready', 'Backup JSON is shown in the box below so you can copy it.');
   };
 
   const handlePickBackupFile = async () => {
@@ -328,7 +330,7 @@ export default function TodayScreen() {
       const raw = await file.text();
       const check = previewBackupPayload(raw);
       if (!check.ok) {
-        Alert.alert('Invalid backup file', check.error);
+        showKuonAlert('Invalid backup file', check.error);
         return;
       }
       setPendingRestore({
@@ -337,18 +339,18 @@ export default function TodayScreen() {
         preview: check.preview,
       });
     } catch {
-      Alert.alert('Could not read file', 'Try selecting a valid Kuon JSON backup file.');
+      showKuonAlert('Could not read file', 'Try selecting a valid Kuon JSON backup file.');
     }
   };
 
   const handlePreviewPastedBackup = () => {
     if (!backupDraft.trim()) {
-      Alert.alert('Paste backup JSON', 'Paste your exported JSON backup into the box first.');
+      showKuonAlert('Paste backup JSON', 'Paste your exported JSON backup into the box first.');
       return;
     }
     const check = previewBackupPayload(backupDraft);
     if (!check.ok) {
-      Alert.alert('Invalid backup JSON', check.error);
+      showKuonAlert('Invalid backup JSON', check.error);
       return;
     }
     setPendingRestore({
@@ -374,7 +376,7 @@ export default function TodayScreen() {
     }
     const res = importBackupJson(pendingRestore.raw);
     setPendingRestore(null);
-    Alert.alert(res.ok ? 'Restored' : 'Restore failed', res.message);
+    showKuonAlert(res.ok ? 'Restored' : 'Restore failed', res.message);
   };
 
   const getSubtopicProps = (block: DbStudyBlockRow) => {
@@ -730,7 +732,7 @@ export default function TodayScreen() {
                     </Pressable>
                     <Pressable
                       onPress={() =>
-                        Alert.alert(
+                        showKuonAlert(
                           'Delete syllabus',
                           `Remove "${w.name}" and its scheduled blocks?`,
                           [
@@ -917,6 +919,14 @@ export default function TodayScreen() {
             }}
           />
 
+          <OutlineButton
+            label="Exam sheet poster"
+            onPress={() => {
+              setShowSettings(false);
+              setShowExamSheet(true);
+            }}
+          />
+
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 8 }]}>
             OFFLINE BACKUP (JSON V5)
           </Text>
@@ -1030,6 +1040,7 @@ export default function TodayScreen() {
       />
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
       <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
+      <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
     </SafeAreaView>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showKuonAlert } from '../../stores/useDialogStore';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Check, X } from 'lucide-react-native';
@@ -168,7 +169,7 @@ export function MicroDrillsModal({
 
   const requestClose = () => {
     if (attempted > 0 && !done) {
-      Alert.alert(
+      showKuonAlert(
         'Discard current sprint?',
         `You have answered ${attempted} question${attempted === 1 ? '' : 's'}. Closing now will not save this run.`,
         [
@@ -184,7 +185,7 @@ export function MicroDrillsModal({
   const requestDeckSwitch = (nextDeckId: DrillDeckId) => {
     if (nextDeckId === deckId) return;
     if (attempted > 0 && !done) {
-      Alert.alert(
+      showKuonAlert(
         'Switch deck?',
         'Switching decks resets your current sprint without saving.',
         [

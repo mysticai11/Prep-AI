@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import {
-  Alert,
   AppState,
   BackHandler,
   Modal,
@@ -285,7 +285,7 @@ export function FocusEngineModal({
       setNowMs(now);
       setSnap(existing);
 
-      Alert.alert(
+      showKuonAlert(
         'Another timer is active',
         `"${existing.title}" has ${formatTimerMmSs(computeElapsedSec(existing, now))} logged. What would you like to do?`,
         [
@@ -391,7 +391,7 @@ export function FocusEngineModal({
       onClose();
       return;
     }
-    Alert.alert(
+    showKuonAlert(
       'Hide or discard timer?',
       'Keep running in the background bar above tabs, or discard this session?',
       [
@@ -464,7 +464,7 @@ export function FocusEngineModal({
 
   const handleReset = () => {
     if (elapsedSec >= 60) {
-      Alert.alert(
+      showKuonAlert(
         'Reset timer?',
         `This resets ${formatTimerMmSs(elapsedSec)} back to zero. You will have 6 seconds to undo.`,
         [
