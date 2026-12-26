@@ -122,7 +122,15 @@ export default function TodayScreen() {
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
 
-  const reorderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCutTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    const timers = pendingCutTimersRef.current;
+    return () => {
+      for (const id of timers.values()) clearTimeout(id);
+      timers.clear();
+    };
+  }, []);
 
   const [focusState, setFocusState] = useState<{
     visible: boolean;
@@ -233,8 +241,10 @@ export default function TodayScreen() {
         rect: rowRect,
       });
 
-      if (reorderTimerRef.current) clearTimeout(reorderTimerRef.current);
-      reorderTimerRef.current = setTimeout(() => {
+      const existing = pendingCutTimersRef.current.get(blockId);
+      if (existing) clearTimeout(existing);
+      const timerId = setTimeout(() => {
+        pendingCutTimersRef.current.delete(blockId);
         const res = toggleBlockDone(blockId);
         if (res.allDayDone) {
           triggerSakuga({
@@ -244,6 +254,7 @@ export default function TodayScreen() {
           });
         }
       }, MOTION.cutReorderDelayMs);
+      pendingCutTimersRef.current.set(blockId, timerId);
     } else {
       const res = toggleBlockDone(blockId);
       if (blk.status === 'PENDING' && res.allDayDone) {

@@ -67,15 +67,15 @@ const errStyles = StyleSheet.create({
 function RootShell() {
   const t = useTokens();
   const toastMessage = useExamStore((s) => s.toastMessage);
-  const lastUndoPush = useExamStore((s) => s.lastUndoPush);
+  const toastUndo = useExamStore((s) => s.toastUndo);
   const clearToast = useExamStore((s) => s.clearToast);
-  const undoLastPush = useExamStore((s) => s.undoLastPush);
+  const undoLastToastAction = useExamStore((s) => s.undoLastToastAction);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const id = setTimeout(clearToast, MOTION.toastMs);
+    const id = setTimeout(clearToast, toastUndo ? 6000 : MOTION.toastMs);
     return () => clearTimeout(id);
-  }, [toastMessage, clearToast]);
+  }, [toastMessage, toastUndo, clearToast]);
 
   return (
     <View style={[styles.flex, { backgroundColor: t.bg }]}>
@@ -86,8 +86,8 @@ function RootShell() {
       <SakugaOverlay />
       <Toast
         message={toastMessage}
-        actionLabel={lastUndoPush ? 'Undo' : undefined}
-        onAction={lastUndoPush ? undoLastPush : undefined}
+        actionLabel={toastUndo ? 'Undo' : undefined}
+        onAction={toastUndo ? undoLastToastAction : undefined}
         onDismiss={clearToast}
       />
     </View>

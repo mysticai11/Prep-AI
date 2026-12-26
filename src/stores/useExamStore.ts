@@ -13,6 +13,14 @@ import {
 import { getLogicalStudyDate } from '../core/time/studyDate';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
+  computePendingRevisionIdsToDelete,
+  parseTickSnapshots,
+  popTickSnapshot,
+  pushTickSnapshot,
+  serializeTickSnapshots,
+  TICK_UNDO_PREF_KEY,
+} from '../core/tickUndo';
+import {
   deleteCustomTopicById,
   deleteCustomWorkspaceCascade,
   deleteStudyBlockRow,
@@ -131,6 +139,11 @@ interface ExamStoreState {
   isTwoHourDay: boolean;
   preTwoHourMins: Record<string, number>;
   lastUndoPush: { blockId: string; prevDay: number } | null;
+  toastUndo:
+    | { kind: 'PUSH'; blockId: string; prevDay: number }
+    | { kind: 'TICK_BLOCK'; blockId: string }
+    | { kind: 'TICK_TOPIC'; topicId: string }
+    | null;
   toastMessage: string | null;
 
   workspaces: DbWorkspaceRow[];
@@ -234,6 +247,7 @@ interface ExamStoreState {
   toggleBlockDone: (blockId: string) => { allDayDone: boolean; dayIndex: number };
   pushBlockToTomorrow: (blockId: string) => void;
   undoLastPush: () => void;
+  undoLastToastAction: () => void;
   absorbWeek: (currentDay: number) => void;
   rippleDates: (currentDay: number) => void;
   rebuildProgressivePlan: () => void;
@@ -331,6 +345,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   isTwoHourDay: false,
   preTwoHourMins: {},
   lastUndoPush: null,
+  toastUndo: null,
   toastMessage: null,
   activeTimerBanner: null,
 
@@ -586,7 +601,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
   },
 
-  clearToast: () => set({ toastMessage: null, lastUndoPush: null }),
+  clearToast: () => set({ toastMessage: null, lastUndoPush: null, toastUndo: null }),
 
   setTheme: (mode) => {
     setPref('theme', mode);
@@ -747,28 +762,30 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       dayBlocks.length > 0 &&
       dayBlocks.every((b) => b.status === 'DONE');
 
-    // Strict 2-way sync: marking a block DONE checks ALL subtopics, sets SOLID, and queues +3d/+7d revisions
+    // Strict 2-way sync: snapshot prior subtopics/mastery & created revision IDs so untick is lossless
     let nextTopics = s.canonicalTopics;
     let queuedRevisionsCount = 0;
+    const prevUndoMap = parseTickSnapshots(getPref(TICK_UNDO_PREF_KEY, ''));
+    let nextUndoMap = prevUndoMap;
+
     if (target.topic_id) {
       const topic = s.canonicalTopics.find((ct) => ct.id === target.topic_id);
       if (topic) {
         const allSubs = parseStringList(topic.subtopics_json);
         const isRevision = target.block_kind === 'REVISION';
         if (!isRevision) {
-          const nextDoneSubs = nextStatus === 'DONE' ? allSubs : [];
-          const nextMastery: DbCanonicalTopicRow['mastery_status'] =
-            nextStatus === 'DONE' ? 'SOLID' : 'TODO';
-          const updatedTopic: DbCanonicalTopicRow = {
-            ...topic,
-            mastery_status: nextMastery,
-            subtopics_done_json: JSON.stringify(nextDoneSubs),
-          };
-          updateCanonicalTopicRow(updatedTopic);
-          updateCanonicalTopicSubtopicsDone(topic.id, nextDoneSubs);
-          nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
-
           if (nextStatus === 'DONE') {
+            const prevSubtopicsDone = parseStringList(topic.subtopics_done_json);
+            const prevMasteryStatus = topic.mastery_status;
+            const updatedTopic: DbCanonicalTopicRow = {
+              ...topic,
+              mastery_status: 'SOLID',
+              subtopics_done_json: JSON.stringify(allSubs),
+            };
+            updateCanonicalTopicRow(updatedTopic);
+            updateCanonicalTopicSubtopicsDone(topic.id, allSubs);
+            nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
+
             const ws = s.workspaces.find((w) => w.id === target.workspace_id);
             const revOffsets = parseRevisionOffsets(ws?.revision_days_json);
             const newRevs = buildRevisionBlocksForTopic({
@@ -783,6 +800,38 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
               updated = [...updated, ...newRevs];
               queuedRevisionsCount = newRevs.length;
             }
+            nextUndoMap = pushTickSnapshot(nextUndoMap, {
+              key: target.id,
+              prevSubtopicsDone,
+              prevMasteryStatus,
+              createdRevisionIds: newRevs.map((r) => r.id),
+              createdAtMs: Date.now(),
+            });
+            setPref(TICK_UNDO_PREF_KEY, serializeTickSnapshots(nextUndoMap));
+          } else {
+            const popped = popTickSnapshot(nextUndoMap, target.id);
+            nextUndoMap = popped.nextMap;
+            setPref(TICK_UNDO_PREF_KEY, serializeTickSnapshots(nextUndoMap));
+
+            const restoredSubs = popped.snapshot ? popped.snapshot.prevSubtopicsDone : [];
+            const restoredMastery: DbCanonicalTopicRow['mastery_status'] = popped.snapshot
+              ? popped.snapshot.prevMasteryStatus
+              : 'TODO';
+            const updatedTopic: DbCanonicalTopicRow = {
+              ...topic,
+              mastery_status: restoredMastery,
+              subtopics_done_json: JSON.stringify(restoredSubs),
+            };
+            updateCanonicalTopicRow(updatedTopic);
+            updateCanonicalTopicSubtopicsDone(topic.id, restoredSubs);
+            nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
+
+            const revIdsToDelete = computePendingRevisionIdsToDelete(popped.snapshot, updated);
+            if (revIdsToDelete.length > 0) {
+              const delSet = new Set(revIdsToDelete);
+              for (const revId of revIdsToDelete) deleteStudyBlockRow(revId);
+              updated = updated.filter((b) => !delSet.has(b.id));
+            }
           }
         }
       }
@@ -793,11 +842,14 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       courseClasses: nextClasses,
       canonicalTopics: nextTopics,
       lastUndoPush: null,
+      toastUndo: nextStatus === 'DONE' ? { kind: 'TICK_BLOCK', blockId: target.id } : null,
       toastMessage: allDayDone
         ? `Day ${target.day_index} cleared.`
         : queuedRevisionsCount > 0
           ? `Done. ${queuedRevisionsCount} revision checks queued.`
-          : null,
+          : nextStatus === 'DONE'
+            ? 'Marked done.'
+            : 'Restored prior progress.',
     });
     return { allDayDone, dayIndex: target.day_index };
   },
@@ -818,6 +870,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set({
       studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? nextRow : b)),
       lastUndoPush: { blockId, prevDay },
+      toastUndo: { kind: 'PUSH', blockId, prevDay },
       toastMessage: `Pushed to Day ${nextRow.day_index}.`,
     });
   },
@@ -833,8 +886,47 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set({
       studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? restored : b)),
       lastUndoPush: null,
+      toastUndo: null,
       toastMessage: 'Restored block.',
     });
+  },
+
+  undoLastToastAction: () => {
+    const s = get();
+    const action = s.toastUndo;
+    if (!action) {
+      if (s.lastUndoPush) s.undoLastPush();
+      return;
+    }
+    if (action.kind === 'PUSH') {
+      const target = s.studyBlocks.find((b) => b.id === action.blockId);
+      if (!target) {
+        set({ toastUndo: null, lastUndoPush: null, toastMessage: null });
+        return;
+      }
+      const restored: DbStudyBlockRow = { ...target, day_index: action.prevDay };
+      updateStudyBlockRow(restored);
+      set({
+        studyBlocks: s.studyBlocks.map((b) => (b.id === action.blockId ? restored : b)),
+        lastUndoPush: null,
+        toastUndo: null,
+        toastMessage: 'Restored block.',
+      });
+    } else if (action.kind === 'TICK_BLOCK') {
+      const target = s.studyBlocks.find((b) => b.id === action.blockId);
+      if (target && target.status === 'DONE') {
+        s.toggleBlockDone(action.blockId);
+      } else {
+        set({ toastUndo: null, toastMessage: null });
+      }
+    } else if (action.kind === 'TICK_TOPIC') {
+      const topic = s.canonicalTopics.find((t) => t.id === action.topicId);
+      if (topic && computeTopicProgress(topic).isStrictlyDone) {
+        s.cycleTopicMastery(action.topicId);
+      } else {
+        set({ toastUndo: null, toastMessage: null });
+      }
+    }
   },
 
   absorbWeek: (currentDay) => {
@@ -996,19 +1088,23 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     if (!topic) return;
     const prog = computeTopicProgress(topic);
     const markingDone = !prog.isStrictlyDone;
-    const nextDoneSubs = markingDone ? prog.subtopics : [];
-    const nextStatus: DbCanonicalTopicRow['mastery_status'] = markingDone ? 'SOLID' : 'TODO';
-    const nextTopic: DbCanonicalTopicRow = {
-      ...topic,
-      mastery_status: nextStatus,
-      subtopics_done_json: JSON.stringify(nextDoneSubs),
-    };
-    updateCanonicalTopicRow(nextTopic);
-    updateCanonicalTopicSubtopicsDone(topicId, nextDoneSubs);
-
+    const prevUndoMap = parseTickSnapshots(getPref(TICK_UNDO_PREF_KEY, ''));
+    let nextUndoMap = prevUndoMap;
     let nextBlocks = s.studyBlocks;
     let queuedRevs = 0;
+    let nextTopic: DbCanonicalTopicRow;
+
     if (markingDone) {
+      const prevSubtopicsDone = prog.doneList;
+      const prevMasteryStatus = topic.mastery_status;
+      nextTopic = {
+        ...topic,
+        mastery_status: 'SOLID',
+        subtopics_done_json: JSON.stringify(prog.subtopics),
+      };
+      updateCanonicalTopicRow(nextTopic);
+      updateCanonicalTopicSubtopicsDone(topicId, prog.subtopics);
+
       const targetBlk =
         nextBlocks.find(
           (b) =>
@@ -1044,7 +1140,38 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         nextBlocks = [...nextBlocks, ...newRevs];
         queuedRevs = newRevs.length;
       }
+      nextUndoMap = pushTickSnapshot(nextUndoMap, {
+        key: topicId,
+        prevSubtopicsDone,
+        prevMasteryStatus,
+        createdRevisionIds: newRevs.map((r) => r.id),
+        createdAtMs: Date.now(),
+      });
+      setPref(TICK_UNDO_PREF_KEY, serializeTickSnapshots(nextUndoMap));
     } else {
+      const popped = popTickSnapshot(nextUndoMap, topicId);
+      nextUndoMap = popped.nextMap;
+      setPref(TICK_UNDO_PREF_KEY, serializeTickSnapshots(nextUndoMap));
+
+      const restoredSubs = popped.snapshot ? popped.snapshot.prevSubtopicsDone : [];
+      const restoredMastery: DbCanonicalTopicRow['mastery_status'] = popped.snapshot
+        ? popped.snapshot.prevMasteryStatus
+        : 'TODO';
+      nextTopic = {
+        ...topic,
+        mastery_status: restoredMastery,
+        subtopics_done_json: JSON.stringify(restoredSubs),
+      };
+      updateCanonicalTopicRow(nextTopic);
+      updateCanonicalTopicSubtopicsDone(topicId, restoredSubs);
+
+      const revIdsToDelete = computePendingRevisionIdsToDelete(popped.snapshot, nextBlocks);
+      if (revIdsToDelete.length > 0) {
+        const delSet = new Set(revIdsToDelete);
+        for (const revId of revIdsToDelete) deleteStudyBlockRow(revId);
+        nextBlocks = nextBlocks.filter((b) => !delSet.has(b.id));
+      }
+
       nextBlocks = nextBlocks.map((b) => {
         if (
           b.workspace_id === s.activeWorkspaceId &&
@@ -1064,10 +1191,14 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set({
       canonicalTopics: s.canonicalTopics.map((t) => (t.id === topicId ? nextTopic : t)),
       studyBlocks: nextBlocks,
+      lastUndoPush: null,
+      toastUndo: markingDone ? { kind: 'TICK_TOPIC', topicId } : null,
       toastMessage:
         queuedRevs > 0
           ? `Topic done. ${queuedRevs} revision checks queued.`
-          : s.toastMessage,
+          : markingDone
+            ? 'Topic marked done.'
+            : 'Restored prior topic progress.',
     });
   },
 
