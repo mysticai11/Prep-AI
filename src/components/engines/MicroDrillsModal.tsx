@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { Check, X } from 'lucide-react-native';
+import { OutlineButton, PrimaryButton } from '../primitives';
 import {
   DRILL_DECK_CATALOG,
   generateDrillDeck,
@@ -12,7 +14,7 @@ import { getLogicalStudyDate } from '../../core/time/studyDate';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 export type DrillInputMode = 'MCQ' | 'KEYPAD';
 
@@ -85,8 +87,8 @@ export function MicroDrillsModal({
   const elapsed = Math.max(1, 120 - secondsLeft);
   const attempted = idx + (answered !== null ? 1 : 0);
   const avgSec = attempted > 0 ? Number((elapsed / attempted).toFixed(1)) : 0;
+  const drainPct = Math.max(0, Math.min(100, (secondsLeft / 120) * 100));
 
-  // Persist completed drill run once
   useEffect(() => {
     if (!visible || !done || saved || cards.length === 0) return;
     setSaved(true);
@@ -102,7 +104,18 @@ export function MicroDrillsModal({
       avg_sec: Number((elapsed / total).toFixed(1)),
       input_mode: inputMode,
     });
-  }, [visible, done, saved, cards.length, attempted, correctCount, deckId, elapsed, inputMode, logDrillSession]);
+  }, [
+    visible,
+    done,
+    saved,
+    cards.length,
+    attempted,
+    correctCount,
+    deckId,
+    elapsed,
+    inputMode,
+    logDrillSession,
+  ]);
 
   const useKeypad = inputMode === 'KEYPAD' && Boolean(card?.isNumericAnswer);
 
@@ -161,33 +174,67 @@ export function MicroDrillsModal({
     setSaved(false);
   };
 
+  const promptLen = card?.prompt.length ?? 0;
+  const promptFontSize = promptLen <= 14 ? 60 : promptLen <= 28 ? 42 : 28;
+  const promptLineHeight = promptLen <= 14 ? 64 : promptLen <= 28 ? 46 : 34;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
-        <View style={[styles.header, { borderBottomColor: t.line }]}>
-          <View style={styles.flex1}>
-            <Text style={[TYPE.sectionTitle, { color: t.text, fontSize: 18 }]}>Sharp start</Text>
-            <Text style={[TYPE.mono, { color: t.muted }]}>
-              {secondsLeft}s left · {attempted > 0 ? `${avgSec}s/Q` : '—'}
+      <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
+        {/* Top Countdown Bar */}
+        <View style={styles.header}>
+          <View style={styles.countdownCol}>
+            <Text
+              style={[
+                TYPE.display,
+                {
+                  fontSize: 56,
+                  lineHeight: 56,
+                  color: secondsLeft <= 20 ? t.nowText : t.fg,
+                },
+              ]}
+              allowFontScaling={false}
+            >
+              {secondsLeft}
+            </Text>
+            <Text style={[TYPE.label, { color: t.inkMuted, marginLeft: 4 }]}>
+              SEC · Q{idx + 1}/{cards.length}
             </Text>
           </View>
-          <Pressable
-            onPress={() => setInputMode((m) => (m === 'MCQ' ? 'KEYPAD' : 'MCQ'))}
-            style={[styles.modePill, { borderColor: t.line, backgroundColor: t.wash }]}
-          >
-            <Text style={{ fontFamily: FONTS.medium, fontSize: 12.5, color: t.text }}>
-              {inputMode === 'MCQ' ? 'Keypad' : '4-tap'}
-            </Text>
-          </Pressable>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-            <Text style={{ fontFamily: FONTS.medium, fontSize: 13, color: t.soft }}>Close</Text>
-          </Pressable>
+
+          <View style={styles.headerActions}>
+            <OutlineButton
+              label={inputMode === 'MCQ' ? 'KEYPAD' : '4-TAP'}
+              height={40}
+              onPress={() => setInputMode((m) => (m === 'MCQ' ? 'KEYPAD' : 'MCQ'))}
+            />
+            <Pressable
+              onPress={onClose}
+              accessibilityLabel="Close sprint"
+              style={styles.closeBtn}
+            >
+              <X size={22} strokeWidth={2} color={t.fg} />
+            </Pressable>
+          </View>
         </View>
 
-        <View style={[styles.deckRowWrap, { borderBottomColor: t.line }]}>
+        {/* Draining Horizontal Rule */}
+        <View style={[styles.drainTrack, { backgroundColor: t.hairline }]}>
+          <View
+            style={[
+              styles.drainFill,
+              {
+                width: `${drainPct}%`,
+                backgroundColor: secondsLeft <= 20 ? t.nowFill : t.actionFill,
+              },
+            ]}
+          />
+        </View>
+
+        {/* Deck Strip */}
+        <View style={[styles.deckRowWrap, { borderBottomColor: t.hairline }]}>
           <ScrollView
             horizontal
-            style={styles.hScroll}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.deckRow}
           >
@@ -199,12 +246,15 @@ export function MicroDrillsModal({
                   onPress={() => setDeckId(d.id)}
                   style={[
                     styles.deckPill,
-                    { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
+                    {
+                      borderColor: active ? t.actionFill : t.controlOutline,
+                      backgroundColor: active ? t.actionFill : t.bg,
+                    },
                   ]}
                 >
                   <Text
                     numberOfLines={1}
-                    style={[styles.deckPillText, { color: active ? t.onInk : t.text }]}
+                    style={[TYPE.label, { color: active ? t.onFill : t.fg, fontSize: 11 }]}
                   >
                     {d.label}
                   </Text>
@@ -214,142 +264,180 @@ export function MicroDrillsModal({
           </ScrollView>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body}>
-          {done || !card ? (
-            <View style={styles.doneBox}>
-              <Text style={[TYPE.statValue, { color: t.ink, fontSize: 34 }]}>
-                {correctCount} / {Math.max(1, attempted || cards.length)}
-              </Text>
-              <Text style={[TYPE.sectionTitle, { color: t.text }]}>
-                Sprint saved · avg {avgSec}s/Q
-              </Text>
-              <Pressable onPress={restartSprint} style={[styles.primaryBtn, { backgroundColor: t.ctaBg }]}>
-                <Text style={[styles.primaryText, { color: t.ctaFg }]}>Practice again</Text>
-              </Pressable>
-              <Pressable onPress={onClose} style={[styles.outlineBtn, { borderColor: t.line, backgroundColor: t.wash }]}>
-                <Text style={{ fontFamily: FONTS.medium, fontSize: 14, color: t.text }}>Done</Text>
-              </Pressable>
+        {done || !card ? (
+          <View style={styles.doneBox}>
+            <Text style={[TYPE.display, { fontSize: 72, lineHeight: 74, color: t.actionText }]}>
+              {correctCount}/{Math.max(1, attempted || cards.length)}
+            </Text>
+            <Text style={[TYPE.label, { color: t.inkMuted }]}>
+              SAVED · AVG {avgSec}S / QUESTION
+            </Text>
+            <View style={styles.doneActions}>
+              <PrimaryButton label="Practice again" onPress={restartSprint} style={styles.flex1} />
+              <OutlineButton
+                label="Done"
+                height={GRID.ctaHeight}
+                onPress={onClose}
+                style={styles.flex1}
+              />
             </View>
-          ) : (
-            <View style={styles.cardArea}>
-              <Text style={[TYPE.mono, { color: t.muted }]}>
-                Q {idx + 1} / {cards.length} · Score {correctCount}
+          </View>
+        ) : (
+          <View style={styles.sprintBody}>
+            {/* Centered Big Question */}
+            <View style={styles.questionArea}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                SCORE {correctCount} · {attempted > 0 ? `${avgSec}S/Q` : 'READY'}
               </Text>
-              <Text style={[styles.prompt, { color: t.text }]}>{card.prompt}</Text>
+              <Text
+                style={{
+                  fontFamily: FONTS.condensed,
+                  fontSize: promptFontSize,
+                  lineHeight: promptLineHeight,
+                  color: t.fg,
+                  textAlign: 'center',
+                  marginTop: 12,
+                }}
+              >
+                {card.prompt}
+              </Text>
+            </View>
 
-              {useKeypad ? (
+            {/* Feedback Banner */}
+            {answered !== null ? (
+              <View
+                style={[
+                  styles.explainBand,
+                  {
+                    backgroundColor: t.plane,
+                    borderLeftColor: answered.correct ? t.actionFill : t.nowFill,
+                  },
+                ]}
+              >
+                <View style={styles.feedbackTitleRow}>
+                  {answered.correct ? (
+                    <Check size={16} strokeWidth={2.6} color={t.actionText} />
+                  ) : (
+                    <X size={16} strokeWidth={2.6} color={t.nowText} />
+                  )}
+                  <Text
+                    style={[
+                      TYPE.label,
+                      { color: answered.correct ? t.actionText : t.nowText },
+                    ]}
+                  >
+                    {answered.correct ? 'CORRECT' : `WRONG · ANSWER ${card.correctAnswer}`}
+                  </Text>
+                </View>
+                <Text style={[TYPE.bodyMuted, { color: t.fg, marginTop: 4 }]}>
+                  {card.explanation}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Thumb-First Bottom Controls */}
+            <View style={styles.bottomArea}>
+              {answered !== null ? (
+                <PrimaryButton
+                  label={idx + 1 >= cards.length ? 'Finish sprint' : 'Next question'}
+                  size="lg"
+                  onPress={handleNext}
+                />
+              ) : useKeypad ? (
                 <View style={styles.keypadWrap}>
                   <View
                     style={[
                       styles.displayBox,
-                      {
-                        borderColor:
-                          answered === null ? t.rule : answered.correct ? t.donebg : t.rose,
-                        backgroundColor: t.wash,
-                      },
+                      { borderColor: t.controlOutline, backgroundColor: t.plane },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.displayText,
-                        { color: typedVal ? t.text : t.soft },
+                        TYPE.numeral,
+                        { color: typedVal ? t.fg : t.inkMuted },
                       ]}
                     >
-                      {typedVal || 'Type answer'}
+                      {typedVal || '—'}
                     </Text>
                   </View>
-                  {answered === null ? (
-                    <View style={styles.padGrid}>
-                      {KEYPAD_ROWS.map((row, rIdx) => (
-                        <View key={rIdx} style={styles.padRow}>
-                          {row.map((k) => {
-                            const isOk = k === 'OK';
-                            return (
-                              <Pressable
-                                key={k}
-                                onPress={() => handleKeypadPress(k)}
+                  <View style={styles.padGrid}>
+                    {KEYPAD_ROWS.map((row, rIdx) => (
+                      <View key={rIdx} style={styles.padRow}>
+                        {row.map((k) => {
+                          const isOk = k === 'OK';
+                          return (
+                            <Pressable
+                              key={k}
+                              onPress={() => handleKeypadPress(k)}
+                              style={[
+                                styles.padKey,
+                                {
+                                  borderColor: isOk ? t.actionFill : t.controlOutline,
+                                  backgroundColor: isOk ? t.actionFill : t.bg,
+                                },
+                              ]}
+                            >
+                              <Text
                                 style={[
-                                  styles.padKey,
+                                  TYPE.numeral,
                                   {
-                                    borderColor: isOk ? t.ink : t.rule,
-                                    backgroundColor: isOk ? t.ink : t.paper,
+                                    fontSize: 28,
+                                    lineHeight: 30,
+                                    color: isOk ? t.onFill : t.fg,
                                   },
                                 ]}
                               >
-                                <Text
-                                  style={[
-                                    styles.padKeyText,
-                                    { color: isOk ? t.onInk : t.text },
-                                  ]}
-                                >
-                                  {k}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
+                                {k}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </View>
                 </View>
               ) : (
-                <View style={styles.opts}>
-                  {card.options.map((opt, optIdx) => {
-                    const isChosen = answered?.pickedLabel === opt;
-                    const isRight = optIdx === card.correctIndex;
-                    const bg =
-                      answered === null
-                        ? 'transparent'
-                        : isRight
-                        ? t.donebg
-                        : isChosen
-                        ? t.rose
-                        : 'transparent';
-                    const fg =
-                      answered === null
-                        ? t.text
-                        : isRight
-                        ? t.onDone
-                        : isChosen
-                        ? t.onRose
-                        : t.text;
-                    return (
-                      <Pressable
-                        key={`${opt}_${optIdx}`}
-                        onPress={() => handlePickOption(optIdx)}
-                        style={[styles.optBtn, { borderColor: t.rule, backgroundColor: bg }]}
-                      >
-                        <Text style={[styles.optText, { color: fg }]}>{opt}</Text>
-                      </Pressable>
-                    );
-                  })}
+                <View style={styles.optGrid}>
+                  {[0, 2].map((rowStart) => (
+                    <View key={rowStart} style={styles.optRow}>
+                      {card.options.slice(rowStart, rowStart + 2).map((opt, offset) => {
+                        const optIdx = rowStart + offset;
+                        return (
+                          <Pressable
+                            key={`${opt}_${optIdx}`}
+                            onPress={() => handlePickOption(optIdx)}
+                            accessibilityRole="button"
+                            style={({ pressed }) => [
+                              styles.optTile,
+                              {
+                                borderColor: t.controlOutline,
+                                backgroundColor: pressed ? t.plane : t.bg,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                TYPE.numeral,
+                                {
+                                  fontSize: opt.length > 8 ? 22 : 30,
+                                  lineHeight: opt.length > 8 ? 26 : 34,
+                                  color: t.fg,
+                                  textAlign: 'center',
+                                },
+                              ]}
+                            >
+                              {opt}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
                 </View>
               )}
-
-              {answered !== null ? (
-                <View style={[styles.explainBox, { borderColor: t.line, backgroundColor: t.surface, borderRadius: RADIUS.lg }]}>
-                  <Text
-                    style={[
-                      TYPE.meta,
-                      {
-                        fontFamily: FONTS.semibold,
-                        color: answered.correct ? t.success : t.rose,
-                      },
-                    ]}
-                  >
-                    {answered.correct ? 'Correct' : `Answer: ${card.correctAnswer}`}
-                  </Text>
-                  <Text style={[TYPE.body, { color: t.text }]}>{card.explanation}</Text>
-                  <Pressable onPress={handleNext} style={[styles.primaryBtn, { backgroundColor: t.ctaBg }]}>
-                    <Text style={[styles.primaryText, { color: t.ctaFg }]}>
-                      {idx + 1 >= cards.length ? 'Finish sprint' : 'Next'}
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
             </View>
-          )}
-        </ScrollView>
+          </View>
+        )}
       </SafeAreaView>
     </Modal>
   );
@@ -361,109 +449,130 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
   },
-  modePill: {
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  countdownCol: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
   },
-  closeBtn: { paddingHorizontal: 8, paddingVertical: 6 },
-  deckRowWrap: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1 },
-  hScroll: { flexGrow: 0, flexShrink: 0, alignSelf: 'stretch' },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  closeBtn: {
+    width: GRID.touchMin,
+    height: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -10,
+  },
+  drainTrack: {
+    height: 6,
+    width: '100%',
+  },
+  drainFill: {
+    height: '100%',
+  },
+  deckRowWrap: {
+    borderBottomWidth: GRID.ruleHair,
+  },
   deckRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
   },
   deckPill: {
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    minHeight: 32,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
   },
-  deckPillText: {
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    lineHeight: 16,
-    includeFontPadding: false,
+  sprintBody: {
+    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 18,
+    paddingBottom: 16,
   },
-  body: { padding: 16, paddingBottom: 40 },
-  doneBox: { alignItems: 'center', gap: 14, paddingVertical: 32 },
-  cardArea: { gap: 16 },
-  prompt: {
-    fontFamily: FONTS.monoMedium,
-    fontSize: 26,
-    lineHeight: 34,
-    letterSpacing: -0.4,
-    fontVariant: ['tabular-nums'],
-  },
-  opts: { gap: 10 },
-  optBtn: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingVertical: 15,
-    paddingHorizontal: 16,
+  questionArea: {
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
   },
-  optText: {
-    fontFamily: FONTS.monoMedium,
-    fontSize: 18,
-    fontVariant: ['tabular-nums'],
+  explainBand: {
+    borderLeftWidth: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 12,
   },
-  keypadWrap: { gap: 12 },
+  feedbackTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bottomArea: {
+    width: '100%',
+  },
+  optGrid: {
+    gap: 10,
+  },
+  optRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  optTile: {
+    flex: 1,
+    height: 104,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  keypadWrap: {
+    gap: 10,
+  },
   displayBox: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingVertical: 15,
-    paddingHorizontal: 16,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    height: 60,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  displayText: {
-    fontFamily: FONTS.monoMedium,
-    fontSize: 24,
-    fontVariant: ['tabular-nums'],
+  padGrid: {
+    gap: 8,
   },
-  padGrid: { gap: 8 },
-  padRow: { flexDirection: 'row', gap: 8 },
+  padRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
   padKey: {
     flex: 1,
-    height: 52,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
+    height: 64,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  padKeyText: {
-    fontFamily: FONTS.monoMedium,
-    fontSize: 20,
-    fontVariant: ['tabular-nums'],
-  },
-  explainBox: { borderWidth: 1, borderRadius: RADIUS.lg, padding: 14, gap: 10, marginTop: 4 },
-  primaryBtn: {
-    height: 46,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 28,
+  doneBox: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: GRID.outerMargin,
+    gap: 16,
   },
-  outlineBtn: {
-    height: 44,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
+  doneActions: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    marginTop: 12,
   },
-  primaryText: { fontFamily: FONTS.semibold, fontSize: 14.5 },
 });

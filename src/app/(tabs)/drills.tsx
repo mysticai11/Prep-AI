@@ -3,6 +3,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronRight, Play } from 'lucide-react-native';
 import {
+  PrimaryButton,
+  SectionRule,
+  Segmented,
+} from '../../components/primitives';
+import {
   DRILL_DECK_CATALOG,
   type DrillDeckId,
 } from '../../core/drills';
@@ -14,7 +19,12 @@ import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { getLogicalStudyDate } from '../../core/time/studyDate';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
+import { GRID, TYPE } from '../../theme/tokens';
+
+const MODE_OPTIONS: ReadonlyArray<{ value: DrillInputMode; label: string }> = [
+  { value: 'MCQ', label: '4-OPTION TAP' },
+  { value: 'KEYPAD', label: 'NUMBER KEYPAD' },
+];
 
 export default function DrillsScreen() {
   const t = useTokens();
@@ -46,116 +56,116 @@ export default function DrillsScreen() {
   const latestTyping = typingSessions.find((x) => x.net_wpm > 0) ?? null;
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
-      <View style={[styles.header, { borderBottomColor: t.line }]}>
-        <Text style={[TYPE.pageTitle, { color: t.text }]}>Drills</Text>
-        <Text style={[TYPE.meta, { color: t.soft }]}>Fresh random questions every sprint</Text>
+    <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
+      <View style={[styles.header, { borderBottomColor: t.hairline }]}>
+        <Text style={[TYPE.screenTitle, { color: t.fg }]}>DRILLS</Text>
+        <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
+          AM I FASTER?
+        </Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {/* Open Full-Bleed Stat Strip */}
-        <View style={[styles.statsBand, { borderBottomColor: t.line }]}>
-          <View style={[styles.statCell, { borderRightWidth: 1, borderRightColor: t.line }]}>
-            <Text style={[styles.statVal, { color: t.text }]}>{todaysRuns.length || '—'}</Text>
-            <Text style={[TYPE.meta, { color: t.muted }]}>Today</Text>
-          </View>
-          <View style={[styles.statCell, { borderRightWidth: 1, borderRightColor: t.line }]}>
-            <Text style={[styles.statVal, { color: t.ink }]}>{bestAvgSec}</Text>
-            <Text style={[TYPE.meta, { color: t.muted }]}>Best s/Q</Text>
-          </View>
-          <View style={styles.statCell}>
-            <Text style={[styles.statVal, { color: t.text }]}>{todayAccPct}</Text>
-            <Text style={[TYPE.meta, { color: t.muted }]}>Accuracy</Text>
-          </View>
-        </View>
-
-        {/* Single Sharp Primary Bar + Flat Mode Toggle */}
-        <View style={styles.ctaWrap}>
-          <Pressable
-            onPress={() => setModalDeck('MENTAL_MATHS')}
-            style={[styles.startBtn, { backgroundColor: t.rose }]}
+        {/* Empty State or 3-Stat Band */}
+        {todaysRuns.length === 0 ? (
+          <View
+            style={[
+              styles.emptyBand,
+              { backgroundColor: t.plane, borderBottomColor: t.hairline },
+            ]}
           >
-            <Play size={16} strokeWidth={2.2} color={t.onRose} />
-            <Text style={[styles.startBtnText, { color: t.onRose }]}>Start 2-min warm-up</Text>
-          </Pressable>
-
-          <View style={[styles.modeBox, { borderColor: t.rule }]}>
-            {(
-              [
-                ['MCQ', '4-option tap'],
-                ['KEYPAD', 'Number keypad'],
-              ] as const
-            ).map(([m, label], idx) => {
-              const active = inputMode === m;
-              return (
-                <Pressable
-                  key={m}
-                  onPress={() => setInputMode(m)}
-                  style={[
-                    styles.modeSeg,
-                    idx === 0 && { borderRightWidth: 1, borderRightColor: t.rule },
-                    active && { backgroundColor: t.ink },
-                  ]}
-                >
-                  <Text style={[styles.modeText, { color: active ? t.onInk : t.text }]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <Text style={[TYPE.numeral, { color: t.fg, fontSize: 28, lineHeight: 30 }]}>
+              NO SPRINTS YET
+            </Text>
+            <Text style={[TYPE.bodyMuted, { color: t.inkMuted, marginTop: 4 }]}>
+              Run a 2-minute sprint to start tracking speed and accuracy.
+            </Text>
           </View>
+        ) : (
+          <View style={[styles.statsBand, { borderBottomColor: t.hairline }]}>
+            <View style={[styles.statCell, { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline }]}>
+              <Text style={[TYPE.numeral, { color: t.fg }]}>{todaysRuns.length}</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>TODAY</Text>
+            </View>
+            <View style={[styles.statCell, { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline }]}>
+              <Text style={[TYPE.numeral, { color: t.actionText }]}>{bestAvgSec}</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>BEST S/Q</Text>
+            </View>
+            <View style={styles.statCell}>
+              <Text style={[TYPE.numeral, { color: t.fg }]}>{todayAccPct}</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>ACCURACY</Text>
+            </View>
+          </View>
+        )}
+
+        {/* Primary 56dp Sprint CTA + Segmented Mode */}
+        <View style={styles.ctaWrap}>
+          <PrimaryButton
+            label="Start 2-min sprint"
+            icon={<Play size={16} strokeWidth={2.2} color={t.onFill} fill={t.onFill} />}
+            onPress={() => setModalDeck('MENTAL_MATHS')}
+          />
+          <Segmented
+            options={MODE_OPTIONS}
+            value={inputMode}
+            onChange={setInputMode}
+          />
         </View>
 
-        {/* Speed Maths Full-Bleed List */}
-        <View style={[styles.sectionBand, { backgroundColor: t.wash, borderTopColor: t.line, borderBottomColor: t.line }]}>
-          <Text style={[styles.sectionLabel, { color: t.ink }]}>Speed maths</Text>
-        </View>
+        {/* Speed Maths */}
+        <SectionRule label={`SPEED MATHS · ${speedDecks.length}`} topSpacing={8} />
         {speedDecks.map((d) => (
           <Pressable
             key={d.id}
             onPress={() => setModalDeck(d.id)}
-            style={[styles.deckRow, { borderBottomColor: t.line }]}
+            accessibilityRole="button"
+            style={[styles.deckRow, { borderBottomColor: t.hairline }]}
           >
             <View style={styles.flex1}>
-              <Text style={[styles.deckTitle, { color: t.text }]}>{d.label}</Text>
-              <Text style={[TYPE.meta, { color: t.soft }]}>{d.subtitle}</Text>
+              <Text style={[TYPE.body, { color: t.fg }]}>{d.label}</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>{d.subtitle}</Text>
             </View>
-            <ChevronRight size={18} strokeWidth={1.8} color={t.ink} />
+            <ChevronRight size={18} strokeWidth={2} color={t.actionText} />
           </Pressable>
         ))}
 
-        {/* Fast Reasoning Full-Bleed List */}
-        <View style={[styles.sectionBand, { backgroundColor: t.wash, borderTopColor: t.line, borderBottomColor: t.line }]}>
-          <Text style={[styles.sectionLabel, { color: t.rose }]}>Fast reasoning</Text>
-        </View>
+        {/* Fast Reasoning */}
+        <SectionRule
+          label={`FAST REASONING · ${reasDecks.length}`}
+          topSpacing={20}
+          ruleColor={t.nowFill}
+          color={t.nowText}
+        />
         {reasDecks.map((d) => (
           <Pressable
             key={d.id}
             onPress={() => setModalDeck(d.id)}
-            style={[styles.deckRow, { borderBottomColor: t.line }]}
+            accessibilityRole="button"
+            style={[styles.deckRow, { borderBottomColor: t.hairline }]}
           >
             <View style={styles.flex1}>
-              <Text style={[styles.deckTitle, { color: t.text }]}>{d.label}</Text>
-              <Text style={[TYPE.meta, { color: t.soft }]}>{d.subtitle}</Text>
+              <Text style={[TYPE.body, { color: t.fg }]}>{d.label}</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>{d.subtitle}</Text>
             </View>
-            <ChevronRight size={18} strokeWidth={1.8} color={t.rose} />
+            <ChevronRight size={18} strokeWidth={2} color={t.nowText} />
           </Pressable>
         ))}
 
-        {/* Secondary Typing Log Row */}
+        {/* Typing Score Log */}
+        <SectionRule label="TYPING LOG" topSpacing={20} />
         <Pressable
           onPress={() => setShowTypingLog(true)}
-          style={[styles.deckRow, { borderBottomColor: t.line, backgroundColor: t.wash }]}
+          accessibilityRole="button"
+          style={[styles.deckRow, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}
         >
           <View style={styles.flex1}>
-            <Text style={[styles.deckTitle, { color: t.text }]}>Typing score log</Text>
-            <Text style={[TYPE.meta, { color: t.soft }]}>
+            <Text style={[TYPE.body, { color: t.fg }]}>Typing score log</Text>
+            <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
               {latestTyping
                 ? `Latest: ${latestTyping.net_wpm} WPM · ${latestTyping.accuracy}%`
                 : 'Save scores or screenshots from Monkeytype'}
             </Text>
           </View>
-          <ChevronRight size={18} strokeWidth={1.8} color={t.soft} />
+          <ChevronRight size={18} strokeWidth={2} color={t.fg} />
         </Pressable>
       </ScrollView>
 
@@ -174,42 +184,39 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex1: { flex: 1 },
   header: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    gap: 2,
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: GRID.ruleHair,
   },
   scroll: { paddingBottom: 32 },
-  statsBand: { flexDirection: 'row', borderBottomWidth: 1 },
-  statCell: { flex: 1, alignItems: 'center', paddingVertical: 16, gap: 2 },
-  statVal: { fontFamily: FONTS.monoMedium, fontSize: 24, fontVariant: ['tabular-nums'] },
-  ctaWrap: { paddingHorizontal: 20, paddingVertical: 16, gap: 12 },
-  startBtn: {
+  emptyBand: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 20,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  statsBand: {
     flexDirection: 'row',
-    gap: 8,
-    height: 48,
-    borderRadius: RADIUS.md,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  statCell: {
+    flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 16,
+    gap: 4,
   },
-  startBtnText: { fontFamily: FONTS.bold, fontSize: 15.5 },
-  modeBox: { flexDirection: 'row', borderWidth: 1, borderRadius: RADIUS.md, overflow: 'hidden' },
-  modeSeg: { flex: 1, paddingVertical: 10, alignItems: 'center' },
-  modeText: { fontFamily: FONTS.semibold, fontSize: 13.5 },
-  sectionBand: {
-    paddingHorizontal: 20,
-    paddingVertical: 9,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
+  ctaWrap: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 16,
+    gap: 12,
   },
-  sectionLabel: { fontFamily: FONTS.bold, fontSize: 13, letterSpacing: 0.3 },
   deckRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 14,
+    minHeight: 60,
+    borderBottomWidth: GRID.ruleHair,
     gap: 12,
   },
-  deckTitle: { fontFamily: FONTS.semibold, fontSize: 17 },
 });
