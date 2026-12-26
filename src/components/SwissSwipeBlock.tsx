@@ -453,10 +453,10 @@ export function SwissSwipeBlock({
 
 const styles = StyleSheet.create({
   nextOuter: {
-    marginHorizontal: GRID.outerMargin,
+    marginHorizontal: 0,
     marginTop: 12,
     marginBottom: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: GRID.outerMargin,
     paddingTop: 16,
     paddingBottom: 14,
     borderRadius: RADIUS.none,

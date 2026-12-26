@@ -11,9 +11,14 @@ import {
   View,
 } from 'react-native';
 import { X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTokens } from '../theme/ThemeProvider';
-import { FONTS, RADIUS } from '../theme/tokens';
+import { GRID, RADIUS, TYPE } from '../theme/tokens';
 
+/**
+ * Shared flat 0dp-radius Swiss bottom sheet wrapper (1.5dp top rule, 48dp close target).
+ * Unifies SubjectEditors, SyllabusImportModal, GlobalSearchModal, and TypingLabModal.
+ */
 export function SheetModal({
   visible,
   title,
@@ -26,6 +31,7 @@ export function SheetModal({
   children: React.ReactNode;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     if (!visible) return;
@@ -37,9 +43,15 @@ export function SheetModal({
   }, [visible, onClose]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
         <Pressable style={[styles.backdrop, { backgroundColor: t.scrim }]} onPress={onClose}>
@@ -47,24 +59,30 @@ export function SheetModal({
             style={[
               styles.sheet,
               {
-                backgroundColor: t.surface,
-                borderTopColor: t.rule,
+                backgroundColor: t.bg,
+                borderTopColor: t.fg,
+                paddingBottom: Math.max(insets.bottom, 20),
               },
             ]}
             onPress={(e) => e.stopPropagation()}
           >
-            <View style={[styles.header, { borderBottomColor: t.line }]}>
-              <Text style={[styles.title, { color: t.text }]} numberOfLines={2}>
+            <View style={[styles.header, { borderBottomColor: t.hairline }]}>
+              <Text
+                style={[
+                  TYPE.screenTitle,
+                  { color: t.fg, fontSize: 24, lineHeight: 28, flex: 1, flexShrink: 1 },
+                ]}
+              >
                 {title}
               </Text>
               <Pressable
                 onPress={onClose}
                 accessibilityRole="button"
                 accessibilityLabel="Close sheet"
-                style={[styles.closeBtn, { backgroundColor: t.wash, borderColor: t.line }]}
+                style={styles.closeBtn}
                 hitSlop={8}
               >
-                <X size={16} strokeWidth={1.7} color={t.soft} />
+                <X size={22} strokeWidth={2} color={t.fg} />
               </Pressable>
             </View>
             <ScrollView
@@ -89,40 +107,30 @@ const styles = StyleSheet.create({
   },
   sheet: {
     maxHeight: '88%',
-    borderTopLeftRadius: RADIUS.lg,
-    borderTopRightRadius: RADIUS.lg,
-    borderTopWidth: 1.5,
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 28,
+    borderRadius: RADIUS.none,
+    borderTopWidth: GRID.ruleThick,
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 14,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 14,
-    marginBottom: 14,
-    borderBottomWidth: 1,
+    paddingBottom: 12,
+    marginBottom: 12,
+    borderBottomWidth: GRID.ruleHair,
     gap: 12,
   },
-  title: {
-    fontFamily: FONTS.bold,
-    fontSize: 20,
-    letterSpacing: -0.3,
-    flex: 1,
-    flexShrink: 1,
-  },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
+    width: GRID.touchMin,
+    height: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: -10,
     flexShrink: 0,
   },
   body: {
-    gap: 14,
+    gap: 12,
     paddingBottom: 12,
   },
 });
