@@ -39,6 +39,7 @@ import {
 import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeBlock';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
+import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
@@ -137,6 +138,7 @@ export default function TodayScreen() {
   const [showPickFromSyllabus, setShowPickFromSyllabus] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showTypingLog, setShowTypingLog] = useState(false);
+  const [showExamSheet, setShowExamSheet] = useState(false);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
@@ -917,6 +919,14 @@ export default function TodayScreen() {
             }}
           />
 
+          <OutlineButton
+            label="Exam sheet poster"
+            onPress={() => {
+              setShowSettings(false);
+              setShowExamSheet(true);
+            }}
+          />
+
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 8 }]}>
             OFFLINE BACKUP (JSON V5)
           </Text>
@@ -1030,6 +1040,7 @@ export default function TodayScreen() {
       />
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
       <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
+      <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
     </SafeAreaView>
   );
 }
