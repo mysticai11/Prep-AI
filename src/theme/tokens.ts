@@ -1,4 +1,4 @@
-export type SwissThemeMode = 'LIGHT' | 'MIDNIGHT' | 'AMOLED';
+export type SwissThemeMode = 'SYSTEM' | 'LIGHT' | 'MIDNIGHT' | 'AMOLED';
 
 export interface SwissTokens {
   mode: SwissThemeMode;
@@ -11,6 +11,7 @@ export interface SwissTokens {
   hairline: string;
   actionFill: string;
   actionText: string;
+  railAccent: string;
   nowFill: string;
   nowText: string;
   onFill: string;
@@ -53,6 +54,7 @@ export const LIGHT_SWISS: SwissTokens = {
   hairline: '#D4D6E4',
   actionFill: '#2B3FCB',
   actionText: '#2B3FCB',
+  railAccent: '#2B3FCB',
   nowFill: '#B4265A',
   nowText: '#B4265A',
   onFill: '#FFFFFF',
@@ -94,6 +96,7 @@ export const MIDNIGHT_SWISS: SwissTokens = {
   hairline: '#333A66',
   actionFill: '#2B3FCB',
   actionText: '#8FA3FD',
+  railAccent: '#6F87FB',
   nowFill: '#B4265A',
   nowText: '#F86BA2',
   onFill: '#FFFFFF',
@@ -135,6 +138,7 @@ export const AMOLED_SWISS: SwissTokens = {
   hairline: '#34374F',
   actionFill: '#2B3FCB',
   actionText: '#8FA3FD',
+  railAccent: '#6F87FB',
   nowFill: '#B4265A',
   nowText: '#F86BA2',
   onFill: '#FFFFFF',
@@ -167,7 +171,13 @@ export const AMOLED_SWISS: SwissTokens = {
   isDark: true,
 };
 
-export function getSwissTokens(mode: SwissThemeMode): SwissTokens {
+export function getSwissTokens(
+  mode: SwissThemeMode,
+  systemScheme?: 'light' | 'dark' | 'unspecified' | null,
+): SwissTokens {
+  if (mode === 'SYSTEM') {
+    return systemScheme === 'dark' ? MIDNIGHT_SWISS : LIGHT_SWISS;
+  }
   if (mode === 'MIDNIGHT') return MIDNIGHT_SWISS;
   if (mode === 'AMOLED') return AMOLED_SWISS;
   return LIGHT_SWISS;

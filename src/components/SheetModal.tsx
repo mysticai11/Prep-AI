@@ -51,7 +51,7 @@ export function SheetModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
         <Pressable style={[styles.backdrop, { backgroundColor: t.scrim }]} onPress={onClose}>

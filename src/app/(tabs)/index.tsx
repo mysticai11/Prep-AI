@@ -78,9 +78,10 @@ function formatDayLabel(startDate: string | null | undefined, dayIndex: number):
 }
 
 const THEME_OPTIONS: ReadonlyArray<{ value: SwissThemeMode; label: string }> = [
+  { value: 'SYSTEM', label: 'AUTO' },
   { value: 'LIGHT', label: 'LIGHT' },
-  { value: 'MIDNIGHT', label: 'MIDNIGHT' },
-  { value: 'AMOLED', label: 'AMOLED' },
+  { value: 'MIDNIGHT', label: 'MID' },
+  { value: 'AMOLED', label: 'OLED' },
 ];
 
 export default function TodayScreen() {

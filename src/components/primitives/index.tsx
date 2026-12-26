@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
@@ -137,7 +138,7 @@ export function Row({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        style={({ pressed }) => [pressed ? { opacity: 0.78 } : null]}
+        style={({ pressed }) => [pressed ? { backgroundColor: t.plane } : null]}
       >
         {content}
       </Pressable>
@@ -314,7 +315,8 @@ export function OutlineButton({
         {
           borderColor,
           height,
-          opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+          backgroundColor: pressed ? t.plane : 'transparent',
+          opacity: disabled ? 0.4 : 1,
         },
         style,
       ]}
@@ -365,10 +367,10 @@ export function Segmented<T extends string>({
             onPress={() => onChange(opt.value)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            style={[
+            style={({ pressed }) => [
               styles.segItem,
               {
-                backgroundColor: active ? t.actionFill : t.bg,
+                backgroundColor: active ? t.actionFill : pressed ? t.plane : t.bg,
                 borderLeftWidth: idx > 0 ? GRID.ruleThick : 0,
                 borderLeftColor: t.controlOutline,
               },
@@ -412,6 +414,8 @@ export function Sheet({
 }: SheetProps) {
   const t = useTokens();
   const insets = useSafeAreaInsets();
+  const toastMessage = useExamStore((s) => s.toastMessage);
+  const clearToast = useExamStore((s) => s.clearToast);
 
   return (
     <Modal
@@ -423,7 +427,7 @@ export function Sheet({
     >
       <KeyboardAvoidingView
         style={styles.sheetRoot}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Pressable
           style={[styles.sheetScrim, { backgroundColor: t.scrim }]}
@@ -462,6 +466,18 @@ export function Sheet({
               <X size={22} color={t.fg} strokeWidth={1.8} />
             </Pressable>
           </View>
+          {visible && toastMessage ? (
+            <Pressable
+              onPress={clearToast}
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.sheetToast,
+                { backgroundColor: t.fg, borderBottomColor: t.fg },
+              ]}
+            >
+              <Text style={[styles.toastText, { color: t.bg }]}>{toastMessage}</Text>
+            </Pressable>
+          ) : null}
           {children}
         </View>
       </KeyboardAvoidingView>
@@ -492,7 +508,7 @@ export function Toast({ message, actionLabel, onAction, onDismiss }: ToastProps)
         },
       ]}
     >
-      <Pressable onPress={onDismiss} style={styles.flex}>
+      <Pressable onPress={onDismiss} style={styles.flex} accessibilityLiveRegion="polite">
         <Text style={[styles.toastText, { color: t.bg }]}>{message}</Text>
       </Pressable>
       {actionLabel && onAction ? (
@@ -528,7 +544,7 @@ export function ProgressSegments({ states, height = 6, style }: ProgressSegments
       {states.map((st, idx) => {
         const bg =
           st === 'done'
-            ? t.actionFill
+            ? t.railAccent
             : st === 'now' || st === 'overdue'
               ? t.nowFill
               : t.hairline;
@@ -571,7 +587,7 @@ export function Tally({ cells, cellSize = 10, gap = 3, style }: TallyProps) {
             height: cellSize,
             backgroundColor:
               st === 'done'
-                ? t.actionFill
+                ? t.railAccent
                 : st === 'now'
                   ? t.nowFill
                   : t.plane,
@@ -729,9 +745,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  sheetToast: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleThick,
+  },
   toast: {
     position: 'absolute',
-    bottom: 76,
+    bottom: 124,
     left: GRID.outerMargin,
     right: GRID.outerMargin,
     borderWidth: GRID.ruleThick,

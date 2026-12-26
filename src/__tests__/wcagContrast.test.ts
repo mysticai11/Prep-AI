@@ -24,6 +24,8 @@ describe('Kuon Flagship v6 — WCAG 2.1 Contrast Guarantee', () => {
       expect(getContrastRatio(p.onFill, p.actionFill)).toBeGreaterThanOrEqual(4.5);
       expect(getContrastRatio(p.onFill, p.nowFill)).toBeGreaterThanOrEqual(4.5);
       expect(getContrastRatio(p.controlOutline, p.bg)).toBeGreaterThanOrEqual(3.0);
+      expect(getContrastRatio(p.railAccent, p.bg)).toBeGreaterThanOrEqual(3.0);
+      expect(getContrastRatio(p.railAccent, p.plane)).toBeGreaterThanOrEqual(3.0);
 
       // Backward-compatible semantic aliases
       expect(getContrastRatio(p.text, p.paper)).toBeGreaterThanOrEqual(4.5);

@@ -1,4 +1,5 @@
 import React, { createContext, useContext } from 'react';
+import { useColorScheme } from 'react-native';
 import { getSwissTokens, type SwissThemeMode, type SwissTokens } from './tokens';
 
 const ThemeContext = createContext<SwissTokens>(getSwissTokens('LIGHT'));
@@ -10,7 +11,8 @@ export function ThemeProvider({
   mode: SwissThemeMode;
   children: React.ReactNode;
 }) {
-  const tokens = getSwissTokens(mode);
+  const systemScheme = useColorScheme();
+  const tokens = getSwissTokens(mode, systemScheme);
   return <ThemeContext.Provider value={tokens}>{children}</ThemeContext.Provider>;
 }
 

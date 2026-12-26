@@ -581,8 +581,8 @@ export function setPref(key: string, value: string): void {
 }
 
 export function getThemePref(): SwissThemeMode {
-  const v = getPref('theme', 'LIGHT');
-  if (v === 'MIDNIGHT' || v === 'AMOLED') return v;
+  const v = getPref('theme', 'SYSTEM');
+  if (v === 'SYSTEM' || v === 'MIDNIGHT' || v === 'AMOLED') return v;
   return 'LIGHT';
 }
 
