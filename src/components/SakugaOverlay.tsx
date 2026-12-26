@@ -1,20 +1,23 @@
-import React, { useEffect, useMemo } from 'react';
-import { AccessibilityInfo, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { Canvas, Circle, Group, Line, Rect, vec } from '@shopify/react-native-skia';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { Canvas, Group, Line, Path, Rect, Skia, vec } from '@shopify/react-native-skia';
 import Animated, {
   Easing,
   useAnimatedStyle,
-  useDerivedValue,
   useSharedValue,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { useSakugaStore } from '../stores/useSakugaStore';
-import { ANEK_FONTS } from '../theme/tokens';
+import { useSakugaStore, type SakugaRect } from '../stores/useSakugaStore';
+import { FONTS, MOTION, RADIUS } from '../theme/tokens';
 
-const SPARK_COUNT = 12;
-const SPEEDLINE_COUNT = 28;
+const SPEEDLINE_COUNT = 24;
 
 export function SakugaOverlay() {
   const { width, height } = useWindowDimensions();
@@ -23,8 +26,23 @@ export function SakugaOverlay() {
   const reducedMotion = useSakugaStore((s) => s.reducedMotion);
   const zenDimActive = useSakugaStore((s) => s.zenDimActive);
 
-  const [sysReduced, setSysReduced] = React.useState(false);
-  const [stampBanner, setStampBanner] = React.useState<{ text: string; bg: string } | null>(null);
+  const [sysReduced, setSysReduced] = useState(false);
+
+  // Discrete "on twos" (~83ms) visual states
+  const [cutState, setCutState] = useState<{
+    rect: SakugaRect;
+    frame: 0 | 1 | 2;
+  } | null>(null);
+  const [chopState, setChopState] = useState<{
+    text: string;
+    color: string;
+    speedFrame: 0 | 1 | 2 | -1;
+  } | null>(null);
+  const [flightText, setFlightText] = useState<string | null>(null);
+
+  // Guard: never replay an event when Zen closes or dependencies re-run
+  const lastConsumedNonceRef = useRef<number>(0);
+  const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
@@ -34,308 +52,234 @@ export function SakugaOverlay() {
     return () => sub.remove();
   }, []);
 
-  const isReduced = !sakugaEnabled || reducedMotion || sysReduced;
+  useEffect(() => {
+    return () => {
+      for (const id of timersRef.current) clearTimeout(id);
+      timersRef.current = [];
+    };
+  }, []);
 
-  const flashOpacity = useSharedValue(0);
-  const flashColorKind = useSharedValue(0); // 0 = cobalt, 1 = rose
-  const slashProgress = useSharedValue(0);
-  const slashY = useSharedValue(height * 0.45);
-  const slashSweepX = useSharedValue(0);
-  const sparkRadius = useSharedValue(0);
-  const sparkOpacity = useSharedValue(0);
-  const speedlineOpacity = useSharedValue(0);
-  const speedlineScale = useSharedValue(0.8);
-  const speedlineColorKind = useSharedValue(1); // 0 = cobalt, 1 = rose
-  const wipeX = useSharedValue(-width);
-  const wipeOpacity = useSharedValue(0);
+  const isSuppressed = !sakugaEnabled || reducedMotion || sysReduced || zenDimActive;
+
+  // Stamp animation values (-5deg, 1.35 -> 0.96 -> 1.00 in 180ms, hold 900ms)
   const stampOpacity = useSharedValue(0);
-  const stampScale = useSharedValue(1.4);
-  const stampRotate = useSharedValue(-6);
+  const stampScale = useSharedValue(1.35);
+
+  // Start numeral flight overlay (260ms)
+  const flightX = useSharedValue(0);
+  const flightY = useSharedValue(0);
+  const flightScale = useSharedValue(1);
+  const flightOpacity = useSharedValue(0);
 
   useEffect(() => {
-    if (!lastEvent || isReduced) return;
+    if (!lastEvent || isSuppressed) return;
+    if (lastEvent.nonce === lastConsumedNonceRef.current) return;
+    lastConsumedNonceRef.current = lastEvent.nonce;
 
-    const showStamp = (text: string, bg: string, ms = 1100) => {
-      setStampBanner({ text, bg });
-      stampScale.value = 1.45;
-      stampRotate.value = -7;
-      stampOpacity.value = withSequence(
-        withTiming(1, { duration: 85 }),
-        withTiming(1, { duration: ms }),
-        withTiming(0, { duration: 220 }),
-      );
-      stampScale.value = withSpring(1, { damping: 12, stiffness: 320 });
-      stampRotate.value = withSpring(-3, { damping: 14, stiffness: 260 });
+    const schedule = (fn: () => void, ms: number) => {
+      const id = setTimeout(fn, ms);
+      timersRef.current.push(id);
     };
 
     if (lastEvent.kind === 'BLOCK_DONE') {
-      flashColorKind.value = 0;
-      slashY.value = Math.max(100, Math.min(height - 100, lastEvent.originY ?? height * 0.42));
-      flashOpacity.value = withSequence(
-        withTiming(0.24, { duration: 35 }),
-        withTiming(0, { duration: 190 }),
+      const fallbackY = lastEvent.originY ?? height * 0.42;
+      const rect: SakugaRect = lastEvent.rect ?? {
+        x: 0,
+        y: Math.max(0, fallbackY - 36),
+        width,
+        height: 72,
+      };
+      // On twos: 3 crisp discrete frames (0 -> 1 -> 2 -> clear)
+      setCutState({ rect, frame: 0 });
+      schedule(() => setCutState({ rect, frame: 1 }), MOTION.twosMs);
+      schedule(() => setCutState({ rect, frame: 2 }), MOTION.twosMs * 2);
+      schedule(() => setCutState(null), MOTION.twosMs * 3);
+    } else if (lastEvent.kind === 'START_FLIGHT') {
+      const startX = lastEvent.rect.x;
+      const startY = lastEvent.rect.y;
+      const targetX = width / 2 - 42;
+      const targetY = height * 0.24;
+
+      setFlightText(lastEvent.text);
+      flightX.value = startX;
+      flightY.value = startY;
+      flightScale.value = 1;
+      flightOpacity.value = 1;
+
+      flightX.value = withTiming(targetX, {
+        duration: MOTION.startFlightMs,
+        easing: Easing.out(Easing.cubic),
+      });
+      flightY.value = withTiming(targetY, {
+        duration: MOTION.startFlightMs,
+        easing: Easing.out(Easing.cubic),
+      });
+      flightScale.value = withTiming(2.1, {
+        duration: MOTION.startFlightMs,
+        easing: Easing.out(Easing.cubic),
+      });
+      flightOpacity.value = withSequence(
+        withTiming(1, { duration: MOTION.startFlightMs - 60 }),
+        withTiming(0, { duration: 60 }),
       );
-      slashSweepX.value = -width * 0.25;
-      slashSweepX.value = withTiming(width * 0.08, { duration: 260, easing: Easing.out(Easing.cubic) });
-      slashProgress.value = 0;
-      slashProgress.value = withSequence(
-        withTiming(1, { duration: 180, easing: Easing.out(Easing.quad) }),
-        withTiming(0, { duration: 180 }),
-      );
-      sparkRadius.value = 6;
-      sparkOpacity.value = 1;
-      sparkRadius.value = withTiming(82, { duration: 340, easing: Easing.out(Easing.cubic) });
-      sparkOpacity.value = withTiming(0, { duration: 360 });
-    } else if (lastEvent.kind === 'CORRECT_HIT') {
-      flashColorKind.value = 0;
-      slashY.value = lastEvent.originY ?? height * 0.46;
-      flashOpacity.value = withSequence(
-        withTiming(0.16, { duration: 30 }),
-        withTiming(0, { duration: 140 }),
-      );
-      sparkRadius.value = 4;
-      sparkOpacity.value = 1;
-      sparkRadius.value = withTiming(64, { duration: 280, easing: Easing.out(Easing.cubic) });
-      sparkOpacity.value = withTiming(0, { duration: 300 });
-    } else if (lastEvent.kind === 'WRONG_HIT') {
-      flashColorKind.value = 1;
-      flashOpacity.value = withSequence(
-        withTiming(0.2, { duration: 40 }),
-        withTiming(0, { duration: 180 }),
-      );
-    } else if (lastEvent.kind === 'CARD_PROMOTE') {
-      flashColorKind.value = 0;
-      flashOpacity.value = withSequence(
-        withTiming(0.14, { duration: 30 }),
+      schedule(() => setFlightText(null), MOTION.startFlightMs + 20);
+    } else if (lastEvent.kind === 'DAY_CLEARED' || lastEvent.kind === 'MOCK_SUBMIT') {
+      const label =
+        lastEvent.kind === 'DAY_CLEARED'
+          ? `DAY ${lastEvent.dayNumber} CLEARED`
+          : 'MOCK LOGGED';
+      const color = lastEvent.kind === 'DAY_CLEARED' ? '#2B3FCB' : '#B4265A';
+
+      setChopState({ text: label, color, speedFrame: 0 });
+      stampScale.value = 1.35;
+      stampOpacity.value = withSequence(
+        withTiming(1, { duration: 45 }),
+        withTiming(1, { duration: MOTION.chopInMs + MOTION.chopHoldMs }),
         withTiming(0, { duration: 120 }),
       );
-      slashY.value = height * 0.5;
-      sparkRadius.value = 4;
-      sparkOpacity.value = 0.9;
-      sparkRadius.value = withTiming(48, { duration: 240, easing: Easing.out(Easing.cubic) });
-      sparkOpacity.value = withTiming(0, { duration: 250 });
-    } else if (lastEvent.kind === 'START_FOCUS') {
-      flashColorKind.value = 1;
-      speedlineColorKind.value = 1;
-      flashOpacity.value = withSequence(
-        withTiming(0.26, { duration: 40 }),
-        withTiming(0, { duration: 200 }),
+      stampScale.value = withSequence(
+        withTiming(0.96, { duration: 110, easing: Easing.out(Easing.quad) }),
+        withTiming(1.0, { duration: 70, easing: Easing.out(Easing.quad) }),
       );
-      speedlineScale.value = 0.72;
-      speedlineOpacity.value = withSequence(
-        withTiming(0.85, { duration: 65 }),
-        withTiming(0, { duration: 320 }),
-      );
-      speedlineScale.value = withTiming(1.22, { duration: 360, easing: Easing.out(Easing.cubic) });
-    } else if (lastEvent.kind === 'TAB_WIPE') {
-      const startX = lastEvent.direction > 0 ? -width * 0.5 : width;
-      const endX = lastEvent.direction > 0 ? width : -width * 0.5;
-      wipeX.value = startX;
-      wipeOpacity.value = 0.16;
-      wipeX.value = withTiming(endX, { duration: 170, easing: Easing.out(Easing.cubic) });
-      wipeOpacity.value = withTiming(0, { duration: 175 });
-    } else if (lastEvent.kind === 'FINAL_5M') {
-      if (zenDimActive) return;
-      speedlineColorKind.value = 1;
-      speedlineScale.value = 0.92;
-      speedlineOpacity.value = withSequence(
-        withTiming(0.38, { duration: 350 }),
-        withTiming(0, { duration: 900 }),
-      );
-      speedlineScale.value = withTiming(1.12, { duration: 1200 });
-    } else if (lastEvent.kind === 'DAY_CLEARED') {
-      flashColorKind.value = 0;
-      speedlineColorKind.value = 0;
-      flashOpacity.value = withSequence(
-        withTiming(0.28, { duration: 50 }),
-        withTiming(0, { duration: 260 }),
-      );
-      speedlineScale.value = 0.78;
-      speedlineOpacity.value = withSequence(
-        withTiming(0.85, { duration: 90 }),
-        withTiming(0, { duration: 580 }),
-      );
-      speedlineScale.value = withTiming(1.25, { duration: 620, easing: Easing.out(Easing.cubic) });
-      showStamp(`DAY ${lastEvent.dayNumber} CLEARED`, '#2B3FCB', 1100);
-    } else if (lastEvent.kind === 'MOCK_SUBMIT') {
-      flashColorKind.value = 0;
-      speedlineColorKind.value = 0;
-      flashOpacity.value = withSequence(
-        withTiming(0.24, { duration: 40 }),
-        withTiming(0, { duration: 220 }),
-      );
-      speedlineScale.value = 0.8;
-      speedlineOpacity.value = withSequence(
-        withTiming(0.75, { duration: 80 }),
-        withTiming(0, { duration: 480 }),
-      );
-      speedlineScale.value = withTiming(1.2, { duration: 520 });
-      showStamp('MOCK LOGGED', '#B4265A', 900);
+
+      // Edge-only speedlines in 3 discrete redraws on twos
+      schedule(() => setChopState({ text: label, color, speedFrame: 1 }), MOTION.twosMs);
+      schedule(() => setChopState({ text: label, color, speedFrame: 2 }), MOTION.twosMs * 2);
+      schedule(() => setChopState({ text: label, color, speedFrame: -1 }), MOTION.twosMs * 3);
+      schedule(() => setChopState(null), MOTION.chopInMs + MOTION.chopHoldMs + 180);
     }
-  }, [lastEvent, isReduced, zenDimActive, width, height]);
-
-  const cx = width / 2;
-  const cy = height / 2;
-
-  const cobaltOpacity = useDerivedValue(() =>
-    flashColorKind.value === 0 ? flashOpacity.value : 0,
-  );
-  const roseOpacity = useDerivedValue(() =>
-    flashColorKind.value === 1 ? flashOpacity.value : 0,
-  );
-  const speedlineTransform = useDerivedValue(() => [{ scale: speedlineScale.value }]);
-  const speedRoseOpacity = useDerivedValue(() =>
-    speedlineColorKind.value === 1 ? speedlineOpacity.value : 0,
-  );
-  const speedCobaltOpacity = useDerivedValue(() =>
-    speedlineColorKind.value === 0 ? speedlineOpacity.value : 0,
-  );
-  const slashTransform = useDerivedValue(() => [
-    { translateX: slashSweepX.value },
-    { translateY: slashY.value },
+  }, [
+    lastEvent,
+    isSuppressed,
+    width,
+    height,
+    flightX,
+    flightY,
+    flightScale,
+    flightOpacity,
+    stampOpacity,
+    stampScale,
   ]);
 
-  const speedlines = useMemo(() => {
-    const maxR = Math.hypot(width, height) * 0.65;
-    const innerR = Math.min(width, height) * 0.25;
+  // Row-clipped tapered 2D cel-ink slash geometry for The Cut
+  const cutPath = useMemo(() => {
+    if (!cutState) return null;
+    const { rect, frame } = cutState;
+    const startX = rect.x + 8;
+    const endX =
+      frame === 0
+        ? rect.x + rect.width * 0.62
+        : rect.x + rect.width - 8;
+    const startY = rect.y + rect.height * 0.66;
+    const endY = rect.y + rect.height * 0.34;
+    const halfThick = frame === 0 ? 5 : frame === 1 ? 6.5 : 2.5;
+    const d = `M ${startX} ${startY - halfThick * 0.25} L ${endX} ${endY - halfThick} L ${endX} ${endY + halfThick * 0.45} L ${startX} ${startY + halfThick * 0.45} Z`;
+    return Skia.Path.MakeFromSVGString(d);
+  }, [cutState]);
+
+  // Edge-only radial speedlines for The Chop (clear center box!)
+  const cx = width / 2;
+  const cy = height / 2;
+  const edgeSpeedlines = useMemo(() => {
+    const outerR = Math.hypot(width, height) * 0.62;
+    const innerR = Math.min(width, height) * 0.38;
     return Array.from({ length: SPEEDLINE_COUNT }, (_, i) => {
       const ang = (i / SPEEDLINE_COUNT) * Math.PI * 2;
+      const jitter = (i % 3) * 0.04;
       return {
-        p1: vec(cx + Math.cos(ang) * innerR, cy + Math.sin(ang) * innerR),
-        p2: vec(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR),
+        p1: vec(cx + Math.cos(ang + jitter) * innerR, cy + Math.sin(ang + jitter) * innerR),
+        p2: vec(cx + Math.cos(ang + jitter) * outerR, cy + Math.sin(ang + jitter) * outerR),
+        w: i % 2 === 0 ? 3.2 : 1.6,
       };
     });
   }, [width, height, cx, cy]);
 
-  const sparkAngles = useMemo(
-    () =>
-      Array.from({ length: SPARK_COUNT }, (_, i) => ({
-        dx: Math.cos((i / SPARK_COUNT) * Math.PI * 2),
-        dy: Math.sin((i / SPARK_COUNT) * Math.PI * 2),
-        r: i % 2 === 0 ? 5.2 : 3.4,
-        color: i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? '#2B3FCB' : '#B4265A',
-      })),
-    [],
-  );
-
-  // Real animated radial expansion for sparks
-  const sparkCx = width * 0.68;
-  const sparkPos0 = useDerivedValue(() => sparkCx + sparkAngles[0].dx * sparkRadius.value);
-  const sparkPy0 = useDerivedValue(() => slashY.value + sparkAngles[0].dy * sparkRadius.value);
-  const sparkPos1 = useDerivedValue(() => sparkCx + sparkAngles[1].dx * sparkRadius.value);
-  const sparkPy1 = useDerivedValue(() => slashY.value + sparkAngles[1].dy * sparkRadius.value);
-  const sparkPos2 = useDerivedValue(() => sparkCx + sparkAngles[2].dx * sparkRadius.value);
-  const sparkPy2 = useDerivedValue(() => slashY.value + sparkAngles[2].dy * sparkRadius.value);
-  const sparkPos3 = useDerivedValue(() => sparkCx + sparkAngles[3].dx * sparkRadius.value);
-  const sparkPy3 = useDerivedValue(() => slashY.value + sparkAngles[3].dy * sparkRadius.value);
-  const sparkPos4 = useDerivedValue(() => sparkCx + sparkAngles[4].dx * sparkRadius.value);
-  const sparkPy4 = useDerivedValue(() => slashY.value + sparkAngles[4].dy * sparkRadius.value);
-  const sparkPos5 = useDerivedValue(() => sparkCx + sparkAngles[5].dx * sparkRadius.value);
-  const sparkPy5 = useDerivedValue(() => slashY.value + sparkAngles[5].dy * sparkRadius.value);
-  const sparkPos6 = useDerivedValue(() => sparkCx + sparkAngles[6].dx * sparkRadius.value);
-  const sparkPy6 = useDerivedValue(() => slashY.value + sparkAngles[6].dy * sparkRadius.value);
-  const sparkPos7 = useDerivedValue(() => sparkCx + sparkAngles[7].dx * sparkRadius.value);
-  const sparkPy7 = useDerivedValue(() => slashY.value + sparkAngles[7].dy * sparkRadius.value);
-  const sparkPos8 = useDerivedValue(() => sparkCx + sparkAngles[8].dx * sparkRadius.value);
-  const sparkPy8 = useDerivedValue(() => slashY.value + sparkAngles[8].dy * sparkRadius.value);
-  const sparkPos9 = useDerivedValue(() => sparkCx + sparkAngles[9].dx * sparkRadius.value);
-  const sparkPy9 = useDerivedValue(() => slashY.value + sparkAngles[9].dy * sparkRadius.value);
-  const sparkPos10 = useDerivedValue(() => sparkCx + sparkAngles[10].dx * sparkRadius.value);
-  const sparkPy10 = useDerivedValue(() => slashY.value + sparkAngles[10].dy * sparkRadius.value);
-  const sparkPos11 = useDerivedValue(() => sparkCx + sparkAngles[11].dx * sparkRadius.value);
-  const sparkPy11 = useDerivedValue(() => slashY.value + sparkAngles[11].dy * sparkRadius.value);
-
   const stampAnimStyle = useAnimatedStyle(() => ({
     opacity: stampOpacity.value,
+    transform: [{ rotate: '-5deg' }, { scale: stampScale.value }],
+  }));
+
+  const flightAnimStyle = useAnimatedStyle(() => ({
+    opacity: flightOpacity.value,
     transform: [
-      { scale: stampScale.value },
-      { rotate: `${stampRotate.value}deg` },
+      { translateX: flightX.value },
+      { translateY: flightY.value },
+      { scale: flightScale.value },
     ],
   }));
 
-  if (isReduced) return null;
+  if (isSuppressed || (!cutState && !chopState && !flightText)) return null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Canvas style={StyleSheet.absoluteFill}>
-        {/* 2-frame impact flashes */}
-        <Rect x={0} y={0} width={width} height={height} color="#2B3FCB" opacity={cobaltOpacity} />
-        <Rect x={0} y={0} width={width} height={height} color="#B4265A" opacity={roseOpacity} />
-
-        {/* Directional Tab Smear-Wipe */}
-        <Rect
-          x={wipeX}
-          y={0}
-          width={width * 0.48}
-          height={height}
-          color="#2B3FCB"
-          opacity={wipeOpacity}
-        />
-
-        {/* Diagonal Cel-Ink Slash */}
-        <Group transform={slashTransform} opacity={slashProgress}>
-          <Line
-            p1={vec(width * 0.08, 12)}
-            p2={vec(width * 0.92, -28)}
-            color="#2B3FCB"
-            strokeWidth={7}
-            strokeCap="round"
-          />
-          <Line
-            p1={vec(width * 0.16, 10)}
-            p2={vec(width * 0.86, -24)}
-            color="#FFFFFF"
-            strokeWidth={2.5}
-            strokeCap="round"
-          />
-        </Group>
-
-        {/* Truly Flying Radial Ink Sparks */}
-        <Group opacity={sparkOpacity}>
-          <Circle cx={sparkPos0} cy={sparkPy0} r={sparkAngles[0].r} color={sparkAngles[0].color} />
-          <Circle cx={sparkPos1} cy={sparkPy1} r={sparkAngles[1].r} color={sparkAngles[1].color} />
-          <Circle cx={sparkPos2} cy={sparkPy2} r={sparkAngles[2].r} color={sparkAngles[2].color} />
-          <Circle cx={sparkPos3} cy={sparkPy3} r={sparkAngles[3].r} color={sparkAngles[3].color} />
-          <Circle cx={sparkPos4} cy={sparkPy4} r={sparkAngles[4].r} color={sparkAngles[4].color} />
-          <Circle cx={sparkPos5} cy={sparkPy5} r={sparkAngles[5].r} color={sparkAngles[5].color} />
-          <Circle cx={sparkPos6} cy={sparkPy6} r={sparkAngles[6].r} color={sparkAngles[6].color} />
-          <Circle cx={sparkPos7} cy={sparkPy7} r={sparkAngles[7].r} color={sparkAngles[7].color} />
-          <Circle cx={sparkPos8} cy={sparkPy8} r={sparkAngles[8].r} color={sparkAngles[8].color} />
-          <Circle cx={sparkPos9} cy={sparkPy9} r={sparkAngles[9].r} color={sparkAngles[9].color} />
-          <Circle cx={sparkPos10} cy={sparkPy10} r={sparkAngles[10].r} color={sparkAngles[10].color} />
-          <Circle cx={sparkPos11} cy={sparkPy11} r={sparkAngles[11].r} color={sparkAngles[11].color} />
-        </Group>
-
-        {/* True Scaling Radial Shuchusen Speedlines */}
-        <Group origin={vec(cx, cy)} transform={speedlineTransform} opacity={speedRoseOpacity}>
-          {speedlines.map((ln, idx) => (
-            <Line
-              key={`r_${idx}`}
-              p1={ln.p1}
-              p2={ln.p2}
-              color="#B4265A"
-              strokeWidth={idx % 3 === 0 ? 3 : 1.4}
-            />
-          ))}
-        </Group>
-        <Group origin={vec(cx, cy)} transform={speedlineTransform} opacity={speedCobaltOpacity}>
-          {speedlines.map((ln, idx) => (
-            <Line
-              key={`c_${idx}`}
-              p1={ln.p1}
-              p2={ln.p2}
+    <View style={styles.overlay} pointerEvents="none">
+      <Canvas style={styles.overlay}>
+        {/* THE CUT: row-clipped tapered cel-ink slash */}
+        {cutState && cutPath ? (
+          <Group
+            clip={{
+              x: cutState.rect.x,
+              y: cutState.rect.y,
+              width: cutState.rect.width,
+              height: cutState.rect.height,
+            }}
+          >
+            <Rect
+              x={cutState.rect.x}
+              y={cutState.rect.y}
+              width={cutState.rect.width}
+              height={cutState.rect.height}
               color="#2B3FCB"
-              strokeWidth={idx % 3 === 0 ? 3 : 1.4}
+              opacity={cutState.frame === 0 ? 0.16 : cutState.frame === 1 ? 0.1 : 0.04}
             />
-          ))}
-        </Group>
+            <Path
+              path={cutPath}
+              color={cutState.frame === 1 ? '#FFFFFF' : '#2B3FCB'}
+            />
+          </Group>
+        ) : null}
+
+        {/* THE CHOP: edge-only speedlines in 3 discrete redraws */}
+        {chopState && chopState.speedFrame >= 0 ? (
+          <Group
+            origin={vec(cx, cy)}
+            transform={[{ rotate: chopState.speedFrame * 0.06 }]}
+          >
+            {edgeSpeedlines.map((ln, idx) =>
+              (idx + chopState.speedFrame) % 2 === 0 ? (
+                <Line
+                  key={`e_${idx}`}
+                  p1={ln.p1}
+                  p2={ln.p2}
+                  color={chopState.color}
+                  strokeWidth={ln.w}
+                />
+              ) : null,
+            )}
+          </Group>
+        ) : null}
       </Canvas>
 
-      {stampBanner ? (
-        <Animated.View style={[styles.stampWrap, stampAnimStyle]} pointerEvents="none">
-          <View style={[styles.stampBox, { backgroundColor: stampBanner.bg }]}>
-            <Text style={styles.stampText}>{stampBanner.text}</Text>
-          </View>
+      {/* THE CHOP stamp (-5deg, 1.35 -> 0.96 -> 1.00, hold 900ms) */}
+      {chopState ? (
+        <View style={styles.stampCenter} pointerEvents="none">
+          <Animated.View
+            style={[
+              styles.stampBox,
+              { backgroundColor: chopState.color, borderColor: '#FFFFFF' },
+              stampAnimStyle,
+            ]}
+          >
+            <Text style={styles.stampText}>{chopState.text}</Text>
+          </Animated.View>
+        </View>
+      ) : null}
+
+      {/* START numeral flight overlay (260ms) */}
+      {flightText ? (
+        <Animated.View style={[styles.flightWrap, flightAnimStyle]} pointerEvents="none">
+          <Text style={styles.flightText} allowFontScaling={false}>
+            {flightText}
+          </Text>
         </Animated.View>
       ) : null}
     </View>
@@ -343,7 +287,14 @@ export function SakugaOverlay() {
 }
 
 const styles = StyleSheet.create({
-  stampWrap: {
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  stampCenter: {
     position: 'absolute',
     top: 0,
     right: 0,
@@ -353,15 +304,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stampBox: {
-    borderWidth: 3,
-    borderColor: '#FFFFFF',
-    paddingHorizontal: 28,
-    paddingVertical: 14,
+    borderWidth: 2,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
   },
   stampText: {
-    fontFamily: ANEK_FONTS.condensedBold,
-    fontSize: 34,
-    letterSpacing: 1.5,
+    fontFamily: FONTS.condensed,
+    fontSize: 32,
+    letterSpacing: 1.8,
     color: '#FFFFFF',
+  },
+  flightWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+  },
+  flightText: {
+    fontFamily: FONTS.condensed,
+    fontSize: 36,
+    lineHeight: 36,
+    color: '#2B3FCB',
   },
 });
