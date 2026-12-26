@@ -54,6 +54,22 @@ function formatShortDate(base: string | null | undefined, dayIndex: number): str
   });
 }
 
+function formatWeekdayMonth(base: string | null | undefined, dayIndex: number): string {
+  const start = (
+    base && /^\d{4}-\d{2}-\d{2}$/.test(base)
+      ? base
+      : getLogicalStudyDate(Date.now())
+  ) as StudyDate;
+  const iso = addDays(start, Math.max(0, dayIndex - 1));
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0)
+    .toLocaleDateString('en-US', {
+      weekday: 'short',
+      month: 'short',
+    })
+    .replace(',', ' ·');
+}
+
 function getDayNumeral(base: string | null | undefined, dayIndex: number): string {
   const start = (
     base && /^\d{4}-\d{2}-\d{2}$/.test(base)
@@ -209,8 +225,25 @@ export default function PlanScreen() {
       <View style={[styles.header, { borderBottomColor: t.hairline }]}>
         <View style={styles.flex1}>
           <Text style={[TYPE.screenTitle, { color: t.fg }]}>PLAN</Text>
-          <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
-            AM I ON SCHEDULE?
+          <Text
+            style={[
+              TYPE.label,
+              {
+                color:
+                  audit.daysDeltaVsExam === null
+                    ? t.inkMuted
+                    : audit.daysDeltaVsExam >= 0
+                      ? t.actionText
+                      : t.nowText,
+                marginTop: 2,
+              },
+            ]}
+          >
+            {audit.daysDeltaVsExam !== null
+              ? audit.daysDeltaVsExam >= 0
+                ? `${audit.daysDeltaVsExam}D AHEAD · EST. ${finishDateLabel}`
+                : `${Math.abs(audit.daysDeltaVsExam)}D BEHIND · EST. ${finishDateLabel}`
+              : `${audit.doneTopics}/${audit.totalTopics} DONE · EST. ${finishDateLabel}`}
           </Text>
         </View>
         <OutlineButton
@@ -311,7 +344,7 @@ export default function PlanScreen() {
                       styles.weekProgFill,
                       {
                         width: `${wkPct}%`,
-                        backgroundColor: active ? t.onFill : t.actionFill,
+                        backgroundColor: active ? t.onFill : t.railAccent,
                       },
                     ]}
                   />
@@ -368,7 +401,7 @@ export default function PlanScreen() {
                     backgroundColor: isToday
                       ? t.nowFill
                       : isCleared
-                        ? t.actionFill
+                        ? t.railAccent
                         : hasOverdue
                           ? t.nowFill
                           : t.hairline,
@@ -391,7 +424,7 @@ export default function PlanScreen() {
                         { color: isToday ? t.nowText : t.fg },
                       ]}
                     >
-                      {formatShortDate(ws?.start_date, day)}
+                      {formatWeekdayMonth(ws?.start_date, day)}
                     </Text>
                     {isCleared ? <Stamp label="CLEARED" compact tone="action" /> : null}
                   </View>

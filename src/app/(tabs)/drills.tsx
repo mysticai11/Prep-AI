@@ -8,6 +8,7 @@ import {
   Segmented,
 } from '../../components/primitives';
 import {
+  computeDrillSummary,
   DRILL_DECK_CATALOG,
   type DrillDeckId,
 } from '../../core/drills';
@@ -36,37 +37,37 @@ export default function DrillsScreen() {
   const [showTypingLog, setShowTypingLog] = useState(false);
 
   const todayIso = getLogicalStudyDate(Date.now());
-  const todaysRuns = useMemo(
-    () => drillSessions.filter((d) => d.date_iso === todayIso),
+  const summary = useMemo(
+    () => computeDrillSummary(drillSessions, todayIso),
     [drillSessions, todayIso],
   );
-  const bestAvgSec = useMemo(() => {
-    if (todaysRuns.length === 0) return '—';
-    return `${Math.min(...todaysRuns.map((d) => d.avg_sec)).toFixed(1)}s`;
-  }, [todaysRuns]);
-  const todayAccPct = useMemo(() => {
-    if (todaysRuns.length === 0) return '—';
-    const right = todaysRuns.reduce((s, d) => s + d.correct_count, 0);
-    const total = todaysRuns.reduce((s, d) => s + d.total_count, 0);
-    return total > 0 ? `${Math.round((right / total) * 100)}%` : '—';
-  }, [todaysRuns]);
 
   const speedDecks = DRILL_DECK_CATALOG.filter((d) => d.tag === 'Speed');
   const reasDecks = DRILL_DECK_CATALOG.filter((d) => d.tag === 'Reas');
   const latestTyping = typingSessions.find((x) => x.net_wpm > 0) ?? null;
 
+  const headerSub = !summary.hasAnyHistory
+    ? 'NO SPRINTS YET'
+    : `${summary.totalRuns} RUN${summary.totalRuns === 1 ? '' : 'S'} · BEST ${summary.allTimeBestSec?.toFixed(1)}S · ${summary.trendLabel}`;
+  const headerSubColor =
+    summary.trendLabel === 'FASTER'
+      ? t.actionText
+      : summary.trendLabel === 'SLOWER'
+        ? t.nowText
+        : t.inkMuted;
+
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
       <View style={[styles.header, { borderBottomColor: t.hairline }]}>
         <Text style={[TYPE.screenTitle, { color: t.fg }]}>DRILLS</Text>
-        <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
-          AM I FASTER?
+        <Text style={[TYPE.label, { color: headerSubColor, marginTop: 2 }]}>
+          {headerSub}
         </Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {/* Empty State or 3-Stat Band */}
-        {todaysRuns.length === 0 ? (
+        {/* Empty State ONLY when all-time history is empty */}
+        {!summary.hasAnyHistory ? (
           <View
             style={[
               styles.emptyBand,
@@ -82,22 +83,41 @@ export default function DrillsScreen() {
           </View>
         ) : (
           <View style={[styles.statsBand, { borderBottomColor: t.hairline }]}>
-            <View style={[styles.statCell, { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline }]}>
-              <Text style={[TYPE.numeral, { color: t.fg }]}>{todaysRuns.length}</Text>
+            <View
+              style={[
+                styles.statCell,
+                { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline },
+              ]}
+            >
+              <Text style={[TYPE.numeral, { color: t.fg }]}>
+                {summary.todayCount}
+              </Text>
               <Text style={[TYPE.label, { color: t.inkMuted }]}>TODAY</Text>
             </View>
-            <View style={[styles.statCell, { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline }]}>
-              <Text style={[TYPE.numeral, { color: t.actionText }]}>{bestAvgSec}</Text>
+            <View
+              style={[
+                styles.statCell,
+                { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline },
+              ]}
+            >
+              <Text style={[TYPE.numeral, { color: t.actionText }]}>
+                {summary.allTimeBestSec !== null
+                  ? `${summary.allTimeBestSec.toFixed(1)}s`
+                  : '—'}
+              </Text>
               <Text style={[TYPE.label, { color: t.inkMuted }]}>BEST S/Q</Text>
             </View>
             <View style={styles.statCell}>
-              <Text style={[TYPE.numeral, { color: t.fg }]}>{todayAccPct}</Text>
-              <Text style={[TYPE.label, { color: t.inkMuted }]}>ACCURACY</Text>
+              <Text style={[TYPE.numeral, { color: t.fg }]}>
+                {summary.todayAccPct !== null ? `${summary.todayAccPct}%` : '—'}
+              </Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                {summary.todayCount > 0 ? 'TODAY ACC' : 'ALL-TIME ACC'}
+              </Text>
             </View>
           </View>
         )}
 
-        {/* Primary 56dp Sprint CTA + Segmented Mode */}
         <View style={styles.ctaWrap}>
           <PrimaryButton
             label="Start 2-min sprint"
@@ -111,14 +131,19 @@ export default function DrillsScreen() {
           />
         </View>
 
-        {/* Speed Maths */}
         <SectionRule label={`SPEED MATHS · ${speedDecks.length}`} topSpacing={8} />
         {speedDecks.map((d) => (
           <Pressable
             key={d.id}
             onPress={() => setModalDeck(d.id)}
             accessibilityRole="button"
-            style={[styles.deckRow, { borderBottomColor: t.hairline }]}
+            style={({ pressed }) => [
+              styles.deckRow,
+              {
+                borderBottomColor: t.hairline,
+                backgroundColor: pressed ? t.plane : t.bg,
+              },
+            ]}
           >
             <View style={styles.flex1}>
               <Text style={[TYPE.body, { color: t.fg }]}>{d.label}</Text>
@@ -128,7 +153,6 @@ export default function DrillsScreen() {
           </Pressable>
         ))}
 
-        {/* Fast Reasoning */}
         <SectionRule
           label={`FAST REASONING · ${reasDecks.length}`}
           topSpacing={20}
@@ -140,7 +164,13 @@ export default function DrillsScreen() {
             key={d.id}
             onPress={() => setModalDeck(d.id)}
             accessibilityRole="button"
-            style={[styles.deckRow, { borderBottomColor: t.hairline }]}
+            style={({ pressed }) => [
+              styles.deckRow,
+              {
+                borderBottomColor: t.hairline,
+                backgroundColor: pressed ? t.plane : t.bg,
+              },
+            ]}
           >
             <View style={styles.flex1}>
               <Text style={[TYPE.body, { color: t.fg }]}>{d.label}</Text>
@@ -150,12 +180,17 @@ export default function DrillsScreen() {
           </Pressable>
         ))}
 
-        {/* Typing Score Log */}
         <SectionRule label="TYPING LOG" topSpacing={20} />
         <Pressable
           onPress={() => setShowTypingLog(true)}
           accessibilityRole="button"
-          style={[styles.deckRow, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}
+          style={({ pressed }) => [
+            styles.deckRow,
+            {
+              borderBottomColor: t.hairline,
+              backgroundColor: pressed ? t.hairline : t.plane,
+            },
+          ]}
         >
           <View style={styles.flex1}>
             <Text style={[TYPE.body, { color: t.fg }]}>Typing score log</Text>

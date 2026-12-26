@@ -554,3 +554,70 @@ export function generateMentalMathsDeck(count = 10, seed = Date.now()): DrillCar
   }
   return cards;
 }
+
+export interface DrillSessionLike {
+  date_iso: string;
+  taken_at: number;
+  correct_count: number;
+  total_count: number;
+  avg_sec: number;
+}
+
+export interface DrillSummaryStats {
+  hasAnyHistory: boolean;
+  totalRuns: number;
+  todayCount: number;
+  allTimeBestSec: number | null;
+  todayAccPct: number | null;
+  trendLabel: 'FASTER' | 'SLOWER' | 'STEADY' | 'NO DATA';
+}
+
+/**
+ * Pure all-time + today summary so morning rollover at 04:00 AM never erases
+ * visible sprint history or falsely displays "NO SPRINTS YET".
+ */
+export function computeDrillSummary(
+  sessions: readonly DrillSessionLike[],
+  todayIso: string,
+): DrillSummaryStats {
+  if (sessions.length === 0) {
+    return {
+      hasAnyHistory: false,
+      totalRuns: 0,
+      todayCount: 0,
+      allTimeBestSec: null,
+      todayAccPct: null,
+      trendLabel: 'NO DATA',
+    };
+  }
+
+  const todayRuns = sessions.filter((s) => s.date_iso === todayIso);
+  const allTimeBestSec = Math.min(...sessions.map((s) => s.avg_sec));
+
+  const accPool = todayRuns.length > 0 ? todayRuns : sessions;
+  const right = accPool.reduce((sum, r) => sum + r.correct_count, 0);
+  const total = accPool.reduce((sum, r) => sum + r.total_count, 0);
+  const todayAccPct = total > 0 ? Math.round((right / total) * 100) : null;
+
+  let trendLabel: DrillSummaryStats['trendLabel'] = 'STEADY';
+  const sorted = [...sessions].sort((a, b) => a.taken_at - b.taken_at);
+  if (sorted.length >= 2) {
+    const windowSize = Math.min(3, Math.floor(sorted.length / 2));
+    const recent = sorted.slice(-windowSize);
+    const earlier = sorted.slice(-windowSize * 2, -windowSize);
+    const recentAvg = recent.reduce((sum, r) => sum + r.avg_sec, 0) / recent.length;
+    const earlierAvg = earlier.reduce((sum, r) => sum + r.avg_sec, 0) / earlier.length;
+    if (recentAvg <= earlierAvg - 0.3) trendLabel = 'FASTER';
+    else if (recentAvg >= earlierAvg + 0.3) trendLabel = 'SLOWER';
+    else trendLabel = 'STEADY';
+  }
+
+  return {
+    hasAnyHistory: true,
+    totalRuns: sessions.length,
+    todayCount: todayRuns.length,
+    allTimeBestSec: Number(allTimeBestSec.toFixed(1)),
+    todayAccPct,
+    trendLabel,
+  };
+}
