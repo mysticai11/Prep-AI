@@ -21,6 +21,8 @@ import {
   SectionRule,
   Segmented,
 } from '../primitives';
+import { DrainingClockStage } from './DrainingClockStage';
+import { computeDrainingInkRatio } from '../../core/dayScale';
 import {
   canChangePreset,
   canReplaceActiveTimer,
@@ -102,6 +104,10 @@ export function FocusEngineModal({
   const logTelemetry = useExamStore((s) => s.logTelemetry);
   const refreshActiveTimerBanner = useExamStore((s) => s.refreshActiveTimerBanner);
   const setZenDimActive = useSakugaStore((s) => s.setZenDimActive);
+  const drainingClockEnabled = useSakugaStore((s) => s.drainingClockEnabled);
+  const drainingClockEdge = useSakugaStore((s) => s.drainingClockEdge);
+  const setDrainingClockEdge = useSakugaStore((s) => s.setDrainingClockEdge);
+  const reducedMotionPref = useSakugaStore((s) => s.reducedMotion);
 
   const [zenDim, setZenDim] = useState(false);
   const [zenControlsDimmed, setZenControlsDimmed] = useState(false);
@@ -123,6 +129,7 @@ export function FocusEngineModal({
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
   const firedDoneRef = useRef(false);
+  const initialTargetSecRef = useRef(25 * 60);
 
   const t = zenDim ? AMOLED_SWISS : baseTokens;
 
@@ -226,6 +233,7 @@ export function FocusEngineModal({
         title: targetBlock?.title ?? 'Free Study Session',
       };
       setActiveBlock(targetBlock);
+      initialTargetSecRef.current = initial.targetSec;
       setNowMs(now);
       setSnap(initial);
       persistSnap(initial);
@@ -258,6 +266,10 @@ export function FocusEngineModal({
 
     if (existing && existing.blockId === targetBlockId && (existing.running || existing.accumulatedSec > 0)) {
       setActiveBlock(block);
+      initialTargetSecRef.current = Math.min(
+        existing.targetSec,
+        (initialMinutesOverride ?? block?.mins ?? 25) * 60,
+      );
       setNowMs(now);
       setSnap(existing);
       syncNotificationForSnap(existing, now);
@@ -352,6 +364,24 @@ export function FocusEngineModal({
     snap.mode === 'COUNTDOWN' && snap.targetSec > 0
       ? Math.max(0, Math.min(1, displaySec / snap.targetSec))
       : 1;
+  const drainInfo = computeDrainingInkRatio(
+    snap,
+    nowMs,
+    initialTargetSecRef.current,
+    reducedMotionPref,
+  );
+  const isZero = snap.mode === 'COUNTDOWN' && displaySec === 0;
+  const clockColor = isZero ? t.nowText : t.fg;
+  const clockCaption =
+    snap.mode === 'COUNTDOWN'
+      ? isZero
+        ? 'COMPLETE · SAVE OR +5M'
+        : drainInfo.isOvertime
+          ? `OVERTIME · ELAPSED ${formatTimerMmSs(elapsedSec)}`
+          : `ELAPSED ${formatTimerMmSs(elapsedSec)}`
+      : snap.running
+        ? 'RUNNING'
+        : 'PAUSED';
 
   const confirmExit = useCallback(() => {
     if (elapsedSec <= 10) {
@@ -490,6 +520,7 @@ export function FocusEngineModal({
       accumulatedSec: 0,
       startedAtMs: snap.running ? now : null,
     };
+    initialTargetSecRef.current = next.targetSec;
     setNowMs(now);
     setSnap(next);
     persistSnap(next);
@@ -529,9 +560,6 @@ export function FocusEngineModal({
     }
   };
 
-  const isZero = snap.mode === 'COUNTDOWN' && displaySec === 0;
-  const clockColor = isZero ? t.nowText : t.fg;
-
   return (
     <Modal
       visible={visible}
@@ -563,18 +591,33 @@ export function FocusEngineModal({
               </Text>
 
               <View style={styles.zenClockCenter}>
-                <PinnedClock value={formatted} color={clockColor} />
-                <View style={[styles.drainTrack, { backgroundColor: t.hairline, width: '78%' }]}>
-                  <View
-                    style={[
-                      styles.drainFill,
-                      {
-                        width: `${progressRatio * 100}%`,
-                        backgroundColor: isZero ? t.nowFill : t.actionFill,
-                      },
-                    ]}
+                {drainingClockEnabled ? (
+                  <DrainingClockStage
+                    formatted={formatted}
+                    caption={clockCaption}
+                    ratio={drainInfo.ratio}
+                    running={snap.running}
+                    isOvertime={drainInfo.isOvertime}
+                    edge={drainingClockEdge}
+                    zenMode
+                    stageHeight={260}
                   />
-                </View>
+                ) : (
+                  <>
+                    <PinnedClock value={formatted} color={clockColor} />
+                    <View style={[styles.drainTrack, { backgroundColor: t.hairline, width: '78%' }]}>
+                      <View
+                        style={[
+                          styles.drainFill,
+                          {
+                            width: `${progressRatio * 100}%`,
+                            backgroundColor: isZero ? t.nowFill : t.actionFill,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </>
+                )}
               </View>
 
               <View
@@ -601,12 +644,26 @@ export function FocusEngineModal({
         ) : (
           <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
             <View style={[styles.header, { borderBottomColor: t.hairline }]}>
-              <OutlineButton
-                label="Zen"
-                height={40}
-                icon={<Moon size={15} strokeWidth={2} color={t.fg} />}
-                onPress={() => setZenDim(true)}
-              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <OutlineButton
+                  label="Zen"
+                  height={40}
+                  icon={<Moon size={15} strokeWidth={2} color={t.fg} />}
+                  onPress={() => setZenDim(true)}
+                />
+                {drainingClockEnabled ? (
+                  <OutlineButton
+                    label={drainingClockEdge === 'HAND_CUT' ? 'Hand-cut' : 'Straight'}
+                    height={40}
+                    variant="action"
+                    onPress={() =>
+                      setDrainingClockEdge(
+                        drainingClockEdge === 'HAND_CUT' ? 'STRAIGHT' : 'HAND_CUT',
+                      )
+                    }
+                  />
+                ) : null}
+              </View>
               <Pressable
                 onPress={confirmExit}
                 hitSlop={8}
@@ -666,29 +723,37 @@ export function FocusEngineModal({
                 </Text>
               </View>
 
-              <View style={styles.clockWrap}>
-                <PinnedClock value={formatted} color={clockColor} />
-                <View style={[styles.drainTrack, { backgroundColor: t.hairline }]}>
-                  <View
-                    style={[
-                      styles.drainFill,
-                      {
-                        width: `${progressRatio * 100}%`,
-                        backgroundColor: isZero ? t.nowFill : t.actionFill,
-                      },
-                    ]}
+              {drainingClockEnabled ? (
+                <View style={styles.fullBleedStage}>
+                  <DrainingClockStage
+                    formatted={formatted}
+                    caption={clockCaption}
+                    ratio={drainInfo.ratio}
+                    running={snap.running}
+                    isOvertime={drainInfo.isOvertime}
+                    edge={drainingClockEdge}
+                    stageHeight={292}
                   />
                 </View>
-                <Text style={[TYPE.label, { color: isZero ? t.nowText : t.inkMuted }]}>
-                  {snap.mode === 'COUNTDOWN'
-                    ? isZero
-                      ? 'COMPLETE · SAVE OR +5M'
-                      : `ELAPSED ${formatTimerMmSs(elapsedSec)}`
-                    : snap.running
-                      ? 'RUNNING'
-                      : 'PAUSED'}
-                </Text>
-              </View>
+              ) : (
+                <View style={styles.clockWrap}>
+                  <PinnedClock value={formatted} color={clockColor} />
+                  <View style={[styles.drainTrack, { backgroundColor: t.hairline }]}>
+                    <View
+                      style={[
+                        styles.drainFill,
+                        {
+                          width: `${progressRatio * 100}%`,
+                          backgroundColor: isZero ? t.nowFill : t.actionFill,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={[TYPE.label, { color: isZero ? t.nowText : t.inkMuted }]}>
+                    {clockCaption}
+                  </Text>
+                </View>
+              )}
 
               {snap.mode === 'COUNTDOWN' ? (
                 <View style={styles.presetRow}>
@@ -857,6 +922,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingVertical: 14,
+  },
+  fullBleedStage: {
+    marginHorizontal: -GRID.outerMargin,
+    marginVertical: 4,
   },
   clockDigitsRow: {
     flexDirection: 'row',
