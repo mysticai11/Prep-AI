@@ -8,12 +8,15 @@ import {
 import { Canvas, Path, Skia } from '@shopify/react-native-skia';
 import Animated, {
   Easing,
+  cancelAnimation,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import type { DrainingClockEdge } from '../../stores/useSakugaStore';
+import { useSakugaStore, type DrainingClockEdge } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { GRID, MOTION, TYPE } from '../../theme/tokens';
 
@@ -106,15 +109,17 @@ export function DrainingClockStage({
 }) {
   const t = useTokens();
   const sysReduced = useReducedMotion();
+  const reducedPref = useSakugaStore((s) => s.reducedMotion);
+  const reduced = Boolean(sysReduced || reducedPref);
   const [stageWidth, setStageWidth] = useState(360);
-  const [celFrame, setCelFrame] = useState<0 | 1 | 2>(0);
 
   const clampedRatio = Math.max(0, Math.min(1, ratio));
   const fillRatioSV = useSharedValue(clampedRatio);
+  const celPhase = useSharedValue(0);
 
-  // Smooth UI-thread drain (instant step when system Reduced Motion is on)
+  // Smooth UI-thread drain (instant step when system or in-app Reduced Motion is on)
   useEffect(() => {
-    if (sysReduced) {
+    if (reduced) {
       fillRatioSV.value = clampedRatio;
     } else {
       fillRatioSV.value = withTiming(clampedRatio, {
@@ -122,24 +127,42 @@ export function DrainingClockStage({
         easing: Easing.linear,
       });
     }
-  }, [clampedRatio, sysReduced, fillRatioSV]);
+  }, [clampedRatio, reduced, fillRatioSV]);
 
-  // Animate 2D cel-ink brush horizon strictly on twos (~83ms) while running
+  // Animate 2D cel-ink brush horizon strictly on twos (~83ms) on the UI thread (zero React re-renders)
   useEffect(() => {
-    if (zenMode || edge !== 'HAND_CUT' || !running || sysReduced) return;
-    const id = setInterval(() => {
-      setCelFrame((f) => ((f + 1) % 3) as 0 | 1 | 2);
-    }, MOTION.twosMs);
-    return () => clearInterval(id);
-  }, [zenMode, edge, running, sysReduced]);
+    if (zenMode || edge !== 'HAND_CUT' || !running || reduced) {
+      cancelAnimation(celPhase);
+      celPhase.value = 0;
+      return;
+    }
+    celPhase.value = 0;
+    celPhase.value = withRepeat(
+      withTiming(3, { duration: MOTION.twosMs * 3, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => {
+      cancelAnimation(celPhase);
+    };
+  }, [zenMode, edge, running, reduced, celPhase]);
+
+  const op0 = useDerivedValue(() => (celPhase.value < 1 ? 1 : 0));
+  const op1 = useDerivedValue(() => (celPhase.value >= 1 && celPhase.value < 2 ? 1 : 0));
+  const op2 = useDerivedValue(() => (celPhase.value >= 2 ? 1 : 0));
 
   const inkFillColor = isOvertime ? t.nowFill : t.actionFill;
   const pctLabel = `${Math.round(clampedRatio * 100)}%`;
+  const showHorizonEdge = clampedRatio > 0.002 && clampedRatio < 0.998;
 
-  const handCutPath = useMemo(() => {
+  const handCutPaths = useMemo(() => {
     if (zenMode || edge !== 'HAND_CUT') return null;
-    return Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, celFrame));
-  }, [stageWidth, celFrame, zenMode, edge]);
+    const p0 = Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, 0));
+    const p1 = Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, 1));
+    const p2 = Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, 2));
+    if (!p0 || !p1 || !p2) return null;
+    return [p0, p1, p2] as const;
+  }, [stageWidth, zenMode, edge]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -203,7 +226,13 @@ export function DrainingClockStage({
         </Text>
         <View style={styles.centerLayer}>
           <PinnedDigits value={formatted} color={t.fg} />
-          <Text style={[TYPE.label, { color: isOvertime ? t.nowText : t.inkMuted, marginTop: 10 }]}>
+          <Text
+            style={[
+              TYPE.label,
+              styles.captionText,
+              { color: isOvertime ? t.nowText : t.inkMuted },
+            ]}
+          >
             {caption}
           </Text>
         </View>
@@ -218,21 +247,25 @@ export function DrainingClockStage({
           fillClipStyle,
         ]}
       >
-        {/* Horizon edge right along top of fill */}
-        {edge === 'HAND_CUT' && handCutPath ? (
-          <View style={styles.handCutWrap} pointerEvents="none">
-            <Canvas style={{ width: stageWidth, height: 18 }}>
-              <Path path={handCutPath} color={inkFillColor} />
-            </Canvas>
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.straightEdge,
-              { backgroundColor: t.fg },
-            ]}
-          />
-        )}
+        {/* Horizon edge right along top of fill (hidden at 0% / 100% bounds) */}
+        {showHorizonEdge ? (
+          edge === 'HAND_CUT' && handCutPaths ? (
+            <View style={styles.handCutWrap} pointerEvents="none">
+              <Canvas style={{ width: stageWidth, height: 18 }}>
+                <Path path={handCutPaths[0]} color={inkFillColor} opacity={op0} />
+                <Path path={handCutPaths[1]} color={inkFillColor} opacity={op1} />
+                <Path path={handCutPaths[2]} color={inkFillColor} opacity={op2} />
+              </Canvas>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.straightEdge,
+                { backgroundColor: t.fg },
+              ]}
+            />
+          )
+        ) : null}
 
         {/* Clipped strictly to fillClip height so twin white digits switch EXACTLY at the horizon */}
         <View style={styles.innerClip} pointerEvents="none">
@@ -246,7 +279,13 @@ export function DrainingClockStage({
             </Text>
             <View style={styles.centerLayer}>
               <PinnedDigits value={formatted} color={t.onFill} />
-              <Text style={[TYPE.label, { color: 'rgba(255,255,255,0.9)', marginTop: 10 }]}>
+              <Text
+                style={[
+                  TYPE.label,
+                  styles.captionText,
+                  { color: 'rgba(255,255,255,0.9)' },
+                ]}
+              >
                 {caption}
               </Text>
             </View>
@@ -343,5 +382,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: GRID.outerMargin,
+  },
+  captionText: {
+    marginTop: 10,
+    paddingHorizontal: 16,
+    textAlign: 'center',
   },
 });

@@ -23,7 +23,6 @@ async function ensureTimerChannel(): Promise<boolean> {
         name: 'Kuon Study Timer',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 120, 250],
-        sound: 'default',
       });
       channelReady = true;
     }
@@ -61,7 +60,7 @@ export async function scheduleTimerDoneNotification(
       content: {
         title: 'Kuon timer complete',
         body: title || 'Your study session finished.',
-        sound: 'default',
+        sound: true,
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
