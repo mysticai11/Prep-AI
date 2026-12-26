@@ -21,7 +21,7 @@ import {
 } from '../../core/syllabusImport/parseSyllabus';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, GRID, TYPE } from '../../theme/tokens';
 
 const SAMPLE_PLACEHOLDER = `Mathematics
 - Number System: Divisibility, Trailing Zeros, Unit Digit
@@ -209,10 +209,10 @@ export function SyllabusImportModal({
         <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
           <View style={[styles.header, { borderBottomColor: t.rule }]}>
             <View style={styles.flex1}>
-              <Text style={[SWISS_TYPE.headerTitle, { color: t.text }]}>
+              <Text style={[TYPE.screenTitle, { color: t.text }]}>
                 {step === 'INPUT' ? 'Import Syllabus' : 'Preview & Edit'}
               </Text>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+              <Text style={[TYPE.meta, { color: t.soft }]}>
                 {step === 'INPUT'
                   ? 'Load a Word (.docx), text, CSV, or RTF file offline'
                   : `${subjects.length} subjects · ${totalTopics} topics`}
@@ -235,7 +235,7 @@ export function SyllabusImportModal({
                 </Text>
               </Pressable>
 
-              <Text style={[SWISS_TYPE.eyebrow, { color: t.soft, marginTop: 8 }]}>
+              <Text style={[TYPE.label, { color: t.soft, marginTop: 8 }]}>
                 OR PASTE SYLLABUS TEXT
               </Text>
               <TextInput
@@ -257,7 +257,7 @@ export function SyllabusImportModal({
                 <Text style={[styles.btnText, { color: t.text }]}>Preview Pasted Text →</Text>
               </Pressable>
 
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+              <Text style={[TYPE.meta, { color: t.soft }]}>
                 Tip: Old binary .doc files can’t be read offline — save as .docx in Word/Docs or copy-paste the text here.
               </Text>
             </ScrollView>
@@ -265,12 +265,12 @@ export function SyllabusImportModal({
             <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
               {warnings.map((w, i) => (
                 <View key={i} style={[styles.warnBox, { borderColor: t.rose, backgroundColor: t.wash }]}>
-                  <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>{w}</Text>
+                  <Text style={[TYPE.meta, { color: t.rose }]}>{w}</Text>
                 </View>
               ))}
 
               <View style={styles.field}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Syllabus Name</Text>
+                <Text style={[TYPE.meta, { color: t.soft }]}>Syllabus Name</Text>
                 <TextInput
                   value={workspaceName}
                   onChangeText={setWorkspaceName}
@@ -298,7 +298,7 @@ export function SyllabusImportModal({
                         },
                       ]}
                     >
-                      <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
+                      <Text style={{ fontFamily: FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
                         {label}
                       </Text>
                     </Pressable>
@@ -317,7 +317,7 @@ export function SyllabusImportModal({
                       style={[styles.subTitleInput, { color: t.text, borderBottomColor: t.line }]}
                     />
                     <Pressable onPress={() => removeSubject(sIdx)} hitSlop={8}>
-                      <Text style={[SWISS_TYPE.meta, { color: t.rose }]}>Remove</Text>
+                      <Text style={[TYPE.meta, { color: t.rose }]}>Remove</Text>
                     </Pressable>
                   </View>
 
@@ -339,7 +339,7 @@ export function SyllabusImportModal({
                     >
                       <Text
                         style={{
-                          fontFamily: ANEK_FONTS.bold,
+                          fontFamily: FONTS.bold,
                           fontSize: 12,
                           color: sub.suggestedClassMode ? t.onInk : t.text,
                         }}
@@ -361,7 +361,7 @@ export function SyllabusImportModal({
                       />
                     ) : null}
                     {sub.suggestedClassMode ? (
-                      <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>classes</Text>
+                      <Text style={[TYPE.meta, { color: t.soft }]}>classes</Text>
                     ) : null}
                   </View>
 
@@ -376,19 +376,19 @@ export function SyllabusImportModal({
                           style={[styles.topicInput, { color: t.text, borderColor: t.line }]}
                         />
                         {tp.subtopics.length > 0 ? (
-                          <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
+                          <Text style={[TYPE.meta, { color: t.soft, marginTop: 2 }]}>
                             Subtopics: {tp.subtopics.join(', ')}
                           </Text>
                         ) : null}
                       </View>
                       <Pressable onPress={() => removeTopic(sIdx, tIdx)} hitSlop={8}>
-                        <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>✕</Text>
+                        <Text style={[TYPE.meta, { color: t.soft }]}>✕</Text>
                       </Pressable>
                     </View>
                   ))}
 
                   <Pressable onPress={() => addTopicToSub(sIdx)} style={styles.addTopicLink}>
-                    <Text style={[SWISS_TYPE.meta, { color: t.ink }]}>+ Add topic</Text>
+                    <Text style={[TYPE.meta, { color: t.ink }]}>+ Add topic</Text>
                   </Pressable>
                 </View>
               ))}
@@ -400,7 +400,7 @@ export function SyllabusImportModal({
               {/* Optional auto-spread scheduler */}
               <View style={[styles.subCard, { borderColor: t.rule, backgroundColor: t.wash }]}>
                 <View style={styles.rowBetween}>
-                  <Text style={[SWISS_TYPE.body, { color: t.text, fontFamily: ANEK_FONTS.semibold }]}>
+                  <Text style={[TYPE.body, { color: t.text, fontFamily: FONTS.semibold }]}>
                     Spread across days
                   </Text>
                   <Pressable
@@ -413,7 +413,7 @@ export function SyllabusImportModal({
                       },
                     ]}
                   >
-                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: spreadEnabled ? t.onInk : t.text }}>
+                    <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: spreadEnabled ? t.onInk : t.text }}>
                       {spreadEnabled ? 'ON' : 'OFF'}
                     </Text>
                   </Pressable>
@@ -422,7 +422,7 @@ export function SyllabusImportModal({
                 {spreadEnabled ? (
                   <View style={styles.row}>
                     <View style={styles.flex1}>
-                      <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Topics / day</Text>
+                      <Text style={[TYPE.meta, { color: t.soft }]}>Topics / day</Text>
                       <TextInput
                         value={topicsPerDay}
                         onChangeText={setTopicsPerDay}
@@ -431,7 +431,7 @@ export function SyllabusImportModal({
                       />
                     </View>
                     <View style={styles.flex1}>
-                      <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Mins / topic</Text>
+                      <Text style={[TYPE.meta, { color: t.soft }]}>Mins / topic</Text>
                       <TextInput
                         value={minsPerTopic}
                         onChangeText={setMinsPerTopic}
@@ -446,7 +446,7 @@ export function SyllabusImportModal({
                         { alignSelf: 'flex-end', height: 42, borderColor: t.rule, backgroundColor: t.paper },
                       ]}
                     >
-                      <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.text }}>
+                      <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.text }}>
                         {includeWeekends ? 'Daily' : 'Mon–Fri'}
                       </Text>
                     </Pressable>
@@ -479,11 +479,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 14,
-    borderBottomWidth: RULE_WIDTH,
+    borderBottomWidth: GRID.ruleThick,
     gap: 12,
   },
   closeBtn: { paddingVertical: 6, paddingHorizontal: 8 },
-  btnText: { fontFamily: ANEK_FONTS.bold, fontSize: 13 },
+  btnText: { fontFamily: FONTS.bold, fontSize: 13 },
   body: { padding: 20, gap: 16, paddingBottom: 40 },
   fileBtn: {
     height: 48,
@@ -492,31 +492,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
-  fileBtnText: { fontFamily: ANEK_FONTS.bold, fontSize: 14 },
+  fileBtnText: { fontFamily: FONTS.bold, fontSize: 14 },
   secondaryBtn: {
     height: 46,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
   pasteBox: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     minHeight: 220,
     padding: 14,
     textAlignVertical: 'top',
-    fontFamily: ANEK_FONTS.regular,
+    fontFamily: FONTS.regular,
     fontSize: 15,
     lineHeight: 22,
   },
-  warnBox: { borderWidth: RULE_WIDTH, padding: 12 },
+  warnBox: { borderWidth: GRID.ruleThick, padding: 12 },
   field: { gap: 6 },
   input: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    fontFamily: ANEK_FONTS.medium,
+    fontFamily: FONTS.medium,
     fontSize: 14,
   },
   row: { flexDirection: 'row', gap: 10 },
@@ -524,20 +524,20 @@ const styles = StyleSheet.create({
   modeBtn: {
     flex: 1,
     height: 42,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  subCard: { borderWidth: RULE_WIDTH, padding: 14, gap: 10 },
+  subCard: { borderWidth: GRID.ruleThick, padding: 14, gap: 10 },
   subTitleInput: {
     flex: 1,
-    fontFamily: ANEK_FONTS.bold,
+    fontFamily: FONTS.bold,
     fontSize: 17,
     paddingVertical: 4,
     borderBottomWidth: 1,
   },
   miniPill: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -545,10 +545,10 @@ const styles = StyleSheet.create({
   },
   numInput: {
     width: 64,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    fontFamily: ANEK_FONTS.bold,
+    fontFamily: FONTS.bold,
     fontSize: 14,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
@@ -557,7 +557,7 @@ const styles = StyleSheet.create({
   topicInput: {
     borderBottomWidth: 1,
     paddingVertical: 6,
-    fontFamily: ANEK_FONTS.medium,
+    fontFamily: FONTS.medium,
     fontSize: 14,
   },
   addTopicLink: { paddingVertical: 4, alignSelf: 'flex-start' },

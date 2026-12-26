@@ -5,7 +5,7 @@ import { SheetModal } from '../SheetModal';
 import type { DbCanonicalTopicRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, GRID, TYPE } from '../../theme/tokens';
 
 export function PlanSubjectSheet({
   visible,
@@ -107,13 +107,13 @@ export function PlanSubjectSheet({
   return (
     <SheetModal visible={visible} title="Load Subject → Day Plan" onClose={onClose}>
       <View style={styles.body}>
-        <Text style={[SWISS_TYPE.body, { color: t.soft }]}>
+        <Text style={[TYPE.body, { color: t.soft }]}>
           Pick a subject and spread its topics across your days automatically. Completed blocks are never touched.
         </Text>
 
         {/* Subject picker */}
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>1. Choose subject</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>1. Choose subject</Text>
           <View style={styles.wrapRow}>
             {subjects.map((sub) => {
               const active = sub === subject;
@@ -131,7 +131,7 @@ export function PlanSubjectSheet({
                 >
                   <Text
                     style={{
-                      fontFamily: ANEK_FONTS.bold,
+                      fontFamily: FONTS.bold,
                       fontSize: 13,
                       color: active ? t.onInk : t.text,
                     }}
@@ -146,7 +146,7 @@ export function PlanSubjectSheet({
 
         {/* Source mode */}
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>2. Pick topics</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>2. Pick topics</Text>
           <View style={styles.row}>
             {(
               [
@@ -178,7 +178,7 @@ export function PlanSubjectSheet({
           {sourceMode === 'SYLLABUS' ? (
             <View style={[styles.topicBox, { borderColor: t.rule }]}>
               <View style={styles.topicBoxTop}>
-                <Text style={[SWISS_TYPE.meta, { color: t.text }]}>
+                <Text style={[TYPE.meta, { color: t.text }]}>
                   {selectedIds.length} of {subjectTopics.length} selected
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -191,7 +191,7 @@ export function PlanSubjectSheet({
                 </View>
               </View>
               {subjectTopics.length === 0 ? (
-                <Text style={[SWISS_TYPE.meta, { color: t.soft, paddingVertical: 8 }]}>
+                <Text style={[TYPE.meta, { color: t.soft, paddingVertical: 8 }]}>
                   No built-in topics for {subject}. Switch to "Type / Paste" above.
                 </Text>
               ) : (
@@ -212,9 +212,9 @@ export function PlanSubjectSheet({
                           },
                         ]}
                       >
-                        {checked ? <Text style={styles.checkMark}>✓</Text> : null}
+                        {checked ? <Text style={[styles.checkMark, { color: t.onFill }]}>✓</Text> : null}
                       </View>
-                      <Text style={[SWISS_TYPE.body, { color: t.text, flex: 1 }]}>
+                      <Text style={[TYPE.body, { color: t.text, flex: 1 }]}>
                         {tp.title}
                       </Text>
                     </Pressable>
@@ -239,10 +239,10 @@ export function PlanSubjectSheet({
 
         {/* Simple schedule settings */}
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>3. Schedule settings</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>3. Schedule settings</Text>
           <View style={styles.row}>
             <View style={[styles.flex1, styles.miniField]}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Start day</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Start day</Text>
               <TextInput
                 value={startDay}
                 onChangeText={setStartDay}
@@ -251,7 +251,7 @@ export function PlanSubjectSheet({
               />
             </View>
             <View style={[styles.flex1, styles.miniField]}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Topics / day</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Topics / day</Text>
               <TextInput
                 value={perDay}
                 onChangeText={setPerDay}
@@ -260,7 +260,7 @@ export function PlanSubjectSheet({
               />
             </View>
             <View style={[styles.flex1, styles.miniField]}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Mins each</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Mins each</Text>
               <TextInput
                 value={mins}
                 onChangeText={setMins}
@@ -304,7 +304,7 @@ export function PlanSubjectSheet({
 
         {/* Plain-English preview */}
         <View style={[styles.preview, { borderColor: t.rule, backgroundColor: t.wash }]}>
-          <Text style={[SWISS_TYPE.body, { color: t.text, fontFamily: ANEK_FONTS.semibold }]}>
+          <Text style={[TYPE.body, { color: t.text, fontFamily: FONTS.semibold }]}>
             {count === 0
               ? 'Select or type at least 1 topic above.'
               : `Will schedule ${count} ${subject} ${count === 1 ? 'topic' : 'topics'} · Day ${safeStart} to Day ${endDayPreview} (${safePerDay}/day · ${Number(mins) || 60} min each)`}
@@ -319,7 +319,7 @@ export function PlanSubjectSheet({
             { backgroundColor: count === 0 ? t.line : t.donebg },
           ]}
         >
-          <Text style={[styles.applyText, { color: count === 0 ? t.soft : '#FFFFFF' }]}>
+          <Text style={[styles.applyText, { color: count === 0 ? t.inkMuted : t.onFill }]}>
             Add to Day Plan
           </Text>
         </Pressable>
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     borderRadius: 18,
     paddingHorizontal: 13,
     paddingVertical: 7,
@@ -346,20 +346,20 @@ const styles = StyleSheet.create({
   segBtn: {
     flex: 1,
     minHeight: 42,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
   },
-  segText: { fontFamily: ANEK_FONTS.bold, fontSize: 13 },
-  topicBox: { borderWidth: RULE_WIDTH, paddingHorizontal: 12, paddingVertical: 8 },
+  segText: { fontFamily: FONTS.bold, fontSize: 13 },
+  topicBox: { borderWidth: GRID.ruleThick, paddingHorizontal: 12, paddingVertical: 8 },
   topicBoxTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingBottom: 6,
   },
-  linkText: { fontFamily: ANEK_FONTS.bold, fontSize: 12.5 },
+  linkText: { fontFamily: FONTS.bold, fontSize: 12.5 },
   topicItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -370,36 +370,36 @@ const styles = StyleSheet.create({
   checkBox: {
     width: 20,
     height: 20,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  checkMark: { color: '#FFFFFF', fontFamily: ANEK_FONTS.bold, fontSize: 12, lineHeight: 14 },
+  checkMark: { fontFamily: FONTS.bold, fontSize: 12, lineHeight: 14 },
   manualInput: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     minHeight: 130,
     padding: 12,
     textAlignVertical: 'top',
-    fontFamily: ANEK_FONTS.regular,
+    fontFamily: FONTS.regular,
     fontSize: 15,
     lineHeight: 22,
   },
   input: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     paddingHorizontal: 10,
     paddingVertical: 9,
-    fontFamily: ANEK_FONTS.semibold,
+    fontFamily: FONTS.semibold,
     fontSize: 15,
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
-  preview: { borderWidth: RULE_WIDTH, padding: 12 },
+  preview: { borderWidth: GRID.ruleThick, padding: 12 },
   applyBtn: {
     height: 48,
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  applyText: { fontFamily: ANEK_FONTS.bold, fontSize: 15 },
+  applyText: { fontFamily: FONTS.bold, fontSize: 15 },
 });

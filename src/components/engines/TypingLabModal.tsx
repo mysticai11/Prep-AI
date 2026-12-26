@@ -17,7 +17,7 @@ import * as Haptics from 'expo-haptics';
 import { pickAndPersistTypingScreenshot } from '../../core/native/sfxAndPdf';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { AMOLED_SWISS, FONTS, GRID, TYPE } from '../../theme/tokens';
 
 const SOURCE_PRESETS = ['Monkeytype', 'TypingClub', '10FastFingers', 'Other'] as const;
 
@@ -142,8 +142,8 @@ export function TypingLabModal({
         <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
           <View style={[styles.header, { borderBottomColor: t.rule }]}>
             <View style={styles.flex1}>
-              <Text style={[SWISS_TYPE.headerTitle, { color: t.text }]}>Typing Score Log</Text>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+              <Text style={[TYPE.screenTitle, { color: t.text }]}>Typing Score Log</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>
                 Save scores or screenshots from Monkeytype or any typing site
               </Text>
             </View>
@@ -155,7 +155,7 @@ export function TypingLabModal({
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {/* Source Website Selector */}
             <View style={styles.section}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Website / Source</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Website / Source</Text>
               <View style={styles.pillRow}>
                 {SOURCE_PRESETS.map((src) => {
                   const active = sourcePick === src;
@@ -199,7 +199,7 @@ export function TypingLabModal({
 
             {/* Duration Toggle */}
             <View style={styles.section}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Test Length</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Test Length</Text>
               <View style={styles.pillRow}>
                 {(
                   [
@@ -237,7 +237,7 @@ export function TypingLabModal({
             {/* Manual Numeric Inputs (Zero Fake Defaults) */}
             <View style={styles.row}>
               <View style={[styles.section, styles.flex1]}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Net WPM</Text>
+                <Text style={[TYPE.meta, { color: t.soft }]}>Net WPM</Text>
                 <TextInput
                   value={wpmText}
                   onChangeText={setWpmText}
@@ -251,7 +251,7 @@ export function TypingLabModal({
                 />
               </View>
               <View style={[styles.section, styles.flex1]}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Accuracy (%)</Text>
+                <Text style={[TYPE.meta, { color: t.soft }]}>Accuracy (%)</Text>
                 <TextInput
                   value={accText}
                   onChangeText={setAccText}
@@ -268,7 +268,7 @@ export function TypingLabModal({
 
             {/* Optional Note */}
             <View style={styles.section}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Note (optional)</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Note (optional)</Text>
               <TextInput
                 value={noteText}
                 onChangeText={setNoteText}
@@ -285,8 +285,8 @@ export function TypingLabModal({
             <View style={[styles.shotBox, { borderColor: t.rule, backgroundColor: t.wash }]}>
               <View style={styles.shotHeader}>
                 <View style={styles.flex1}>
-                  <Text style={[SWISS_TYPE.meta, { color: t.text }]}>Result Screenshot</Text>
-                  <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+                  <Text style={[TYPE.meta, { color: t.text }]}>Result Screenshot</Text>
+                  <Text style={[TYPE.meta, { color: t.soft }]}>
                     {screenshotUri
                       ? 'Saved inside app storage'
                       : 'Optional — you can also save screenshot only'}
@@ -315,7 +315,7 @@ export function TypingLabModal({
                     onPress={() => setScreenshotUri(null)}
                     style={[styles.removeShotBtn, { borderColor: t.rose }]}
                   >
-                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.rose }}>
+                    <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.rose }}>
                       Remove screenshot
                     </Text>
                   </Pressable>
@@ -334,13 +334,13 @@ export function TypingLabModal({
 
             {/* History List */}
             <View style={[styles.historyHeader, { borderTopColor: t.rule }]}>
-              <Text style={[SWISS_TYPE.eyebrow, { color: t.soft }]}>
+              <Text style={[TYPE.label, { color: t.soft }]}>
                 SAVED TYPING LOGS ({sortedHistory.length})
               </Text>
             </View>
 
             {sortedHistory.length === 0 ? (
-              <Text style={[SWISS_TYPE.body, { color: t.soft }]}>
+              <Text style={[TYPE.body, { color: t.soft }]}>
                 No typing scores saved yet. Log your latest result or attach a screenshot above.
               </Text>
             ) : (
@@ -357,11 +357,11 @@ export function TypingLabModal({
                           ? 'Screenshot saved'
                           : `${row.net_wpm} WPM · ${row.accuracy}%`}
                       </Text>
-                      <Text style={[SWISS_TYPE.meta, { color: t.soft, marginTop: 2 }]}>
+                      <Text style={[TYPE.meta, { color: t.soft, marginTop: 2 }]}>
                         {(row.source_site || 'Manual log')} · {row.mode} · {formatLogDate(row.taken_at)}
                       </Text>
                       {row.note ? (
-                        <Text style={[SWISS_TYPE.body, { color: t.text, marginTop: 3 }]}>
+                        <Text style={[TYPE.body, { color: t.text, marginTop: 3 }]}>
                           {row.note}
                         </Text>
                       ) : null}
@@ -394,13 +394,13 @@ export function TypingLabModal({
         animationType="fade"
         onRequestClose={() => setPreviewUri(null)}
       >
-        <SafeAreaView style={[styles.previewRoot, { backgroundColor: '#000000' }]}>
+        <SafeAreaView style={[styles.previewRoot, { backgroundColor: AMOLED_SWISS.bg }]}>
           <View style={styles.previewHeader}>
             <Pressable
               onPress={() => setPreviewUri(null)}
-              style={[styles.previewClose, { borderColor: '#FFFFFF' }]}
+              style={[styles.previewClose, { borderColor: AMOLED_SWISS.fg }]}
             >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: '#FFFFFF' }}>
+              <Text style={{ fontFamily: FONTS.bold, fontSize: 13, color: AMOLED_SWISS.fg }}>
                 Close
               </Text>
             </Pressable>
@@ -427,39 +427,39 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderBottomWidth: RULE_WIDTH,
+    borderBottomWidth: GRID.ruleThick,
     gap: 12,
   },
   closeBtn: { paddingVertical: 6, paddingHorizontal: 10 },
-  btnText: { fontFamily: ANEK_FONTS.bold, fontSize: 13 },
+  btnText: { fontFamily: FONTS.bold, fontSize: 13 },
   body: { padding: 16, gap: 14, paddingBottom: 40 },
   section: { gap: 6 },
   row: { flexDirection: 'row', gap: 10 },
   pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  pillText: { fontFamily: ANEK_FONTS.bold, fontSize: 12 },
+  pillText: { fontFamily: FONTS.bold, fontSize: 12 },
   input: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontFamily: ANEK_FONTS.medium,
+    fontFamily: FONTS.medium,
     fontSize: 14,
   },
   numInput: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontFamily: ANEK_FONTS.bold,
+    fontFamily: FONTS.bold,
     fontSize: 20,
     fontVariant: ['tabular-nums'],
   },
   shotBox: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     padding: 12,
     gap: 10,
   },
@@ -472,11 +472,11 @@ const styles = StyleSheet.create({
   shotPreview: {
     width: '100%',
     height: 160,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
   },
   removeShotBtn: {
     alignSelf: 'flex-start',
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -487,9 +487,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveText: { fontFamily: ANEK_FONTS.bold, fontSize: 14 },
+  saveText: { fontFamily: FONTS.bold, fontSize: 14 },
   historyHeader: {
-    borderTopWidth: RULE_WIDTH,
+    borderTopWidth: GRID.ruleThick,
     paddingTop: 14,
     marginTop: 4,
   },
@@ -498,17 +498,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingVertical: 12,
-    borderBottomWidth: RULE_WIDTH,
+    borderBottomWidth: GRID.ruleThick,
   },
   histScore: {
-    fontFamily: ANEK_FONTS.bold,
+    fontFamily: FONTS.bold,
     fontSize: 15,
     fontVariant: ['tabular-nums'],
   },
   histThumb: {
     width: 64,
     height: 64,
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
   },
   previewRoot: { flex: 1 },
   previewHeader: {
@@ -517,7 +517,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   previewClose: {
-    borderWidth: RULE_WIDTH,
+    borderWidth: GRID.ruleThick,
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 7,

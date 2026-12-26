@@ -9,7 +9,7 @@ import type {
 } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, GRID, TYPE } from '../../theme/tokens';
 
 export function CustomizeSubjectSheet({
   visible,
@@ -47,7 +47,7 @@ export function CustomizeSubjectSheet({
       onClose={onClose}
     >
       <View style={styles.body}>
-        <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Tracking Mode</Text>
+        <Text style={[TYPE.meta, { color: t.soft }]}>Tracking Mode</Text>
         <View style={styles.row}>
           {(
             [
@@ -79,7 +79,7 @@ export function CustomizeSubjectSheet({
         {mode === 'class_based' ? (
           <>
             <View style={styles.field}>
-              <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Course Name</Text>
+              <Text style={[TYPE.meta, { color: t.soft }]}>Course Name</Text>
               <TextInput
                 value={courseName}
                 onChangeText={setCourseName}
@@ -90,7 +90,7 @@ export function CustomizeSubjectSheet({
             </View>
             <View style={styles.row}>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Total Classes</Text>
+                <Text style={[TYPE.meta, { color: t.soft }]}>Total Classes</Text>
                 <TextInput
                   value={totalClasses}
                   onChangeText={setTotalClasses}
@@ -99,7 +99,7 @@ export function CustomizeSubjectSheet({
                 />
               </View>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Classes / Day</Text>
+                <Text style={[TYPE.meta, { color: t.soft }]}>Classes / Day</Text>
                 <TextInput
                   value={perDay}
                   onChangeText={setPerDay}
@@ -108,12 +108,12 @@ export function CustomizeSubjectSheet({
                 />
               </View>
             </View>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+            <Text style={[TYPE.meta, { color: t.soft }]}>
               Existing completed classes, notes, PDFs, and topic tags are always preserved when resizing.
             </Text>
           </>
         ) : (
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>
+          <Text style={[TYPE.meta, { color: t.soft }]}>
             Schedules remaining syllabus topics in your exact syllabus order across study days.
           </Text>
         )}
@@ -132,7 +132,7 @@ export function CustomizeSubjectSheet({
           }}
           style={[styles.primaryBtn, { backgroundColor: t.donebg }]}
         >
-          <Text style={styles.primaryText}>Save Mode</Text>
+          <Text style={[styles.primaryText, { color: t.onFill }]}>Save Mode</Text>
         </Pressable>
 
         {subjectId ? (
@@ -259,7 +259,7 @@ export function TopicEditorSheet({
     >
       <View style={styles.body}>
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Topic Title</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>Topic Title</Text>
           <TextInput
             value={title}
             onChangeText={setTitle}
@@ -270,7 +270,7 @@ export function TopicEditorSheet({
         </View>
 
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Subject</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>Subject</Text>
           <View style={styles.wrapRow}>
             {subjects.map((sub) => {
               const active = subject === sub;
@@ -283,7 +283,7 @@ export function TopicEditorSheet({
                     { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
                   ]}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
+                  <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                     {sub}
                   </Text>
                 </Pressable>
@@ -294,7 +294,7 @@ export function TopicEditorSheet({
 
         <View style={styles.row}>
           <View style={[styles.field, styles.flex1]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Marks Weightage</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Marks Weightage</Text>
             <TextInput
               value={yieldMarks}
               onChangeText={setYieldMarks}
@@ -303,7 +303,7 @@ export function TopicEditorSheet({
             />
           </View>
           <View style={[styles.field, styles.flex1]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Est. Hours</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Est. Hours</Text>
             <TextInput
               value={estHours}
               onChangeText={setEstHours}
@@ -358,7 +358,7 @@ export function TopicEditorSheet({
         ) : null}
 
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Subtopics (one per line)</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>Subtopics (one per line)</Text>
           <TextInput
             value={subtopicsText}
             onChangeText={setSubtopicsText}
@@ -370,7 +370,7 @@ export function TopicEditorSheet({
         </View>
 
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Course / Keep-Skip note</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>Course / Keep-Skip note</Text>
           <TextInput
             value={courseGuidance}
             onChangeText={setCourseGuidance}
@@ -381,7 +381,7 @@ export function TopicEditorSheet({
         </View>
 
         <Pressable onPress={handleSave} style={[styles.primaryBtn, { backgroundColor: t.donebg }]}>
-          <Text style={styles.primaryText}>{mode === 'EDIT' ? 'Save Changes' : 'Add Topic'}</Text>
+          <Text style={[styles.primaryText, { color: t.onFill }]}>{mode === 'EDIT' ? 'Save Changes' : 'Add Topic'}</Text>
         </Pressable>
 
         {mode === 'EDIT' && topic && (topic.is_custom ?? 0) === 1 ? (
@@ -457,7 +457,7 @@ export function StudyBlockEditorSheet({
     >
       <View style={styles.body}>
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Block Title</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>Block Title</Text>
           <TextInput
             value={title}
             onChangeText={setTitle}
@@ -468,7 +468,7 @@ export function StudyBlockEditorSheet({
         </View>
 
         <View style={styles.field}>
-          <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Subject</Text>
+          <Text style={[TYPE.meta, { color: t.soft }]}>Subject</Text>
           <View style={styles.wrapRow}>
             {subjects.map((sub) => {
               const active = subject === sub;
@@ -481,7 +481,7 @@ export function StudyBlockEditorSheet({
                     { borderColor: active ? t.ink : t.rule, backgroundColor: active ? t.ink : 'transparent' },
                   ]}
                 >
-                  <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
+                  <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: active ? t.onInk : t.text }}>
                     {sub}
                   </Text>
                 </Pressable>
@@ -492,7 +492,7 @@ export function StudyBlockEditorSheet({
 
         <View style={styles.row}>
           <View style={[styles.field, styles.flex1]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Minutes</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Minutes</Text>
             <TextInput
               value={mins}
               onChangeText={setMins}
@@ -501,7 +501,7 @@ export function StudyBlockEditorSheet({
             />
           </View>
           <View style={[styles.field, styles.flex1]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Day #</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Day #</Text>
             <TextInput
               value={dayIndex}
               onChangeText={setDayIndex}
@@ -518,7 +518,7 @@ export function StudyBlockEditorSheet({
               onPress={() => setMins(String(m))}
               style={[styles.chip, { borderColor: Number(mins) === m ? t.ink : t.rule }]}
             >
-              <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: Number(mins) === m ? t.ink : t.text }}>
+              <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: Number(mins) === m ? t.ink : t.text }}>
                 {m}m
               </Text>
             </Pressable>
@@ -547,7 +547,7 @@ export function StudyBlockEditorSheet({
           }}
           style={[styles.primaryBtn, { backgroundColor: t.donebg }]}
         >
-          <Text style={styles.primaryText}>{mode === 'EDIT' ? 'Save Block' : 'Add Block'}</Text>
+          <Text style={[styles.primaryText, { color: t.onFill }]}>{mode === 'EDIT' ? 'Save Block' : 'Add Block'}</Text>
         </Pressable>
 
         {mode === 'EDIT' && block ? (
@@ -572,12 +572,12 @@ const styles = StyleSheet.create({
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   flex1: { flex: 1 },
   field: { gap: 6 },
-  segBtn: { flex: 1, height: 42, borderWidth: RULE_WIDTH, alignItems: 'center', justifyContent: 'center' },
-  segText: { fontFamily: ANEK_FONTS.bold, fontSize: 13 },
-  chip: { borderWidth: RULE_WIDTH, paddingHorizontal: 10, paddingVertical: 6 },
-  input: { borderWidth: RULE_WIDTH, paddingHorizontal: 12, paddingVertical: 10, fontFamily: ANEK_FONTS.regular, fontSize: 15 },
+  segBtn: { flex: 1, height: 42, borderWidth: GRID.ruleThick, alignItems: 'center', justifyContent: 'center' },
+  segText: { fontFamily: FONTS.bold, fontSize: 13 },
+  chip: { borderWidth: GRID.ruleThick, paddingHorizontal: 10, paddingVertical: 6 },
+  input: { borderWidth: GRID.ruleThick, paddingHorizontal: 12, paddingVertical: 10, fontFamily: FONTS.regular, fontSize: 15 },
   multiInput: { minHeight: 88, textAlignVertical: 'top' },
   primaryBtn: { height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 15, color: '#FFFFFF' },
-  outlineBtn: { height: 42, borderWidth: RULE_WIDTH, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  primaryText: { fontFamily: FONTS.bold, fontSize: 15 },
+  outlineBtn: { height: 42, borderWidth: GRID.ruleThick, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
 });
