@@ -1,43 +1,52 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
-import { Canvas, Path, Skia } from '@shopify/react-native-skia';
+import { Canvas, Circle, Path } from '@shopify/react-native-skia';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   cancelAnimation,
+  runOnJS,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withRepeat,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
+import { RollingDigits } from '../manga/MangaPrimitives';
 import { useSakugaStore, type DrainingClockEdge } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { GRID, MOTION, TYPE } from '../../theme/tokens';
+import { GRID, TYPE } from '../../theme/tokens';
 
 /**
- * Fixed-width digit clock so Android condensed numerals never jitter horizontally
- * and upper/lower clipped layers match to the exact subpixel.
+ * Precision Swiss vernier ruler along the left edge (100%, 75%, 50%, 25%, 0%).
  */
-function PinnedDigits({ value, color }: { value: string; color: string }) {
+function VernierRuler({ color, subtleColor }: { color: string; subtleColor: string }) {
+  const ticks = Array.from({ length: 17 }, (_, i) => i);
   return (
-    <View style={styles.digitsRow} accessibilityLabel={value}>
-      {value.split('').map((ch, i) => {
-        const isColon = ch === ':';
+    <View style={styles.ruler} pointerEvents="none">
+      {ticks.map((idx) => {
+        const isMajor = idx % 4 === 0;
+        const isMid = idx === 8;
         return (
           <View
-            key={`${i}_${ch}`}
-            style={{ width: isColon ? 26 : 52, alignItems: 'center' }}
-          >
-            <Text style={[TYPE.display, { color }]} allowFontScaling={false}>
-              {ch}
-            </Text>
-          </View>
+            key={idx}
+            style={[
+              styles.rulerTick,
+              {
+                width: isMid ? 20 : isMajor ? 13 : 6,
+                height: isMajor ? 1.5 : 1,
+                backgroundColor: isMajor ? color : subtleColor,
+              },
+            ]}
+          />
         );
       })}
     </View>
@@ -45,49 +54,30 @@ function PinnedDigits({ value, color }: { value: string; color: string }) {
 }
 
 /**
- * Minimal architectural tick ruler along the left edge (100%, 75%, 50%, 25%, 0%).
+ * Deterministic flat Ben-Day ink specks inside submerged liquid for subtle manga texture.
  */
-function RulerTicks({ color, subtleColor }: { color: string; subtleColor: string }) {
-  return (
-    <View style={styles.ruler} pointerEvents="none">
-      {[0, 1, 2, 3, 4].map((idx) => (
-        <View
-          key={idx}
-          style={[
-            styles.rulerTick,
-            {
-              width: idx === 0 || idx === 2 || idx === 4 ? 14 : 8,
-              backgroundColor: idx === 2 ? color : subtleColor,
-            },
-          ]}
-        />
-      ))}
-    </View>
-  );
+function buildSubmergedSpecks(w: number, h: number): Array<{ cx: number; cy: number; r: number }> {
+  const specks: Array<{ cx: number; cy: number; r: number }> = [];
+  const count = 26;
+  for (let i = 0; i < count; i++) {
+    const t1 = ((i * 73 + 17) % 100) / 100;
+    const t2 = ((i * 41 + 29) % 100) / 100;
+    specks.push({
+      cx: 28 + t1 * Math.max(80, w - 56),
+      cy: 34 + t2 * Math.max(80, h - 68),
+      r: i % 3 === 0 ? 2.1 : 1.25,
+    });
+  }
+  return specks;
 }
 
 /**
- * Builds 3 discrete hand-cut 2D cel-ink brush horizon silhouettes across width `w`.
+ * Living Manga Cel-Ink Vessel — full-viewport Skia fluid instrument:
+ * - 60fps UI-thread dual-harmonic cubic Bezier meniscus
+ * - Physical damped spring slosh on Start / Pause / +5M
+ * - Thumb vertical-drag scrubbing to set 5m–90m before starting
+ * - Subpixel split-color RollingDigits above/below the live water line
  */
-function buildHandCutPath(w: number, frame: 0 | 1 | 2): string {
-  const safeW = Math.max(120, w);
-  const segs = 12;
-  const step = safeW / segs;
-  const offsets: readonly number[][] = [
-    [9, 4, 12, 3, 10, 6, 13, 2, 9, 5, 11, 4, 8],
-    [6, 12, 4, 11, 3, 13, 5, 10, 4, 12, 3, 10, 7],
-    [11, 5, 8, 13, 4, 9, 12, 6, 11, 3, 9, 12, 6],
-  ];
-  const pts = offsets[frame];
-  let d = `M 0 18 L 0 ${pts[0]}`;
-  for (let i = 1; i <= segs; i++) {
-    const x = (i * step).toFixed(1);
-    d += ` L ${x} ${pts[i]}`;
-  }
-  d += ` L ${safeW.toFixed(1)} 18 Z`;
-  return d;
-}
-
 export function DrainingClockStage({
   formatted,
   caption,
@@ -96,7 +86,10 @@ export function DrainingClockStage({
   isOvertime = false,
   edge = 'HAND_CUT',
   zenMode = false,
-  stageHeight = 296,
+  stageHeight,
+  scrubEnabled = false,
+  currentTargetMins = 25,
+  onScrubMinutes,
 }: {
   formatted: string;
   caption: string;
@@ -106,91 +99,225 @@ export function DrainingClockStage({
   edge?: DrainingClockEdge;
   zenMode?: boolean;
   stageHeight?: number;
+  scrubEnabled?: boolean;
+  currentTargetMins?: number;
+  onScrubMinutes?: (mins: number) => void;
 }) {
   const t = useTokens();
   const sysReduced = useReducedMotion();
   const reducedPref = useSakugaStore((s) => s.reducedMotion);
   const reduced = Boolean(sysReduced || reducedPref);
-  const [stageWidth, setStageWidth] = useState(360);
+
+  const [size, setSize] = useState({ w: 360, h: stageHeight ?? 420 });
+  const [scrubPreviewMins, setScrubPreviewMins] = useState<number | null>(null);
+  const prevRunningRef = useRef(running);
+  const prevOvertimeRef = useRef(isOvertime);
+  const lastScrubMinsRef = useRef<number>(currentTargetMins);
 
   const clampedRatio = Math.max(0, Math.min(1, ratio));
   const fillRatioSV = useSharedValue(clampedRatio);
-  const celPhase = useSharedValue(0);
+  const wavePhase = useSharedValue(0);
+  const sloshAmp = useSharedValue(0);
+  const stageW = useSharedValue(size.w);
+  const stageH = useSharedValue(stageHeight ?? size.h);
 
-  // Smooth UI-thread drain (instant step when system or in-app Reduced Motion is on)
+  useEffect(() => {
+    stageW.value = size.w;
+    stageH.value = stageHeight ?? size.h;
+  }, [size.w, size.h, stageHeight, stageW, stageH]);
+
+  // Smooth UI-thread drain
   useEffect(() => {
     if (reduced) {
       fillRatioSV.value = clampedRatio;
     } else {
       fillRatioSV.value = withTiming(clampedRatio, {
         duration: 420,
-        easing: Easing.linear,
+        easing: Easing.out(Easing.cubic),
       });
     }
   }, [clampedRatio, reduced, fillRatioSV]);
 
-  // Animate 2D cel-ink brush horizon strictly on twos (~83ms) on the UI thread (zero React re-renders)
+  // Continuous calm harmonic phase when active (zero React re-renders)
   useEffect(() => {
-    if (zenMode || edge !== 'HAND_CUT' || !running || reduced) {
-      cancelAnimation(celPhase);
-      celPhase.value = 0;
+    if (zenMode || reduced || edge !== 'HAND_CUT') {
+      cancelAnimation(wavePhase);
+      wavePhase.value = 0;
       return;
     }
-    celPhase.value = 0;
-    celPhase.value = withRepeat(
-      withTiming(3, { duration: MOTION.twosMs * 3, easing: Easing.linear }),
+    wavePhase.value = 0;
+    wavePhase.value = withRepeat(
+      withTiming(Math.PI * 2, { duration: running ? 3600 : 8400, easing: Easing.linear }),
       -1,
       false,
     );
-    return () => {
-      cancelAnimation(celPhase);
-    };
-  }, [zenMode, edge, running, reduced, celPhase]);
+    return () => cancelAnimation(wavePhase);
+  }, [zenMode, reduced, edge, running, wavePhase]);
 
-  const op0 = useDerivedValue(() => (celPhase.value < 1 ? 1 : 0));
-  const op1 = useDerivedValue(() => (celPhase.value >= 1 && celPhase.value < 2 ? 1 : 0));
-  const op2 = useDerivedValue(() => (celPhase.value >= 2 ? 1 : 0));
+  // Physical slosh impulse on Start / Pause / Overtime transition
+  useEffect(() => {
+    if (reduced || zenMode) {
+      prevRunningRef.current = running;
+      prevOvertimeRef.current = isOvertime;
+      return;
+    }
+    if (prevRunningRef.current !== running || prevOvertimeRef.current !== isOvertime) {
+      prevRunningRef.current = running;
+      prevOvertimeRef.current = isOvertime;
+      sloshAmp.value = 14;
+      sloshAmp.value = withSpring(0, { damping: 6, stiffness: 88 });
+    }
+  }, [running, isOvertime, reduced, zenMode, sloshAmp]);
 
+  const actualH = stageHeight ?? size.h;
   const inkFillColor = isOvertime ? t.nowFill : t.actionFill;
+  const secondaryWaveColor = isOvertime ? t.nowText : t.actionText;
   const pctLabel = `${Math.round(clampedRatio * 100)}%`;
-  const showHorizonEdge = clampedRatio > 0.002 && clampedRatio < 0.998;
-
-  const handCutPaths = useMemo(() => {
-    if (zenMode || edge !== 'HAND_CUT') return null;
-    const p0 = Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, 0));
-    const p1 = Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, 1));
-    const p2 = Skia.Path.MakeFromSVGString(buildHandCutPath(stageWidth, 2));
-    if (!p0 || !p1 || !p2) return null;
-    return [p0, p1, p2] as const;
-  }, [stageWidth, zenMode, edge]);
+  const specks = useMemo(() => buildSubmergedSpecks(size.w, actualH), [size.w, actualH]);
 
   const onLayout = (e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w > 0 && Math.abs(w - stageWidth) > 2) setStageWidth(w);
+    const { width, height } = e.nativeEvent.layout;
+    if (width > 0 && height > 0 && (Math.abs(width - size.w) > 2 || Math.abs(height - size.h) > 2)) {
+      setSize({ w: width, h: height });
+    }
   };
 
-  // Layer 2 height (draining from top down, bottom-anchored)
+  // UI-thread Skia SVG path strings (immutable, Skia 2.14 compatible, zero JS re-renders)
+  const frontWavePath = useDerivedValue(() => {
+    'worklet';
+    const w = Math.max(120, stageW.value);
+    const h = Math.max(120, stageH.value);
+    const baseY = (1 - fillRatioSV.value) * h;
+    const isFlat = edge !== 'HAND_CUT' || reduced;
+    const amp = isFlat ? 0 : (running ? 6.5 : 2.5) + sloshAmp.value;
+
+    const y0 = baseY + Math.sin(wavePhase.value) * amp;
+    let d = `M 0 ${h.toFixed(1)} L 0 ${y0.toFixed(1)}`;
+    const segs = 4;
+    const step = w / segs;
+    for (let i = 0; i < segs; i++) {
+      const x1 = i * step + step * 0.35;
+      const x2 = i * step + step * 0.65;
+      const x3 = (i + 1) * step;
+      const ang1 = wavePhase.value + ((i + 0.35) / segs) * Math.PI * 2;
+      const ang2 = wavePhase.value + ((i + 0.65) / segs) * Math.PI * 2;
+      const ang3 = wavePhase.value + ((i + 1) / segs) * Math.PI * 2;
+      const cy1 = baseY + Math.sin(ang1) * amp + Math.cos(ang1 * 2) * (amp * 0.25);
+      const cy2 = baseY + Math.sin(ang2) * amp - Math.cos(ang2 * 2) * (amp * 0.2);
+      const cy3 = baseY + Math.sin(ang3) * amp;
+      d += ` C ${x1.toFixed(1)} ${cy1.toFixed(1)} ${x2.toFixed(1)} ${cy2.toFixed(1)} ${x3.toFixed(1)} ${cy3.toFixed(1)}`;
+    }
+    d += ` L ${w.toFixed(1)} ${h.toFixed(1)} Z`;
+    return d;
+  });
+
+  const backWavePath = useDerivedValue(() => {
+    'worklet';
+    const w = Math.max(120, stageW.value);
+    const h = Math.max(120, stageH.value);
+    const isFlat = edge !== 'HAND_CUT' || reduced;
+    const baseY = (1 - fillRatioSV.value) * h - (isFlat ? 0 : 7);
+    const amp = isFlat ? 0 : (running ? 8 : 3) + sloshAmp.value * 0.7;
+
+    const y0 = baseY + Math.sin(wavePhase.value + 1.4) * amp;
+    let d = `M 0 ${h.toFixed(1)} L 0 ${y0.toFixed(1)}`;
+    const segs = 3;
+    const step = w / segs;
+    for (let i = 0; i < segs; i++) {
+      const x1 = i * step + step * 0.35;
+      const x2 = i * step + step * 0.65;
+      const x3 = (i + 1) * step;
+      const cy1 = baseY + Math.sin(wavePhase.value + 1.4 + ((i + 0.35) / segs) * Math.PI * 2) * amp;
+      const cy2 = baseY + Math.sin(wavePhase.value + 1.4 + ((i + 0.65) / segs) * Math.PI * 2) * amp;
+      const cy3 = baseY + Math.sin(wavePhase.value + 1.4 + ((i + 1) / segs) * Math.PI * 2) * amp;
+      d += ` C ${x1.toFixed(1)} ${cy1.toFixed(1)} ${x2.toFixed(1)} ${cy2.toFixed(1)} ${x3.toFixed(1)} ${cy3.toFixed(1)}`;
+    }
+    d += ` L ${w.toFixed(1)} ${h.toFixed(1)} Z`;
+    return d;
+  });
+
+  const crestStrokePath = useDerivedValue(() => {
+    'worklet';
+    const w = Math.max(120, stageW.value);
+    const h = Math.max(120, stageH.value);
+    const baseY = (1 - fillRatioSV.value) * h;
+    const isFlat = edge !== 'HAND_CUT' || reduced;
+    const amp = isFlat ? 0 : (running ? 6.5 : 2.5) + sloshAmp.value;
+
+    let d = `M 0 ${(baseY + Math.sin(wavePhase.value) * amp).toFixed(1)}`;
+    const segs = 4;
+    const step = w / segs;
+    for (let i = 0; i < segs; i++) {
+      const x1 = i * step + step * 0.35;
+      const x2 = i * step + step * 0.65;
+      const x3 = (i + 1) * step;
+      const ang1 = wavePhase.value + ((i + 0.35) / segs) * Math.PI * 2;
+      const ang2 = wavePhase.value + ((i + 0.65) / segs) * Math.PI * 2;
+      const ang3 = wavePhase.value + ((i + 1) / segs) * Math.PI * 2;
+      const cy1 = baseY + Math.sin(ang1) * amp + Math.cos(ang1 * 2) * (amp * 0.25);
+      const cy2 = baseY + Math.sin(ang2) * amp - Math.cos(ang2 * 2) * (amp * 0.2);
+      const cy3 = baseY + Math.sin(ang3) * amp;
+      d += ` C ${x1.toFixed(1)} ${cy1.toFixed(1)} ${x2.toFixed(1)} ${cy2.toFixed(1)} ${x3.toFixed(1)} ${cy3.toFixed(1)}`;
+    }
+    return d;
+  });
+
+  const applyScrubAtY = (y: number) => {
+    if (!scrubEnabled || !onScrubMinutes) return;
+    const pctFromBottom = Math.max(0.05, Math.min(1, 1 - y / Math.max(120, actualH)));
+    const snapped = Math.max(5, Math.min(90, Math.round((pctFromBottom * 90) / 5) * 5));
+    setScrubPreviewMins(snapped);
+    if (snapped !== lastScrubMinsRef.current) {
+      lastScrubMinsRef.current = snapped;
+      Haptics.selectionAsync().catch(() => undefined);
+      onScrubMinutes(snapped);
+    }
+  };
+
+  const scrubGesture = Gesture.Pan()
+    .enabled(scrubEnabled && !zenMode && Boolean(onScrubMinutes))
+    .onBegin((e) => {
+      sloshAmp.value = 6;
+      runOnJS(applyScrubAtY)(e.y);
+    })
+    .onUpdate((e) => {
+      runOnJS(applyScrubAtY)(e.y);
+    })
+    .onFinalize(() => {
+      sloshAmp.value = reduced ? 0 : withSpring(0, { damping: 7, stiffness: 90 });
+      runOnJS(setScrubPreviewMins)(null);
+    });
+
+  // Clipped container for razor-clean split-color twin white digits
   const fillClipStyle = useAnimatedStyle(() => ({
-    height: fillRatioSV.value * stageHeight,
+    height: fillRatioSV.value * stageH.value,
   }));
 
-  // Zen descending horizon line Y offset
+  // Zen descending horizon line
   const zenLineStyle = useAnimatedStyle(() => ({
-    top: (1 - fillRatioSV.value) * (stageHeight - 4),
+    top: Math.max(0, (1 - fillRatioSV.value) * (stageH.value - 3)),
   }));
 
-  // --- ZEN MODE: pure #000000 + white digits + single descending ink horizon line ---
+  const digitFontSize = Math.min(126, Math.max(94, Math.floor(size.w * 0.31)));
+
+  // --- ZEN MODE: pure #000000 + rolling white digits + single descending ink horizon ---
   if (zenMode) {
     return (
       <View
         onLayout={onLayout}
         style={[
           styles.zenStage,
-          { height: stageHeight, backgroundColor: t.bg },
+          stageHeight ? { height: stageHeight } : styles.flex1,
+          { backgroundColor: t.bg },
         ]}
       >
         <View style={styles.centerLayer}>
-          <PinnedDigits value={formatted} color={t.fg} />
+          <RollingDigits
+            value={formatted}
+            color={t.fg}
+            fontSize={digitFontSize}
+            lineHeight={digitFontSize}
+          />
         </View>
         <Animated.View
           pointerEvents="none"
@@ -204,108 +331,117 @@ export function DrainingClockStage({
     );
   }
 
-  // --- STANDARD DRAINING CLOCK: dual-clipped split-color 112sp digits ---
   return (
-    <View
-      onLayout={onLayout}
-      style={[
-        styles.stage,
-        {
-          height: stageHeight,
-          backgroundColor: t.bg,
-          borderTopColor: t.fg,
-          borderBottomColor: t.fg,
-        },
-      ]}
-    >
-      {/* Layer 1: Empty Paper (Navy/White ink on Paper) */}
-      <View style={styles.fullLayer}>
-        <RulerTicks color={t.fg} subtleColor={t.hairline} />
-        <Text style={[styles.pctTopRight, TYPE.label, { color: t.inkMuted }]} allowFontScaling={false}>
-          {isOvertime ? `OVERTIME · ${pctLabel}` : pctLabel}
-        </Text>
-        <View style={styles.centerLayer}>
-          <PinnedDigits value={formatted} color={t.fg} />
-          <Text
-            style={[
-              TYPE.label,
-              styles.captionText,
-              { color: isOvertime ? t.nowText : t.inkMuted },
-            ]}
-          >
-            {caption}
-          </Text>
-        </View>
-      </View>
-
-      {/* Layer 2: Solid Ink Fill clipped from bottom upward, containing EXACT twin white digits */}
-      <Animated.View
-        pointerEvents="none"
+    <GestureDetector gesture={scrubGesture}>
+      <View
+        onLayout={onLayout}
         style={[
-          styles.fillClip,
-          { backgroundColor: inkFillColor },
-          fillClipStyle,
+          styles.stage,
+          stageHeight ? { height: stageHeight } : styles.flex1,
+          {
+            backgroundColor: t.bg,
+            borderTopColor: t.fg,
+            borderBottomColor: t.fg,
+          },
         ]}
       >
-        {/* Horizon edge right along top of fill (hidden at 0% / 100% bounds) */}
-        {showHorizonEdge ? (
-          edge === 'HAND_CUT' && handCutPaths ? (
-            <View style={styles.handCutWrap} pointerEvents="none">
-              <Canvas style={{ width: stageWidth, height: 18 }}>
-                <Path path={handCutPaths[0]} color={inkFillColor} opacity={op0} />
-                <Path path={handCutPaths[1]} color={inkFillColor} opacity={op1} />
-                <Path path={handCutPaths[2]} color={inkFillColor} opacity={op2} />
-              </Canvas>
-            </View>
-          ) : (
-            <View
-              style={[
-                styles.straightEdge,
-                { backgroundColor: t.fg },
-              ]}
+        {/* Layer 0: Back-wave & front fluid cel-ink vessel on GPU Canvas */}
+        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Path path={backWavePath} color={secondaryWaveColor} opacity={0.32} />
+          <Path path={frontWavePath} color={inkFillColor} />
+          {clampedRatio > 0.01 && clampedRatio < 0.99 ? (
+            <Path
+              path={crestStrokePath}
+              color={t.fg}
+              style="stroke"
+              strokeWidth={2}
             />
-          )
-        ) : null}
+          ) : null}
+          {specks.map((sp, idx) => (
+            <Circle
+              key={idx}
+              cx={sp.cx}
+              cy={sp.cy}
+              r={sp.r}
+              color={t.onFill}
+              opacity={0.14}
+            />
+          ))}
+        </Canvas>
 
-        {/* Clipped strictly to fillClip height so twin white digits switch EXACTLY at the horizon */}
-        <View style={styles.innerClip} pointerEvents="none">
-          <View style={[styles.innerTwin, { height: stageHeight }]}>
-            <RulerTicks color={t.onFill} subtleColor="rgba(255,255,255,0.42)" />
+        {/* Precision ruler ticks along left edge */}
+        <VernierRuler color={t.fg} subtleColor={t.inkMuted} />
+
+        {/* Percentage / scrub readout pill top-right */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.topRightBadge,
+            { backgroundColor: t.bg, borderColor: isOvertime ? t.nowFill : t.fg },
+          ]}
+        >
+          <Text
+            style={[TYPE.label, { color: isOvertime ? t.nowText : t.fg }]}
+            allowFontScaling={false}
+          >
+            {scrubPreviewMins !== null
+              ? `SET ${scrubPreviewMins}M`
+              : isOvertime
+                ? `OVERTIME · ${pctLabel}`
+                : pctLabel}
+          </Text>
+        </View>
+
+        {/* Single crisp Editorial Manga Clock Plate (100% ZERO text duplication / ghosting) */}
+        <View style={styles.centerLayer} pointerEvents="none">
+          <View
+            style={[
+              styles.clockPlate,
+              {
+                backgroundColor: t.bg,
+                borderColor: isOvertime ? t.nowFill : t.fg,
+              },
+            ]}
+          >
+            <View pointerEvents="none" style={[styles.plateTickH, { top: 5, left: 5, backgroundColor: t.fg }]} />
+            <View pointerEvents="none" style={[styles.plateTickV, { top: 5, left: 5, backgroundColor: t.fg }]} />
+            <View pointerEvents="none" style={[styles.plateTickH, { bottom: 5, right: 5, backgroundColor: t.fg }]} />
+            <View pointerEvents="none" style={[styles.plateTickV, { bottom: 5, right: 5, backgroundColor: t.fg }]} />
+            <RollingDigits
+              value={formatted}
+              color={isOvertime ? t.nowText : t.fg}
+              fontSize={Math.min(108, digitFontSize)}
+              lineHeight={Math.min(108, digitFontSize)}
+            />
             <Text
-              style={[styles.pctTopRight, TYPE.label, { color: 'rgba(255,255,255,0.88)' }]}
-              allowFontScaling={false}
+              style={[
+                TYPE.label,
+                styles.captionText,
+                { color: isOvertime ? t.nowText : t.inkMuted },
+              ]}
             >
-              {isOvertime ? `OVERTIME · ${pctLabel}` : pctLabel}
+              {scrubEnabled ? 'DRAG INK TO SET MINUTES' : caption}
             </Text>
-            <View style={styles.centerLayer}>
-              <PinnedDigits value={formatted} color={t.onFill} />
-              <Text
-                style={[
-                  TYPE.label,
-                  styles.captionText,
-                  { color: 'rgba(255,255,255,0.9)' },
-                ]}
-              >
-                {caption}
-              </Text>
-            </View>
           </View>
         </View>
-      </Animated.View>
-    </View>
+      </View>
+    </GestureDetector>
   );
 }
 
 const styles = StyleSheet.create({
+  flex1: { flex: 1 },
   stage: {
     width: '100%',
-    borderTopWidth: GRID.ruleThick,
-    borderBottomWidth: GRID.ruleThick,
+    minHeight: 280,
+    borderTopWidth: 2,
+    borderBottomWidth: 2,
     overflow: 'hidden',
     position: 'relative',
   },
   zenStage: {
     width: '100%',
+    minHeight: 260,
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'center',
@@ -327,25 +463,13 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  digitsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 20,
   },
   fillClip: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    overflow: 'visible',
-  },
-  innerClip: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
     overflow: 'hidden',
   },
   innerTwin: {
@@ -353,20 +477,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-  },
-  handCutWrap: {
-    position: 'absolute',
-    top: -17,
-    left: 0,
-    right: 0,
-    height: 18,
-  },
-  straightEdge: {
-    position: 'absolute',
-    top: -1.5,
-    left: 0,
-    right: 0,
-    height: 2,
   },
   ruler: {
     position: 'absolute',
@@ -376,16 +486,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   rulerTick: {
-    height: 1.5,
+    borderRadius: 0,
   },
-  pctTopRight: {
+  topRightBadge: {
     position: 'absolute',
     top: 12,
     right: GRID.outerMargin,
+    borderWidth: 1.5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  clockPlate: {
+    borderWidth: 2,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  plateTickH: {
+    position: 'absolute',
+    width: 8,
+    height: 1.5,
+  },
+  plateTickV: {
+    position: 'absolute',
+    width: 1.5,
+    height: 8,
   },
   captionText: {
-    marginTop: 10,
-    paddingHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 8,
     textAlign: 'center',
   },
 });

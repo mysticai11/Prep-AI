@@ -21,7 +21,8 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react-native';
-import { GlobalSearchModal } from '../../components/GlobalSearchModal';
+import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
+import { ProfileCockpitModal } from '../../components/profile/ProfileCockpitModal';
 import {
   PrimaryButton,
   Row,
@@ -29,6 +30,15 @@ import {
   TimeCell,
 } from '../../components/primitives';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
+import {
+  findCourseBySubjectOrCode,
+  INC_BSC_NURSING_SEMESTERS,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
 import { computeSpreadEndDay } from '../../core/syllabusImport/spreadScheduler';
 import { computeTopicProgress } from '../../core/trustAudit';
 import { useExamStore } from '../../stores/useExamStore';
@@ -49,10 +59,12 @@ export default function SyllabusScreen() {
   const scheduleSyllabusAcrossDays = useExamStore((s) => s.scheduleSyllabusAcrossDays);
   const verifyAndLockWorkspace = useExamStore((s) => s.verifyAndLockWorkspace);
   const unlockWorkspaceDraft = useExamStore((s) => s.unlockWorkspaceDraft);
+  const switchNursingSemester = useExamStore((s) => s.switchNursingSemester);
 
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showImport, setShowImport] = useState(false);
-  const [showSearch, setShowSearch] = useState(false);
+  const [showMicroTarget, setShowMicroTarget] = useState(false);
+  const [showCockpit, setShowCockpit] = useState(false);
   const [showSpread, setShowSpread] = useState(false);
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -63,6 +75,12 @@ export default function SyllabusScreen() {
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const isVerified = Boolean(ws?.verified_at);
+  const wsProfile = useMemo(
+    () => parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
+    [ws?.profile_json, ws?.typing_benchmark_wpm],
+  );
+  const isNursing = isNursingWorkspaceProfile(wsProfile);
+  const activeNursingSem = (wsProfile.nursingSemester ?? 3) as NursingSemesterNumber;
 
   const subjects: string[] = useMemo(() => {
     try {
@@ -154,9 +172,9 @@ export default function SyllabusScreen() {
         </View>
         <View style={styles.headerIcons}>
           <Pressable
-            onPress={() => setShowSearch(true)}
+            onPress={() => setShowMicroTarget(true)}
             style={styles.iconHit}
-            accessibilityLabel="Search syllabus"
+            accessibilityLabel="Search syllabus and make target"
           >
             <Search size={20} strokeWidth={1.9} color={t.fg} />
           </Pressable>
@@ -175,6 +193,33 @@ export default function SyllabusScreen() {
             <MoreHorizontal size={21} strokeWidth={1.9} color={t.fg} />
           </Pressable>
         </View>
+      </View>
+
+      <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+        <Pressable
+          onPress={() => setShowMicroTarget(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Search and plan units or subtopics"
+          style={[styles.progressStripBtn, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
+        >
+          <View style={[styles.planBadge, { backgroundColor: t.actionFill }]}>
+            <Search size={14} strokeWidth={2.4} color={t.onFill} />
+            <Text style={[TYPE.label, { color: t.onFill }]}>
+              PLAN STUDY · PICK UNITS OR HALF-UNITS
+            </Text>
+          </View>
+        </Pressable>
+        <Pressable
+          onPress={() => setShowCockpit(true)}
+          accessibilityRole="button"
+          accessibilityLabel="View full syllabus progress"
+          style={styles.progressStripBtn}
+        >
+          <Text style={[TYPE.label, { color: t.actionText, flex: 1 }]}>
+            {doneAll}/{nonSkippedAll.length} DONE · VIEW FULL PROGRESS
+          </Text>
+          <ChevronRight size={15} strokeWidth={2.2} color={t.actionText} />
+        </Pressable>
       </View>
 
       {!isVerified ? (
@@ -197,8 +242,48 @@ export default function SyllabusScreen() {
         </Pressable>
       ) : null}
 
+      {isNursing ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.semRibbon,
+            { borderBottomColor: t.hairline, backgroundColor: t.plane },
+          ]}
+        >
+          {INC_BSC_NURSING_SEMESTERS.map((sem) => {
+            const active = sem.semester === activeNursingSem;
+            return (
+              <Pressable
+                key={sem.semester}
+                onPress={() => {
+                  if (!active) {
+                    Haptics.selectionAsync().catch(() => undefined);
+                    switchNursingSemester(sem.semester);
+                  }
+                }}
+                style={[
+                  styles.semChip,
+                  {
+                    borderColor: active ? t.actionFill : t.controlOutline,
+                    backgroundColor: active ? t.actionFill : t.bg,
+                  },
+                ]}
+              >
+                <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
+                  {sem.shortLabel}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
         {subjects.map((sub) => {
+          const nursingCourse = isNursing
+            ? findCourseBySubjectOrCode(activeNursingSem, sub)
+            : null;
           const subAll = linkedTopics.filter((tp) => tp.subject === sub && tp.skipped !== 1);
           const subDone = subAll.filter((tp) => computeTopicProgress(tp).isStrictlyDone).length;
           const pct = subAll.length > 0 ? Math.round((subDone / subAll.length) * 100) : 0;
@@ -235,6 +320,17 @@ export default function SyllabusScreen() {
               <Text style={[TYPE.title, { color: t.fg, fontSize: 20, lineHeight: 24 }]}>
                 {sub}
               </Text>
+              {nursingCourse ? (
+                <Text style={[TYPE.label, { color: t.actionText, marginTop: 3 }]}>
+                  {nursingCourse.courseCode} · {nursingCourse.theoryCredits + nursingCourse.labCredits + nursingCourse.clinicalCredits} CR
+                  {nursingCourse.mandatoryModule ? ` · + ${nursingCourse.mandatoryModule.split(' ')[0]}` : ''}
+                </Text>
+              ) : null}
+              {nursingCourse ? (
+                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                  {nursingCourse.paperBlueprintLabel}
+                </Text>
+              ) : null}
               {clsCfg ? (
                 <Text style={[TYPE.label, { color: t.actionText, marginTop: 4 }]}>
                   {clsCfg.course_name || 'CLASSES'} · {clsDone}/{clsCfg.total_classes}
@@ -406,7 +502,8 @@ export default function SyllabusScreen() {
       </Sheet>
 
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
-      <GlobalSearchModal visible={showSearch} onClose={() => setShowSearch(false)} />
+      <MicroTargetSearchModal visible={showMicroTarget} onClose={() => setShowMicroTarget(false)} />
+      <ProfileCockpitModal visible={showCockpit} onClose={() => setShowCockpit(false)} />
     </SafeAreaView>
   );
 }
@@ -443,6 +540,41 @@ const styles = StyleSheet.create({
     borderBottomWidth: GRID.ruleHair,
   },
   listScroll: { paddingBottom: 36 },
+  progressStrip: {
+    borderBottomWidth: GRID.ruleHair,
+  },
+  progressStripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 44,
+    paddingVertical: 8,
+  },
+  planBadge: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  semRibbon: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  semChip: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   miniTrack: {
     height: 4,
     marginTop: 8,

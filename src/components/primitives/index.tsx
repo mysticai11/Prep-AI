@@ -379,8 +379,16 @@ export function Segmented<T extends string>({
             <Text
               style={[
                 TYPE.label,
-                { color: active ? t.onFill : t.fg, letterSpacing: 0.6 },
+                {
+                  color: active ? t.onFill : t.fg,
+                  fontSize: options.length >= 4 ? 10.5 : 12,
+                  lineHeight: options.length >= 4 ? 14 : 16,
+                  letterSpacing: options.length >= 4 ? 0.3 : 0.6,
+                  textAlign: 'center',
+                },
               ]}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
               numberOfLines={1}
             >
               {opt.label}

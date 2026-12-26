@@ -137,6 +137,16 @@ export const UNIVERSAL_TEMPLATES: readonly UniversalTemplate[] = [
 
   // --- College & Academic ---
   {
+    id: 'tpl_bsc_nursing_inc',
+    name: 'B.Sc. Nursing (INC / Jammu Univ.)',
+    category: 'COLLEGE',
+    goalCategory: 'SEMESTER',
+    tagline: 'All 8 Semesters (default Sem III) · Test Slicer · PYQs · Internals/SGPA · Logbook',
+    canBeSideTrack: false,
+    defaultProfile: { enableMocks: false, enableSpeedDrills: false, enableTyping: false, dailyMinutes: 180 },
+    subjects: [], // handled by activateNursingWorkspace(3)
+  },
+  {
     id: 'tpl_semester',
     name: 'College Semester Exam',
     category: 'COLLEGE',

@@ -15,6 +15,15 @@ export interface WorkspaceProfileConfig {
   totalPlannedDays: number;
   depth: SyllabusDepth;
   phases?: PhaseBreakdown;
+  nursingSemester?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  enableNursingTestSlicer?: boolean;
+  enableNursingPyqVault?: boolean;
+  enableNursingInternals?: boolean;
+  enableNursingClinicalLogbook?: boolean;
+}
+
+export function isNursingWorkspaceProfile(profile: WorkspaceProfileConfig): boolean {
+  return Boolean(profile.nursingSemester);
 }
 
 export function defaultWorkspaceProfile(
@@ -61,6 +70,13 @@ export function parseWorkspaceProfile(
         ? parsed.studyDaysPerWeek
         : base.studyDaysPerWeek;
 
+    const rawSem = parsed.nursingSemester;
+    const nursingSemester =
+      typeof rawSem === 'number' && Number.isInteger(rawSem) && rawSem >= 1 && rawSem <= 8
+        ? (rawSem as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8)
+        : undefined;
+    const isNursing = nursingSemester !== undefined;
+
     return {
       goalCategory,
       enableMocks: typeof parsed.enableMocks === 'boolean' ? parsed.enableMocks : base.enableMocks,
@@ -89,6 +105,27 @@ export function parseWorkspaceProfile(
           : base.totalPlannedDays,
       depth,
       phases: parsed.phases,
+      ...(isNursing
+        ? {
+            nursingSemester,
+            enableNursingTestSlicer:
+              typeof parsed.enableNursingTestSlicer === 'boolean'
+                ? parsed.enableNursingTestSlicer
+                : true,
+            enableNursingPyqVault:
+              typeof parsed.enableNursingPyqVault === 'boolean'
+                ? parsed.enableNursingPyqVault
+                : true,
+            enableNursingInternals:
+              typeof parsed.enableNursingInternals === 'boolean'
+                ? parsed.enableNursingInternals
+                : true,
+            enableNursingClinicalLogbook:
+              typeof parsed.enableNursingClinicalLogbook === 'boolean'
+                ? parsed.enableNursingClinicalLogbook
+                : true,
+          }
+        : {}),
     };
   } catch {
     return base;

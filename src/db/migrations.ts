@@ -436,4 +436,61 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 8;
   }
+  if (current < 9) {
+    db.withTransactionSync(() => {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS exam_milestones (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          semester INTEGER NOT NULL DEFAULT 1,
+          title TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'CLASS_TEST',
+          exam_date TEXT NOT NULL,
+          unit_topic_ids_json TEXT NOT NULL DEFAULT '[]',
+          daily_mins INTEGER NOT NULL DEFAULT 120,
+          status TEXT NOT NULL DEFAULT 'ACTIVE',
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_milestones_ws_sem ON exam_milestones (workspace_id, semester);
+
+        CREATE TABLE IF NOT EXISTS nursing_internals (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          semester INTEGER NOT NULL,
+          course_code TEXT NOT NULL,
+          subject_name TEXT NOT NULL,
+          attendance_pct REAL NOT NULL DEFAULT 85,
+          assignments_score REAL NOT NULL DEFAULT 0,
+          seminars_score REAL NOT NULL DEFAULT 0,
+          project_score REAL NOT NULL DEFAULT 0,
+          mandatory_module_score REAL NOT NULL DEFAULT 0,
+          sessional1_score REAL NOT NULL DEFAULT 0,
+          sessional2_score REAL NOT NULL DEFAULT 0,
+          external_score REAL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_nursing_int_ws_sem ON nursing_internals (workspace_id, semester);
+
+        CREATE TABLE IF NOT EXISTS nursing_clinical_logs (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          semester INTEGER NOT NULL,
+          procedure_id TEXT NOT NULL,
+          category TEXT NOT NULL,
+          title TEXT NOT NULL,
+          skill_lab_done INTEGER NOT NULL DEFAULT 0,
+          clinical_done INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'PENDING',
+          notes TEXT NOT NULL DEFAULT '',
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_nursing_clin_ws_sem ON nursing_clinical_logs (workspace_id, semester);
+      `);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        9,
+        Date.now(),
+      ]);
+    });
+    current = 9;
+  }
 }

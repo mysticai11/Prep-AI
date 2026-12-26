@@ -3,6 +3,7 @@ import { getPref, setPref } from '../db/repository';
 import { playOfflineSfx, prewarmOfflineSfx } from '../core/native/sfxAndPdf';
 
 export type DrainingClockEdge = 'STRAIGHT' | 'HAND_CUT';
+export type TimerInstrument = 'VESSEL' | 'CHRONO' | 'ZEN';
 
 export interface SakugaRect {
   x: number;
@@ -30,6 +31,7 @@ interface SakugaState {
   zenDimActive: boolean;
   drainingClockEnabled: boolean;
   drainingClockEdge: DrainingClockEdge;
+  timerInstrument: TimerInstrument;
   dayToScaleEnabled: boolean;
   lastEvent: SakugaEvent | null;
 
@@ -40,6 +42,7 @@ interface SakugaState {
   setZenDimActive: (v: boolean) => void;
   setDrainingClockEnabled: (v: boolean) => void;
   setDrainingClockEdge: (edge: DrainingClockEdge) => void;
+  setTimerInstrument: (inst: TimerInstrument) => void;
   setDayToScaleEnabled: (v: boolean) => void;
   trigger: (event: SakugaEvent) => void;
 }
@@ -51,6 +54,7 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
   zenDimActive: false,
   drainingClockEnabled: true,
   drainingClockEdge: 'HAND_CUT',
+  timerInstrument: 'VESSEL',
   dayToScaleEnabled: true,
   lastEvent: null,
 
@@ -62,6 +66,9 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       const dc = getPref('draining_clock_enabled', '1') === '1';
       const edgeRaw = getPref('draining_clock_edge', 'HAND_CUT');
       const edge: DrainingClockEdge = edgeRaw === 'STRAIGHT' ? 'STRAIGHT' : 'HAND_CUT';
+      const instRaw = getPref('timer_instrument', 'VESSEL');
+      const timerInstrument: TimerInstrument =
+        instRaw === 'CHRONO' || instRaw === 'ZEN' ? instRaw : 'VESSEL';
       const scale = getPref('day_to_scale_enabled', '1') === '1';
       if (sfx) prewarmOfflineSfx();
       set({
@@ -70,6 +77,7 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
         sfxEnabled: sfx,
         drainingClockEnabled: dc,
         drainingClockEdge: edge,
+        timerInstrument,
         dayToScaleEnabled: scale,
       });
     } catch {
@@ -121,6 +129,15 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       // ignore
     }
     set({ drainingClockEdge: edge });
+  },
+
+  setTimerInstrument: (inst) => {
+    try {
+      setPref('timer_instrument', inst);
+    } catch {
+      // ignore
+    }
+    set({ timerInstrument: inst });
   },
 
   setDayToScaleEnabled: (v) => {

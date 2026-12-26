@@ -13,7 +13,11 @@ import {
   DRILL_DECK_CATALOG,
   type DrillDeckId,
 } from '../../core/drills';
-import { parseWorkspaceProfile } from '../../core/onboarding/onboardingGuard';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
+import { NursingHubView } from '../../components/nursing/NursingHubView';
 import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
 import {
@@ -56,6 +60,10 @@ export default function DrillsScreen() {
     () => computeDrillSummary(drillSessions, todayIso),
     [drillSessions, todayIso],
   );
+
+  if (isNursingWorkspaceProfile(profile)) {
+    return <NursingHubView />;
+  }
 
   const speedDecks = DRILL_DECK_CATALOG.filter((d) => d.tag === 'Speed');
   const reasDecks = DRILL_DECK_CATALOG.filter((d) => d.tag === 'Reas');

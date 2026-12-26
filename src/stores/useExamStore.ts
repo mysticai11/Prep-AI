@@ -32,6 +32,7 @@ import {
 import {
   deleteCustomTopicById,
   deleteCustomWorkspaceCascade,
+  deleteExamMilestoneRow,
   deleteStudyBlockRow,
   getPref,
   getThemePref,
@@ -73,7 +74,11 @@ import {
   upsertCourseClassBatch,
   upsertCourseClassRow,
   upsertCustomCanonicalTopic,
+  upsertExamMilestoneRow,
   upsertFsrsCardRow,
+  upsertNursingClinicalLogBatch,
+  upsertNursingClinicalLogRow,
+  upsertNursingInternalRow,
   upsertPyqPackAndQuestions,
   upsertStudyBlocksForWorkspace,
   upsertSubjectConfigRow,
@@ -84,8 +89,11 @@ import {
   type DbCheatSheetRow,
   type DbCourseClassRow,
   type DbDrillSessionRow,
+  type DbExamMilestoneRow,
   type DbFsrsCardRow,
   type DbMockAttemptRow,
+  type DbNursingClinicalLogRow,
+  type DbNursingInternalRow,
   type DbPyqAttemptItemRow,
   type DbPyqPackRow,
   type DbPyqPassageRow,
@@ -99,6 +107,26 @@ import {
   type DbWorkspaceTopicRow,
   type FullSqliteSnapshot,
 } from '../db/repository';
+import {
+  defaultUserProfile,
+  parseUserProfile,
+  USER_PROFILE_PREF_KEY,
+  type UserProfileData,
+} from '../core/profile';
+import {
+  buildMicroTargetBlocks,
+  type SyllabusSearchHit,
+} from '../core/syllabusSearchTarget';
+import {
+  buildMilestoneStudyPlan,
+  type ExamMilestoneKind,
+} from '../core/nursing/examSlicer';
+import {
+  buildNursingUnitTopicId,
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../seeds/nursing/incBscNursingCurriculum';
+import { getClinicalProceduresForSemester } from '../seeds/nursing/incClinicalLogbook';
 import { rebuildOfflineSearchIndex, type SearchDocInput } from '../db/searchRepository';
 import {
   absorbMissedThisWeek,
@@ -163,6 +191,9 @@ interface ExamStoreState {
   subjectConfigs: DbSubjectConfigRow[];
   courseClasses: DbCourseClassRow[];
   drillSessions: DbDrillSessionRow[];
+  examMilestones: DbExamMilestoneRow[];
+  nursingInternals: DbNursingInternalRow[];
+  nursingClinicalLogs: DbNursingClinicalLogRow[];
   vocabDaily: DbVocabDailyRow[];
   cheatSheets: DbCheatSheetRow[];
   fsrsCards: DbFsrsCardRow[];
@@ -176,6 +207,7 @@ interface ExamStoreState {
   atlasChapters: DbAtlasChapterRow[];
   blackbookItems: DbBlackbookItemRow[];
   ifThenCue: string;
+  userProfile: UserProfileData;
   activeTimerBanner: ActiveTimerSnapshot | null;
   onboardingCompleted: boolean;
   showSetupWizard: boolean;
@@ -186,6 +218,45 @@ interface ExamStoreState {
   openSetupWizard: () => void;
   dismissSetupWizard: () => void;
   updateWorkspaceProfile: (patch: Partial<WorkspaceProfileConfig>) => void;
+  updateUserProfile: (patch: Partial<UserProfileData>) => void;
+  createMicroTargetFromSearch: (payload: {
+    selections: SyllabusSearchHit[];
+    spreadDays: number;
+    minsPerItem: number;
+    startDayIndex?: number;
+  }) => number;
+  activateNursingWorkspace: (
+    initialSemester?: NursingSemesterNumber,
+    toggles?: Partial<
+      Pick<
+        WorkspaceProfileConfig,
+        | 'enableNursingTestSlicer'
+        | 'enableNursingPyqVault'
+        | 'enableNursingInternals'
+        | 'enableNursingClinicalLogbook'
+      >
+    >,
+  ) => void;
+  switchNursingSemester: (semester: NursingSemesterNumber) => void;
+  createExamMilestone: (payload: {
+    title: string;
+    kind: ExamMilestoneKind;
+    examDate: string;
+    unitTopicIds: string[];
+    dailyMins: number;
+    semester: NursingSemesterNumber;
+  }) => DbExamMilestoneRow;
+  deleteExamMilestone: (id: string) => void;
+  spreadMilestoneToPlan: (milestoneId: string) => {
+    addedBlocks: number;
+    daysRemaining: number;
+    paceStatus: 'ON_TRACK' | 'TIGHT' | 'BEHIND';
+  };
+  upsertNursingInternal: (payload: Omit<DbNursingInternalRow, 'id' | 'workspace_id' | 'updated_at'>) => void;
+  updateNursingClinicalLog: (
+    procedureId: string,
+    patch: Partial<Pick<DbNursingClinicalLogRow, 'skill_lab_done' | 'clinical_done' | 'status' | 'notes'>>,
+  ) => void;
   completeOnboardingWizard: (payload: {
     workspaceName: string;
     existingWorkspaceId?: string | null;
@@ -397,6 +468,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   subjectConfigs: [],
   courseClasses: [],
   drillSessions: [],
+  examMilestones: [],
+  nursingInternals: [],
+  nursingClinicalLogs: [],
   vocabDaily: [],
   cheatSheets: [],
   fsrsCards: [],
@@ -410,6 +484,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   atlasChapters: [],
   blackbookItems: [],
   ifThenCue: 'Start with 5 minutes as soon as you sit down.',
+  userProfile: defaultUserProfile(),
   onboardingCompleted: false,
   showSetupWizard: false,
   setupWizardCanDismiss: true,
@@ -537,6 +612,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const selectedDayIndex = todayInfo.todayDay;
     setPref('selected_day', String(selectedDayIndex));
     const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
+    const userProfile = parseUserProfile(getPref(USER_PROFILE_PREF_KEY, ''));
     let activeTimerBanner: ActiveTimerSnapshot | null = null;
     try {
       const rawTimer = getPref('active_timer_json', '');
@@ -571,6 +647,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       todayDayIndex: todayInfo.todayDay,
       startsInDays: todayInfo.startsInDays,
       ifThenCue,
+      userProfile,
       activeTimerBanner,
       onboardingCompleted: !shouldLaunch,
       showSetupWizard: shouldLaunch,
@@ -585,6 +662,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       subjectConfigs: snap.subjectConfigs ?? [],
       courseClasses: snap.courseClasses ?? [],
       drillSessions: snap.drillSessions ?? [],
+      examMilestones: snap.examMilestones ?? [],
+      nursingInternals: snap.nursingInternals ?? [],
+      nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
     });
   },
 
@@ -593,6 +673,49 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   dismissSetupWizard: () => {
     setPref('onboarding_completed', '1');
     set({ showSetupWizard: false, onboardingCompleted: true });
+  },
+
+  updateUserProfile: (patch) => {
+    const next: UserProfileData = { ...get().userProfile, ...patch };
+    setPref(USER_PROFILE_PREF_KEY, JSON.stringify(next));
+    set({ userProfile: next });
+  },
+
+  createMicroTargetFromSearch: (payload) => {
+    const s = get();
+    const startDay = payload.startDayIndex ?? s.todayDayIndex;
+    const drafts = buildMicroTargetBlocks({
+      selections: payload.selections,
+      startDayIndex: startDay,
+      spreadDays: payload.spreadDays,
+      minsPerItem: payload.minsPerItem,
+    });
+    if (drafts.length === 0) return 0;
+    const now = Date.now();
+    const rows: DbStudyBlockRow[] = drafts.map((d, i) => ({
+      id: `tgt_${now}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+      workspace_id: s.activeWorkspaceId,
+      day_index: d.dayIndex,
+      topic_id: d.topicId,
+      title: d.title,
+      subject: d.subject,
+      mins: d.mins,
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      block_kind: d.blockKind,
+      track_kind: 'PRIMARY',
+      is_custom: 1,
+    }));
+    for (const r of rows) insertStudyBlockRow(r);
+    set({
+      studyBlocks: [...s.studyBlocks, ...rows],
+      toastMessage:
+        payload.spreadDays <= 1
+          ? `Added ${rows.length} target item${rows.length === 1 ? '' : 's'} to Today.`
+          : `Spread ${rows.length} target blocks across ${payload.spreadDays} days.`,
+    });
+    return rows.length;
   },
 
   updateWorkspaceProfile: (patch) => {
@@ -2944,6 +3067,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
       const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
       const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
+    const userProfile = parseUserProfile(getPref(USER_PROFILE_PREF_KEY, ''));
       useSakugaStore.getState().hydratePrefs();
       set({
         ...snap,
@@ -2960,6 +3084,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         subjectConfigs: snap.subjectConfigs ?? [],
         courseClasses: snap.courseClasses ?? [],
         drillSessions: snap.drillSessions ?? [],
+        examMilestones: snap.examMilestones ?? [],
+        nursingInternals: snap.nursingInternals ?? [],
+        nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
         toastMessage: `Restored backup cleanly (v${validated.data.sourceVersion}).`,
       });
       get().rebuildSearchIndex();
@@ -2970,5 +3097,380 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         message: 'Restore failed and was rolled back. Existing data was not changed.',
       };
     }
+  },
+
+  activateNursingWorkspace: (initialSemester = 3, toggles) => {
+    const wsId = 'bsc_nursing_inc';
+    const semSeed = getNursingSemesterSeed(initialSemester);
+    const todayIso = getLogicalStudyDate(Date.now());
+    const now = Date.now();
+    const subjectNames = semSeed.courses.map((c) => c.shortLabel);
+
+    const existing = get().workspaces.find((w) => w.id === wsId);
+    const profile: WorkspaceProfileConfig = {
+      goalCategory: 'SEMESTER',
+      enableMocks: false,
+      enableSpeedDrills: false,
+      enableTyping: false,
+      dailyMinutes: 180,
+      sideTrackDailyMinutes: 0,
+      studyDaysPerWeek: 6,
+      sideTrackSubjects: [],
+      totalPlannedDays: 90,
+      depth: 'STANDARD',
+      nursingSemester: initialSemester,
+      enableNursingTestSlicer: toggles?.enableNursingTestSlicer ?? true,
+      enableNursingPyqVault: toggles?.enableNursingPyqVault ?? true,
+      enableNursingInternals: toggles?.enableNursingInternals ?? true,
+      enableNursingClinicalLogbook: toggles?.enableNursingClinicalLogbook ?? true,
+    };
+
+    const wsRow: DbWorkspaceRow = existing
+      ? {
+          ...existing,
+          subjects_json: JSON.stringify(subjectNames),
+          profile_json: JSON.stringify(profile),
+        }
+      : {
+          id: wsId,
+          name: 'B.Sc. Nursing (INC / JU)',
+          is_dated: 0,
+          start_date: todayIso,
+          exam_date: null,
+          pace_weeks: 13,
+          emergency_mode: 0,
+          taper_days: 7,
+          total_questions: 75,
+          max_marks: 75,
+          pos_mark: 1,
+          neg_mark: 0,
+          target_cutoff: 38,
+          typing_benchmark_wpm: 0,
+          subjects_json: JSON.stringify(subjectNames),
+          is_custom: 1,
+          is_customized: 1,
+          source_filename: 'INC Gazette F.No. 11-1/2019-INC',
+          imported_at: now,
+          verified_at: now,
+          verified_source: 'INC Gazette F.No. 11-1/2019-INC (Jammu Univ.)',
+          revision_days_json: '[3,7]',
+          profile_json: JSON.stringify(profile),
+        };
+
+    insertWorkspaceRow(wsRow);
+
+    // Seed all units for the chosen semester idempotently (preserving user completions!)
+    const existingTopicIds = new Set(get().canonicalTopics.map((t) => t.id));
+    let priority = initialSemester * 100;
+    for (const course of semSeed.courses) {
+      for (const unit of course.units) {
+        const topicId = buildNursingUnitTopicId(initialSemester, course.courseCode, unit.unitNumber);
+        if (!existingTopicIds.has(topicId)) {
+          const row: DbCanonicalTopicRow = {
+            id: topicId,
+            title: `Unit ${unit.unitNumber} — ${unit.title}`,
+            subject: course.shortLabel,
+            yield_marks: Math.max(2, Math.round(unit.hours / 2)),
+            est_hours: Math.max(1, Math.round((unit.hours / 4) * 10) / 10),
+            mastery_status: 'TODO',
+            skipped: 0,
+            pdf_uri: null,
+            pdf_page: null,
+            subtopics_json: JSON.stringify(unit.topics),
+            subtopics_done_json: '[]',
+            pyq_frequency_label: `${unit.hours}h INC · ${course.courseCode}`,
+            trap_2026_note: course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null,
+            course_guidance: course.paperBlueprintLabel,
+            is_custom: 1,
+            is_customized: 0,
+            is_high_yield: unit.hours >= 10 ? 1 : 0,
+            priority_order: priority++,
+          };
+          upsertCustomCanonicalTopic(row, wsId, 0, 1);
+        } else {
+          linkTopicToWorkspace(wsId, topicId, 0, 1);
+        }
+      }
+    }
+
+    // Seed clinical procedures for active semester idempotently
+    const procs = getClinicalProceduresForSemester(initialSemester);
+    const procRows: DbNursingClinicalLogRow[] = procs.map((p) => ({
+      id: `${wsId}_${p.id}`,
+      workspace_id: wsId,
+      semester: initialSemester,
+      procedure_id: p.id,
+      category: p.category,
+      title: p.title,
+      skill_lab_done: 0,
+      clinical_done: 0,
+      status: 'PENDING',
+      notes: '',
+      updated_at: now,
+    }));
+    upsertNursingClinicalLogBatch(procRows);
+
+    // Seed initial Day 1–3 study blocks only if workspace has no blocks yet
+    const existingWsBlocks = get().studyBlocks.filter((b) => b.workspace_id === wsId);
+    if (existingWsBlocks.length === 0) {
+      const initialBlocks: DbStudyBlockRow[] = [];
+      let dayCursor = 1;
+      semSeed.courses.slice(0, 4).forEach((course, idx) => {
+        const u = course.units[0];
+        if (!u) return;
+        const topicId = buildNursingUnitTopicId(initialSemester, course.courseCode, u.unitNumber);
+        initialBlocks.push({
+          id: `nurs_init_${initialSemester}_${idx}_${now}`,
+          workspace_id: wsId,
+          day_index: dayCursor,
+          topic_id: topicId,
+          title: `Unit ${u.unitNumber} — ${u.title}`,
+          subject: course.shortLabel,
+          mins: 45,
+          status: 'PENDING',
+          completed_at: null,
+          pushed_from_day: null,
+          block_kind: 'STUDY',
+          track_kind: 'PRIMARY',
+        });
+        if (idx === 2) dayCursor += 1;
+      });
+      upsertStudyBlocksForWorkspace(wsId, initialBlocks);
+    }
+
+    const snap = loadFullSnapshot();
+    const todayInfo = computeTodayDayIndex(wsRow.start_date, todayIso);
+    setPref('active_workspace', wsId);
+    setPref('selected_day', String(todayInfo.todayDay));
+    setPref('onboarding_completed', '1');
+    set({
+      ...snap,
+      activeWorkspaceId: wsId,
+      selectedDayIndex: todayInfo.todayDay,
+      todayDayIndex: todayInfo.todayDay,
+      startsInDays: todayInfo.startsInDays,
+      onboardingCompleted: true,
+      showSetupWizard: false,
+      examMilestones: snap.examMilestones ?? [],
+      nursingInternals: snap.nursingInternals ?? [],
+      nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
+      toastMessage: `B.Sc. Nursing (${semSeed.shortLabel}) ready.`,
+    });
+  },
+
+  switchNursingSemester: (semester) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prevProfile = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prevProfile,
+      nursingSemester: semester,
+    };
+    const semSeed = getNursingSemesterSeed(semester);
+    const subjectNames = semSeed.courses.map((c) => c.shortLabel);
+    const now = Date.now();
+
+    updateWorkspaceProfileRow(ws.id, JSON.stringify(nextProfile));
+    updateWorkspaceMetadataRow({
+      id: ws.id,
+      name: ws.name,
+      subjects_json: JSON.stringify(subjectNames),
+      is_customized: 1,
+    });
+
+    const existingTopicIds = new Set(s.canonicalTopics.map((t) => t.id));
+    let priority = semester * 100;
+    for (const course of semSeed.courses) {
+      for (const unit of course.units) {
+        const topicId = buildNursingUnitTopicId(semester, course.courseCode, unit.unitNumber);
+        if (!existingTopicIds.has(topicId)) {
+          upsertCustomCanonicalTopic(
+            {
+              id: topicId,
+              title: `Unit ${unit.unitNumber} — ${unit.title}`,
+              subject: course.shortLabel,
+              yield_marks: Math.max(2, Math.round(unit.hours / 2)),
+              est_hours: Math.max(1, Math.round((unit.hours / 4) * 10) / 10),
+              mastery_status: 'TODO',
+              skipped: 0,
+              pdf_uri: null,
+              pdf_page: null,
+              subtopics_json: JSON.stringify(unit.topics),
+              subtopics_done_json: '[]',
+              pyq_frequency_label: `${unit.hours}h INC · ${course.courseCode}`,
+              trap_2026_note: course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null,
+              course_guidance: course.paperBlueprintLabel,
+              is_custom: 1,
+              is_customized: 0,
+              is_high_yield: unit.hours >= 10 ? 1 : 0,
+              priority_order: priority++,
+            },
+            ws.id,
+            0,
+            1,
+          );
+        } else {
+          linkTopicToWorkspace(ws.id, topicId, 0, 1);
+        }
+      }
+    }
+
+    const procs = getClinicalProceduresForSemester(semester);
+    upsertNursingClinicalLogBatch(
+      procs.map((p) => ({
+        id: `${ws.id}_${p.id}`,
+        workspace_id: ws.id,
+        semester,
+        procedure_id: p.id,
+        category: p.category,
+        title: p.title,
+        skill_lab_done: 0,
+        clinical_done: 0,
+        status: 'PENDING',
+        notes: '',
+        updated_at: now,
+      })),
+    );
+
+    const snap = loadFullSnapshot();
+    set({
+      ...snap,
+      examMilestones: snap.examMilestones ?? [],
+      nursingInternals: snap.nursingInternals ?? [],
+      nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
+      toastMessage: `Switched to ${semSeed.label}.`,
+    });
+  },
+
+  createExamMilestone: (payload) => {
+    const s = get();
+    const row: DbExamMilestoneRow = {
+      id: `ms_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      workspace_id: s.activeWorkspaceId,
+      semester: payload.semester,
+      title: payload.title.trim() || 'Class Test',
+      kind: payload.kind,
+      exam_date: payload.examDate,
+      unit_topic_ids_json: JSON.stringify(payload.unitTopicIds),
+      daily_mins: Math.max(30, payload.dailyMins),
+      status: 'ACTIVE',
+      created_at: Date.now(),
+    };
+    upsertExamMilestoneRow(row);
+    set({
+      examMilestones: [...s.examMilestones, row],
+      toastMessage: `Created "${row.title}" (${payload.unitTopicIds.length} units).`,
+    });
+    return row;
+  },
+
+  deleteExamMilestone: (id) => {
+    deleteExamMilestoneRow(id);
+    set((s) => ({
+      examMilestones: s.examMilestones.filter((m) => m.id !== id),
+      toastMessage: 'Test milestone removed.',
+    }));
+  },
+
+  spreadMilestoneToPlan: (milestoneId) => {
+    const s = get();
+    const ms = s.examMilestones.find((m) => m.id === milestoneId);
+    if (!ms) return { addedBlocks: 0, daysRemaining: 1, paceStatus: 'ON_TRACK' };
+
+    const unitIds = parseStringList(ms.unit_topic_ids_json);
+    const topicById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+    const selectedTopics = unitIds
+      .map((id) => topicById.get(id))
+      .filter((t): t is DbCanonicalTopicRow => Boolean(t))
+      .map((ct) => {
+        const prog = computeTopicProgress(ct);
+        return {
+          id: ct.id,
+          subject: ct.subject,
+          title: ct.title,
+          estHours: ct.est_hours,
+          isDone: prog.isStrictlyDone,
+          doneSubtopics: prog.doneSubtopics,
+          totalSubtopics: prog.totalSubtopics,
+        };
+      });
+
+    const todayIso = getLogicalStudyDate(Date.now());
+    const plan = buildMilestoneStudyPlan({
+      title: ms.title,
+      examDateIso: ms.exam_date,
+      todayIso,
+      selectedTopics,
+      dailyMinutes: ms.daily_mins,
+      reserveRevisionDays: 2,
+    });
+
+    const baseDay = s.todayDayIndex;
+    const now = Date.now();
+    const newBlocks: DbStudyBlockRow[] = plan.blocks.map((b, i) => ({
+      id: `ms_blk_${ms.id}_${i}_${now}`,
+      workspace_id: s.activeWorkspaceId,
+      day_index: baseDay + b.dayOffset,
+      topic_id: b.topicId,
+      title: b.title,
+      subject: b.subject,
+      mins: b.mins,
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      block_kind: b.blockKind,
+      track_kind: 'PRIMARY',
+      is_custom: 1,
+    }));
+
+    for (const b of newBlocks) insertStudyBlockRow(b);
+    set({
+      studyBlocks: [...s.studyBlocks, ...newBlocks],
+      toastMessage: `Scheduled ${newBlocks.length} blocks for ${ms.title}.`,
+    });
+    return {
+      addedBlocks: newBlocks.length,
+      daysRemaining: plan.daysRemaining,
+      paceStatus: plan.paceStatus,
+    };
+  },
+
+  upsertNursingInternal: (payload) => {
+    const s = get();
+    const id = `${s.activeWorkspaceId}_s${payload.semester}_${payload.course_code.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const row: DbNursingInternalRow = {
+      ...payload,
+      id,
+      workspace_id: s.activeWorkspaceId,
+      updated_at: Date.now(),
+    };
+    upsertNursingInternalRow(row);
+    set((prev) => {
+      const idx = prev.nursingInternals.findIndex((r) => r.id === id);
+      const next = [...prev.nursingInternals];
+      if (idx >= 0) next[idx] = row;
+      else next.push(row);
+      return { nursingInternals: next };
+    });
+  },
+
+  updateNursingClinicalLog: (procedureId, patch) => {
+    const s = get();
+    const existing = s.nursingClinicalLogs.find(
+      (r) => r.workspace_id === s.activeWorkspaceId && r.procedure_id === procedureId,
+    );
+    if (!existing) return;
+    const nextRow: DbNursingClinicalLogRow = {
+      ...existing,
+      ...patch,
+      updated_at: Date.now(),
+    };
+    upsertNursingClinicalLogRow(nextRow);
+    set((prev) => ({
+      nursingClinicalLogs: prev.nursingClinicalLogs.map((r) =>
+        r.id === existing.id ? nextRow : r,
+      ),
+    }));
   },
 }));

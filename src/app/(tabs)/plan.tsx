@@ -27,9 +27,13 @@ import {
   PrimaryButton,
   Sheet,
   Stamp,
-  Tally,
   type TallyCellState,
 } from '../../components/primitives';
+import {
+  MangaHalftoneBand,
+  SkiaMasteryMatrix,
+  type MatrixCellItem,
+} from '../../components/manga/MangaPrimitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
@@ -451,6 +455,9 @@ export default function PlanScreen() {
                     <ChevronRight size={16} strokeWidth={2} color={t.inkMuted} />
                   </View>
                 </Pressable>
+                {isCleared ? (
+                  <MangaHalftoneBand color={t.actionFill} height={8} rows={2} opacity={0.14} />
+                ) : null}
 
                 {dayBlocks.length > 0 ? (
                   <View style={styles.dayItems}>
@@ -533,7 +540,16 @@ export default function PlanScreen() {
                 <Text style={[TYPE.body, { color: t.fg, marginBottom: 6 }]}>
                   {grp.subject}
                 </Text>
-                <Tally cells={grp.cells} cellSize={10} gap={3} />
+                <SkiaMasteryMatrix
+                  items={grp.cells.map((st, idx): MatrixCellItem => ({
+                    id: `${grp.subject}_${idx}`,
+                    label: `${grp.subject} #${idx + 1}`,
+                    state: st === 'done' ? 'done' : st === 'now' ? 'now' : 'todo',
+                  }))}
+                  columns={10}
+                  cellSize={14}
+                  gap={3}
+                />
               </View>
             </View>
           ))}

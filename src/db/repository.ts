@@ -49,6 +49,50 @@ export interface DbDrillSessionRow {
   input_mode: 'MCQ' | 'KEYPAD';
 }
 
+export interface DbExamMilestoneRow {
+  id: string;
+  workspace_id: string;
+  semester: number;
+  title: string;
+  kind: 'CLASS_TEST' | 'SESSIONAL_1' | 'SESSIONAL_2' | 'PRE_SEM' | 'END_SEM';
+  exam_date: string;
+  unit_topic_ids_json: string;
+  daily_mins: number;
+  status: 'ACTIVE' | 'DONE';
+  created_at: number;
+}
+
+export interface DbNursingInternalRow {
+  id: string;
+  workspace_id: string;
+  semester: number;
+  course_code: string;
+  subject_name: string;
+  attendance_pct: number;
+  assignments_score: number;
+  seminars_score: number;
+  project_score: number;
+  mandatory_module_score: number;
+  sessional1_score: number;
+  sessional2_score: number;
+  external_score: number | null;
+  updated_at: number;
+}
+
+export interface DbNursingClinicalLogRow {
+  id: string;
+  workspace_id: string;
+  semester: number;
+  procedure_id: string;
+  category: string;
+  title: string;
+  skill_lab_done: number;
+  clinical_done: number;
+  status: 'PENDING' | 'ASSISTED' | 'INDEPENDENT';
+  notes: string;
+  updated_at: number;
+}
+
 export interface DbCanonicalTopicRow {
   id: string;
   title: string;
@@ -292,6 +336,9 @@ export interface FullSqliteSnapshot {
   subjectConfigs?: DbSubjectConfigRow[];
   courseClasses?: DbCourseClassRow[];
   drillSessions?: DbDrillSessionRow[];
+  examMilestones?: DbExamMilestoneRow[];
+  nursingInternals?: DbNursingInternalRow[];
+  nursingClinicalLogs?: DbNursingClinicalLogRow[];
 }
 
 export function isDatabaseSeeded(): boolean {
@@ -568,6 +615,9 @@ export function loadFullSnapshot(): FullSqliteSnapshot {
     subjectConfigs: db.getAllSync<DbSubjectConfigRow>('SELECT * FROM subject_configs;'),
     courseClasses: db.getAllSync<DbCourseClassRow>('SELECT * FROM course_classes ORDER BY workspace_id ASC, subject_id ASC, class_number ASC;'),
     drillSessions: db.getAllSync<DbDrillSessionRow>('SELECT * FROM drill_sessions ORDER BY taken_at DESC;'),
+    examMilestones: db.getAllSync<DbExamMilestoneRow>('SELECT * FROM exam_milestones ORDER BY exam_date ASC;'),
+    nursingInternals: db.getAllSync<DbNursingInternalRow>('SELECT * FROM nursing_internals ORDER BY semester ASC, course_code ASC;'),
+    nursingClinicalLogs: db.getAllSync<DbNursingClinicalLogRow>('SELECT * FROM nursing_clinical_logs ORDER BY semester ASC, category ASC, procedure_id ASC;'),
   };
 }
 
@@ -1312,6 +1362,9 @@ export function loadFullBackupData() {
     subjectConfigs: snap.subjectConfigs ?? [],
     courseClasses: snap.courseClasses ?? [],
     drillSessions: snap.drillSessions ?? [],
+    examMilestones: snap.examMilestones ?? [],
+    nursingInternals: snap.nursingInternals ?? [],
+    nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
     pyqPacks: snap.pyqPacks ?? [],
     pyqPassages: snap.pyqPassages ?? [],
     pyqQuestions: (snap.pyqQuestions ?? []).map((q) => ({
@@ -1417,6 +1470,9 @@ export function deleteCustomWorkspaceCascade(workspaceId: string): void {
     db.runSync('DELETE FROM workspace_topics WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM subject_configs WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM course_classes WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM exam_milestones WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM nursing_internals WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM nursing_clinical_logs WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM workspaces WHERE id = ? AND COALESCE(is_custom, 0) = 1;', [workspaceId]);
   });
 }
@@ -1444,6 +1500,110 @@ export function insertDrillSessionRow(ds: DbDrillSessionRow): void {
 export function loadDrillSessions(): DbDrillSessionRow[] {
   const db = getDatabase();
   return db.getAllSync<DbDrillSessionRow>('SELECT * FROM drill_sessions ORDER BY taken_at DESC;');
+}
+
+export function upsertExamMilestoneRow(m: DbExamMilestoneRow): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR REPLACE INTO exam_milestones
+     (id, workspace_id, semester, title, kind, exam_date, unit_topic_ids_json, daily_mins, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      m.id,
+      m.workspace_id,
+      m.semester,
+      m.title,
+      m.kind,
+      m.exam_date,
+      m.unit_topic_ids_json,
+      m.daily_mins,
+      m.status,
+      m.created_at,
+    ],
+  );
+}
+
+export function deleteExamMilestoneRow(id: string): void {
+  const db = getDatabase();
+  db.runSync('DELETE FROM exam_milestones WHERE id = ?;', [id]);
+}
+
+export function upsertNursingInternalRow(n: DbNursingInternalRow): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR REPLACE INTO nursing_internals
+     (id, workspace_id, semester, course_code, subject_name, attendance_pct,
+      assignments_score, seminars_score, project_score, mandatory_module_score,
+      sessional1_score, sessional2_score, external_score, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      n.id,
+      n.workspace_id,
+      n.semester,
+      n.course_code,
+      n.subject_name,
+      n.attendance_pct,
+      n.assignments_score,
+      n.seminars_score,
+      n.project_score,
+      n.mandatory_module_score,
+      n.sessional1_score,
+      n.sessional2_score,
+      n.external_score,
+      n.updated_at,
+    ],
+  );
+}
+
+export function upsertNursingClinicalLogRow(cl: DbNursingClinicalLogRow): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR REPLACE INTO nursing_clinical_logs
+     (id, workspace_id, semester, procedure_id, category, title,
+      skill_lab_done, clinical_done, status, notes, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    [
+      cl.id,
+      cl.workspace_id,
+      cl.semester,
+      cl.procedure_id,
+      cl.category,
+      cl.title,
+      cl.skill_lab_done,
+      cl.clinical_done,
+      cl.status,
+      cl.notes,
+      cl.updated_at,
+    ],
+  );
+}
+
+export function upsertNursingClinicalLogBatch(rows: DbNursingClinicalLogRow[]): void {
+  if (rows.length === 0) return;
+  const db = getDatabase();
+  db.withTransactionSync(() => {
+    for (const cl of rows) {
+      db.runSync(
+        `INSERT OR IGNORE INTO nursing_clinical_logs
+         (id, workspace_id, semester, procedure_id, category, title,
+          skill_lab_done, clinical_done, status, notes, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          cl.id,
+          cl.workspace_id,
+          cl.semester,
+          cl.procedure_id,
+          cl.category,
+          cl.title,
+          cl.skill_lab_done,
+          cl.clinical_done,
+          cl.status,
+          cl.notes,
+          cl.updated_at,
+        ],
+      );
+    }
+  });
 }
 
 export function linkTopicToWorkspace(

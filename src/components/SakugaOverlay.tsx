@@ -14,15 +14,15 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { MangaHalftoneBand } from './manga/MangaPrimitives';
 import { useSakugaStore } from '../stores/useSakugaStore';
 import { FONTS, MOTION, RADIUS } from '../theme/tokens';
 
-const SPEEDLINE_COUNT = 24;
+const SPEEDLINE_COUNT = 28;
 
 /**
- * Global full-screen cel-ink overlay reserved strictly for DAY_CLEARED & MOCK_SUBMIT chops.
- * Row Cuts, class cell flashes, and drill tile stamps are drawn locally by their owning views
- * so they always contrast with the surface and never hide behind modals.
+ * Global full-screen cel-ink overlay reserved strictly for DAY_CLEARED & MOCK_SUBMIT hanko chops.
+ * Upgraded v7: double-bordered Japanese hanko seal + Skia halftone band + 3-frame cel speedlines.
  */
 export function SakugaOverlay() {
   const { width, height } = useWindowDimensions();
@@ -59,7 +59,7 @@ export function SakugaOverlay() {
   const isSuppressed = !sakugaEnabled || reducedMotion || sysReduced || zenDimActive;
 
   const stampOpacity = useSharedValue(0);
-  const stampScale = useSharedValue(1.35);
+  const stampScale = useSharedValue(1.4);
 
   useEffect(() => {
     if (!lastEvent || isSuppressed) return;
@@ -79,14 +79,14 @@ export function SakugaOverlay() {
     const color = lastEvent.kind === 'DAY_CLEARED' ? '#2B3FCB' : '#B4265A';
 
     setChopState({ text: label, color, speedFrame: 0 });
-    stampScale.value = 1.35;
+    stampScale.value = 1.4;
     stampOpacity.value = withSequence(
-      withTiming(1, { duration: 45 }),
+      withTiming(1, { duration: 40 }),
       withTiming(1, { duration: MOTION.chopInMs + MOTION.chopHoldMs }),
       withTiming(0, { duration: 120 }),
     );
     stampScale.value = withSequence(
-      withTiming(0.96, { duration: 110, easing: Easing.out(Easing.quad) }),
+      withTiming(0.95, { duration: 105, easing: Easing.out(Easing.quad) }),
       withTiming(1.0, { duration: 70, easing: Easing.out(Easing.quad) }),
     );
 
@@ -99,15 +99,15 @@ export function SakugaOverlay() {
   const cx = width / 2;
   const cy = height / 2;
   const edgeSpeedlines = useMemo(() => {
-    const outerR = Math.hypot(width, height) * 0.62;
-    const innerR = Math.min(width, height) * 0.38;
+    const outerR = Math.hypot(width, height) * 0.64;
+    const innerR = Math.min(width, height) * 0.34;
     return Array.from({ length: SPEEDLINE_COUNT }, (_, i) => {
       const ang = (i / SPEEDLINE_COUNT) * Math.PI * 2;
-      const jitter = (i % 3) * 0.04;
+      const jitter = (i % 3) * 0.035;
       return {
         p1: vec(cx + Math.cos(ang + jitter) * innerR, cy + Math.sin(ang + jitter) * innerR),
         p2: vec(cx + Math.cos(ang + jitter) * outerR, cy + Math.sin(ang + jitter) * outerR),
-        w: i % 2 === 0 ? 3.2 : 1.6,
+        w: i % 3 === 0 ? 3.8 : i % 2 === 0 ? 2.4 : 1.4,
       };
     });
   }, [width, height, cx, cy]);
@@ -125,7 +125,7 @@ export function SakugaOverlay() {
         {chopState.speedFrame >= 0 ? (
           <Group
             origin={vec(cx, cy)}
-            transform={[{ rotate: chopState.speedFrame * 0.06 }]}
+            transform={[{ rotate: chopState.speedFrame * 0.055 }]}
           >
             {edgeSpeedlines.map((ln, idx) =>
               (idx + chopState.speedFrame) % 2 === 0 ? (
@@ -145,12 +145,24 @@ export function SakugaOverlay() {
       <View style={styles.stampCenter} pointerEvents="none">
         <Animated.View
           style={[
-            styles.stampBox,
+            styles.stampOuter,
             { backgroundColor: chopState.color, borderColor: '#FFFFFF' },
             stampAnimStyle,
           ]}
         >
-          <Text style={styles.stampText}>{chopState.text}</Text>
+          <View style={styles.stampInner}>
+            <Text style={styles.stampEyebrow}>KUON · SEALED</Text>
+            <Text style={styles.stampText}>{chopState.text}</Text>
+            <MangaHalftoneBand
+              color="#FFFFFF"
+              height={10}
+              rows={2}
+              pitch={8}
+              maxRadius={1.8}
+              opacity={0.35}
+              style={styles.stampTone}
+            />
+          </View>
         </Animated.View>
       </View>
     </View>
@@ -174,16 +186,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stampBox: {
-    borderWidth: 2,
+  stampOuter: {
+    borderWidth: 3,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
+    padding: 4,
+  },
+  stampInner: {
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    paddingHorizontal: 22,
+    paddingTop: 8,
+    paddingBottom: 6,
+    alignItems: 'center',
+    minWidth: 220,
+  },
+  stampEyebrow: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    letterSpacing: 1.8,
+    color: 'rgba(255,255,255,0.88)',
+    marginBottom: 2,
   },
   stampText: {
     fontFamily: FONTS.condensed,
-    fontSize: 32,
+    fontSize: 34,
     letterSpacing: 1.8,
     color: '#FFFFFF',
+  },
+  stampTone: {
+    marginTop: 4,
   },
 });

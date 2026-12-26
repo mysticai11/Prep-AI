@@ -32,6 +32,12 @@ import {
   Segmented,
   type SegmentState,
 } from '../primitives';
+import {
+  pickAndCropAvatarPhoto,
+  PresetAvatarArt,
+  UserAvatar,
+} from '../profile/AvatarArtwork';
+import { AVATAR_PRESETS } from '../../core/profile';
 import { pickAndParseSyllabusFile } from '../../core/native/syllabusFilePicker';
 import {
   evaluateManualHorizon,
@@ -144,6 +150,8 @@ export function SetupWizardModal({
   const t = useTokens();
   const workspaces = useExamStore((s) => s.workspaces);
   const completeOnboardingWizard = useExamStore((s) => s.completeOnboardingWizard);
+  const userProfile = useExamStore((s) => s.userProfile);
+  const updateUserProfile = useExamStore((s) => s.updateUserProfile);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [goalName, setGoalName] = useState('');
@@ -226,6 +234,12 @@ export function SetupWizardModal({
 
   const applyTemplate = (tpl: UniversalTemplate) => {
     Haptics.selectionAsync().catch(() => undefined);
+    if (tpl.id === 'tpl_bsc_nursing_inc') {
+      useExamStore.getState().activateNursingWorkspace(3);
+      setShowTemplates(false);
+      onClose();
+      return;
+    }
     setSelectedTemplateId(tpl.id);
     setGoalName(tpl.name);
     setGoalCategory(tpl.goalCategory);
@@ -580,6 +594,59 @@ export function SetupWizardModal({
                 <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
                   Works for any exam, college semester, or skill — and you can combine tracks.
                 </Text>
+
+                {/* Compact Profile & Avatar Setup */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+                  <UserAvatar profile={userProfile} size={46} />
+                  <TextInput
+                    value={userProfile.displayName === 'Student' ? '' : userProfile.displayName}
+                    onChangeText={(txt) => updateUserProfile({ displayName: txt || 'Student' })}
+                    placeholder="Your name (optional)"
+                    placeholderTextColor={t.inkMuted}
+                    style={[
+                      styles.input,
+                      { flex: 1, borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                    ]}
+                  />
+                  <OutlineButton
+                    label="Photo"
+                    height={46}
+                    onPress={async () => {
+                      const res = await pickAndCropAvatarPhoto();
+                      if (res.status === 'ok') {
+                        updateUserProfile({ avatarKind: 'PHOTO', avatarPhotoUri: res.uri });
+                      } else if (res.status === 'denied') {
+                        showKuonAlert(
+                          'Photo permission needed',
+                          'Allow Photos access in Android Settings or pick a built-in avatar.',
+                        );
+                      }
+                    }}
+                  />
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+                  {AVATAR_PRESETS.map((p) => {
+                    const selected =
+                      userProfile.avatarKind === 'PRESET' && userProfile.avatarPresetId === p.id;
+                    return (
+                      <Pressable
+                        key={p.id}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => undefined);
+                          updateUserProfile({ avatarKind: 'PRESET', avatarPresetId: p.id });
+                        }}
+                        style={{
+                          padding: 2,
+                          borderWidth: 2,
+                          borderRadius: RADIUS.control,
+                          borderColor: selected ? t.actionFill : 'transparent',
+                        }}
+                      >
+                        <PresetAvatarArt presetId={p.id} size={36} />
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
 
                 <TextInput
                   value={goalName}

@@ -42,14 +42,26 @@ import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
+import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
+import { UserAvatar } from '../../components/profile/AvatarArtwork';
+import { ProfileCockpitModal } from '../../components/profile/ProfileCockpitModal';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
 import {
   previewBackupPayload,
   type BackupPreviewSummary,
 } from '../../core/backup/sqliteBackup';
 import { computeBlockLiveProgress } from '../../core/dayScale';
-import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
-import { auditSyllabusCoverage, parseStringList } from '../../core/trustAudit';
+import { router } from 'expo-router';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
+import {
+  computeMilestoneProgress,
+  MILESTONE_KIND_LABELS,
+} from '../../core/nursing/examSlicer';
+import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import { auditSyllabusCoverage, computeTopicProgress, parseStringList } from '../../core/trustAudit';
 import { setPref, type DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
@@ -97,6 +109,7 @@ export default function TodayScreen() {
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
+  const examMilestones = useExamStore((s) => s.examMilestones);
 
   const setTheme = useExamStore((s) => s.setTheme);
   const setActiveWorkspace = useExamStore((s) => s.setActiveWorkspace);
@@ -113,6 +126,7 @@ export default function TodayScreen() {
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
   const openSetupWizard = useExamStore((s) => s.openSetupWizard);
+  const userProfile = useExamStore((s) => s.userProfile);
 
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
   const sfxEnabled = useSakugaStore((s) => s.sfxEnabled);
@@ -140,6 +154,8 @@ export default function TodayScreen() {
   const [showImport, setShowImport] = useState(false);
   const [showTypingLog, setShowTypingLog] = useState(false);
   const [showExamSheet, setShowExamSheet] = useState(false);
+  const [showProfileCockpit, setShowProfileCockpit] = useState(false);
+  const [showMicroTarget, setShowMicroTarget] = useState(false);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
@@ -393,23 +409,37 @@ export default function TodayScreen() {
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
-      {/* Top Bar */}
+      {/* Clean 2-Line Top Bar (zero workspace name truncation) */}
       <View style={[styles.masthead, { borderBottomColor: t.hairline }]}>
-        <Text style={[TYPE.wordmark, { color: t.fg }]}>KUON</Text>
+        <Pressable
+          onPress={() => setShowProfileCockpit(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile and progress"
+          hitSlop={6}
+        >
+          <UserAvatar profile={userProfile} size={36} />
+        </Pressable>
 
         <Pressable
           onPress={() => setShowSwitcher(true)}
           accessibilityRole="button"
-          accessibilityLabel="Switch syllabus"
+          accessibilityLabel={`Switch syllabus. Active: ${ws?.name ?? 'My syllabus'}`}
           style={styles.wsBtn}
         >
-          {audit.isVerifiedByUser ? (
-            <ShieldCheck size={15} strokeWidth={2} color={t.actionText} />
-          ) : null}
-          <Text numberOfLines={1} style={[styles.wsBtnText, { color: t.inkMuted }]}>
-            {ws?.name ?? 'My syllabus'}
-          </Text>
-          <ChevronDown size={15} strokeWidth={2} color={t.inkMuted} />
+          <View style={styles.flex1}>
+            <Text style={[TYPE.wordmark, { color: t.fg, fontSize: 18, lineHeight: 20 }]}>
+              KUON
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {audit.isVerifiedByUser ? (
+                <ShieldCheck size={12} strokeWidth={2.2} color={t.actionText} />
+              ) : null}
+              <Text style={[TYPE.meta, { color: t.inkMuted, fontSize: 12, lineHeight: 15, flexShrink: 1 }]}>
+                {ws?.name ?? 'My syllabus'}
+              </Text>
+              <ChevronDown size={13} strokeWidth={2.2} color={t.inkMuted} />
+            </View>
+          </View>
         </Pressable>
 
         <Pressable
@@ -474,6 +504,101 @@ export default function TodayScreen() {
           <ProgressSegments states={segmentStates} height={6} />
         </View>
       ) : null}
+
+      {/* Horizon Quick-Strip: Today | Tomorrow | This Week */}
+      {(() => {
+        const wsBlocksNow = studyBlocks.filter((b) => b.workspace_id === activeWorkspaceId);
+        const tCount = wsBlocksNow.filter((b) => b.day_index === todayDayIndex && b.status !== 'DONE').length;
+        const tmCount = wsBlocksNow.filter((b) => b.day_index === todayDayIndex + 1 && b.status !== 'DONE').length;
+        const wkCount = wsBlocksNow.filter(
+          (b) => b.day_index >= todayDayIndex && b.day_index <= todayDayIndex + 6 && b.status !== 'DONE',
+        ).length;
+        const isTodaySel = selectedDayIndex === todayDayIndex;
+        const isTomorrowSel = selectedDayIndex === todayDayIndex + 1;
+        return (
+          <View style={[styles.horizonBar, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+            <Pressable
+              onPress={() => setSelectedDayIndex(todayDayIndex)}
+              style={[
+                styles.horizonCell,
+                { borderRightColor: t.hairline, backgroundColor: isTodaySel ? t.bg : t.plane },
+              ]}
+            >
+              <Text style={[TYPE.label, { color: isTodaySel ? t.actionText : t.inkMuted, fontSize: 10.5 }]}>
+                TODAY · {tCount}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSelectedDayIndex(todayDayIndex + 1)}
+              style={[
+                styles.horizonCell,
+                { borderRightColor: t.hairline, backgroundColor: isTomorrowSel ? t.bg : t.plane },
+              ]}
+            >
+              <Text style={[TYPE.label, { color: isTomorrowSel ? t.actionText : t.inkMuted, fontSize: 10.5 }]}>
+                TOMORROW · {tmCount}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/(tabs)/plan')}
+              style={[styles.horizonCell, { borderRightWidth: 0 }]}
+            >
+              <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10.5 }]}>
+                THIS WEEK · {wkCount}
+              </Text>
+            </Pressable>
+          </View>
+        );
+      })()}
+
+      {/* Active Nursing Test / Pre-Sem Countdown Strip */}
+      {(() => {
+        const wsObj = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+        const prof = parseWorkspaceProfile(wsObj?.profile_json, wsObj?.typing_benchmark_wpm);
+        if (!isNursingWorkspaceProfile(prof) || prof.enableNursingTestSlicer === false) return null;
+        const activeSem = prof.nursingSemester ?? 3;
+        const todayIsoNow = getLogicalStudyDate(Date.now());
+        const upcoming = examMilestones
+          .filter((m) => m.workspace_id === activeWorkspaceId && m.semester === activeSem && m.status === 'ACTIVE')
+          .sort((a, b) => a.exam_date.localeCompare(b.exam_date))[0];
+        if (!upcoming) return null;
+        const dLeft = diffDays(todayIsoNow as StudyDate, upcoming.exam_date as StudyDate);
+        const unitIds = parseStringList(upcoming.unit_topic_ids_json);
+        const topicRefs = canonicalTopics.map((ct) => {
+          const p = computeTopicProgress(ct);
+          return {
+            id: ct.id,
+            subject: ct.subject,
+            title: ct.title,
+            estHours: ct.est_hours,
+            isDone: p.isStrictlyDone,
+            doneSubtopics: p.doneSubtopics,
+            totalSubtopics: p.totalSubtopics,
+          };
+        });
+        const prog = computeMilestoneProgress(unitIds, topicRefs);
+        return (
+          <Pressable
+            onPress={() => router.push('/(tabs)/drills')}
+            accessibilityRole="button"
+            style={[
+              styles.overdueStrip,
+              {
+                backgroundColor: t.plane,
+                borderLeftColor: dLeft <= 3 ? t.nowFill : t.actionFill,
+                borderTopColor: t.hairline,
+                borderBottomColor: t.hairline,
+              },
+            ]}
+          >
+            <Text style={[TYPE.label, { color: dLeft <= 3 ? t.nowText : t.actionText, flex: 1 }]}>
+              {MILESTONE_KIND_LABELS[upcoming.kind]} · {upcoming.title.toUpperCase()} ·{' '}
+              {dLeft >= 0 ? `D−${dLeft}` : 'TODAY'} · {prog.doneUnits}/{prog.totalUnits} UNITS
+            </Text>
+            <ChevronRight size={16} strokeWidth={2.2} color={t.inkMuted} />
+          </Pressable>
+        );
+      })()}
 
       {/* Rose Overdue Strip */}
       {audit.overdueBlocks.length > 0 ? (
@@ -617,17 +742,19 @@ export default function TodayScreen() {
         ]}
       >
         <Pressable
-          onPress={() => setShowPickFromSyllabus(true)}
+          onPress={() => setShowMicroTarget(true)}
           accessibilityRole="button"
+          accessibilityLabel="Plan from syllabus"
           style={styles.utilBtn}
         >
           <Plus size={16} strokeWidth={2.2} color={t.actionText} />
-          <Text style={[TYPE.label, { color: t.actionText }]}>FROM SYLLABUS</Text>
+          <Text style={[TYPE.label, { color: t.actionText }]}>PLAN FROM SYLLABUS</Text>
         </Pressable>
         <View style={[styles.utilDivider, { backgroundColor: t.hairline }]} />
         <Pressable
           onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
           accessibilityRole="button"
+          accessibilityLabel="Add quick custom task"
           style={styles.utilBtn}
         >
           <Plus size={16} strokeWidth={2.2} color={t.fg} />
@@ -765,6 +892,28 @@ export default function TodayScreen() {
               })}
             </View>
           ) : null}
+
+          <Pressable
+            onPress={() => {
+              useExamStore.getState().activateNursingWorkspace(3);
+              setShowSwitcher(false);
+            }}
+            style={[
+              styles.wsRow,
+              {
+                borderBottomColor: t.hairline,
+                backgroundColor: activeWorkspaceId === 'bsc_nursing_inc' ? t.plane : t.bg,
+              },
+            ]}
+          >
+            <ShieldCheck size={15} strokeWidth={2} color={t.nowText} />
+            <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>
+              B.Sc. Nursing (INC / JU · Sem III)
+            </Text>
+            <Text style={[TYPE.label, { color: t.nowText }]}>
+              ALL 8 SEMS
+            </Text>
+          </Pressable>
 
           <Pressable
             onPress={() => setShowTemplates((v) => !v)}
@@ -1060,6 +1209,8 @@ export default function TodayScreen() {
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
       <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
       <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
+      <ProfileCockpitModal visible={showProfileCockpit} onClose={() => setShowProfileCockpit(false)} />
+      <MicroTargetSearchModal visible={showMicroTarget} onClose={() => setShowMicroTarget(false)} />
     </SafeAreaView>
   );
 }
@@ -1072,7 +1223,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: GRID.outerMargin,
-    height: 52,
+    paddingVertical: 8,
+    minHeight: 58,
     borderBottomWidth: GRID.ruleHair,
   },
   wsBtn: {
@@ -1155,7 +1307,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderTopWidth: GRID.ruleThick,
-    height: 52,
+    minHeight: 52,
   },
   utilBtn: {
     flex: 1,
@@ -1168,6 +1320,19 @@ const styles = StyleSheet.create({
   utilDivider: {
     width: GRID.ruleThick,
     height: 24,
+  },
+  horizonBar: {
+    flexDirection: 'row',
+    borderBottomWidth: GRID.ruleHair,
+    marginTop: 8,
+  },
+  horizonCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    paddingVertical: 8,
+    borderRightWidth: GRID.ruleHair,
   },
   sheetBody: {
     padding: GRID.outerMargin,

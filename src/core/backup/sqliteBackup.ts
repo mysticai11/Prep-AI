@@ -10,6 +10,8 @@ export const USER_PREF_KEYS = [
   'sfx_enabled',
   'sakuga_enabled',
   'onboarding_completed',
+  'timer_instrument',
+  'user_profile_json',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
@@ -282,6 +284,50 @@ const BlackbookProgressSchema = z.object({
 
 export type BlackbookProgressRow = z.infer<typeof BlackbookProgressSchema>;
 
+const ExamMilestoneSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  semester: z.number().int().min(1).max(8).optional().default(1),
+  title: z.string().min(1),
+  kind: z.enum(['CLASS_TEST', 'SESSIONAL_1', 'SESSIONAL_2', 'PRE_SEM', 'END_SEM']).optional().default('CLASS_TEST'),
+  exam_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  unit_topic_ids_json: z.string().optional().default('[]'),
+  daily_mins: z.number().int().min(15).optional().default(120),
+  status: z.enum(['ACTIVE', 'DONE']).optional().default('ACTIVE'),
+  created_at: z.number().finite(),
+});
+
+const NursingInternalSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  semester: z.number().int().min(1).max(8),
+  course_code: z.string().min(1),
+  subject_name: z.string().min(1),
+  attendance_pct: z.number().finite().min(0).max(100).optional().default(85),
+  assignments_score: z.number().finite().min(0).max(10).optional().default(0),
+  seminars_score: z.number().finite().min(0).max(12).optional().default(0),
+  project_score: z.number().finite().min(0).max(6).optional().default(0),
+  mandatory_module_score: z.number().finite().min(0).max(10).optional().default(0),
+  sessional1_score: z.number().finite().min(0).max(30).optional().default(0),
+  sessional2_score: z.number().finite().min(0).max(30).optional().default(0),
+  external_score: NullableNumber,
+  updated_at: z.number().finite(),
+});
+
+const NursingClinicalLogSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  semester: z.number().int().min(1).max(8),
+  procedure_id: z.string().min(1),
+  category: z.string().min(1),
+  title: z.string().min(1),
+  skill_lab_done: z.number().int().min(0).max(1).optional().default(0),
+  clinical_done: z.number().int().min(0).max(1).optional().default(0),
+  status: z.enum(['PENDING', 'ASSISTED', 'INDEPENDENT']).optional().default('PENDING'),
+  notes: z.string().optional().default(''),
+  updated_at: z.number().finite(),
+});
+
 const BackupSnapshotSchema = z.object({
   workspaces: z.array(WorkspaceSchema).min(1),
   canonicalTopics: z.array(CanonicalTopicSchema),
@@ -296,6 +342,9 @@ const BackupSnapshotSchema = z.object({
   subjectConfigs: z.array(SubjectConfigSchema).optional().default([]),
   courseClasses: z.array(CourseClassSchema).optional().default([]),
   drillSessions: z.array(DrillSessionSchema).optional().default([]),
+  examMilestones: z.array(ExamMilestoneSchema).optional().default([]),
+  nursingInternals: z.array(NursingInternalSchema).optional().default([]),
+  nursingClinicalLogs: z.array(NursingClinicalLogSchema).optional().default([]),
   pyqPacks: z.array(PyqPackSchema).optional(),
   pyqPassages: z.array(PyqPassageSchema).optional(),
   pyqQuestions: z.array(PyqQuestionSchema).optional(),
@@ -326,6 +375,9 @@ export interface NormalizedBackupData {
   subjectConfigs: Array<z.infer<typeof SubjectConfigSchema>>;
   courseClasses: Array<z.infer<typeof CourseClassSchema>>;
   drillSessions: Array<z.infer<typeof DrillSessionSchema>>;
+  examMilestones: Array<z.infer<typeof ExamMilestoneSchema>>;
+  nursingInternals: Array<z.infer<typeof NursingInternalSchema>>;
+  nursingClinicalLogs: Array<z.infer<typeof NursingClinicalLogSchema>>;
   hasPyqTables: boolean;
   pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
   pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
@@ -361,6 +413,9 @@ export function buildSqliteBackupJson(snapshot: {
   subjectConfigs: NormalizedBackupData['subjectConfigs'];
   courseClasses: NormalizedBackupData['courseClasses'];
   drillSessions?: NormalizedBackupData['drillSessions'];
+  examMilestones?: NormalizedBackupData['examMilestones'];
+  nursingInternals?: NormalizedBackupData['nursingInternals'];
+  nursingClinicalLogs?: NormalizedBackupData['nursingClinicalLogs'];
   pyqPacks: NormalizedBackupData['pyqPacks'];
   pyqPassages: NormalizedBackupData['pyqPassages'];
   pyqQuestions: NormalizedBackupData['pyqQuestions'];
@@ -376,6 +431,9 @@ export function buildSqliteBackupJson(snapshot: {
       snapshot: {
         ...snapshot,
         drillSessions: snapshot.drillSessions ?? [],
+        examMilestones: snapshot.examMilestones ?? [],
+        nursingInternals: snapshot.nursingInternals ?? [],
+        nursingClinicalLogs: snapshot.nursingClinicalLogs ?? [],
         userPrefs: filterUserPrefs(snapshot.userPrefs),
       },
     },
@@ -431,6 +489,9 @@ export function parseSqliteBackupJson(raw: string):
       subjectConfigs: snapshot.subjectConfigs,
       courseClasses: snapshot.courseClasses,
       drillSessions: snapshot.drillSessions,
+      examMilestones: snapshot.examMilestones,
+      nursingInternals: snapshot.nursingInternals,
+      nursingClinicalLogs: snapshot.nursingClinicalLogs,
       hasPyqTables,
       pyqPacks: snapshot.pyqPacks ?? [],
       pyqPassages: snapshot.pyqPassages ?? [],
@@ -474,6 +535,9 @@ export function executeAtomicRestore(
       DELETE FROM subject_configs;
       DELETE FROM course_classes;
       DELETE FROM drill_sessions;
+      DELETE FROM exam_milestones;
+      DELETE FROM nursing_internals;
+      DELETE FROM nursing_clinical_logs;
     `);
 
     if (data.hasPyqTables) {
@@ -826,6 +890,74 @@ export function executeAtomicRestore(
           [bp.pass_level, bp.reviewed_count, bp.last_reviewed_at, bp.id],
         );
       }
+    }
+
+    for (const m of data.examMilestones) {
+      db.runSync(
+        `INSERT INTO exam_milestones
+         (id, workspace_id, semester, title, kind, exam_date, unit_topic_ids_json, daily_mins, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          m.id,
+          m.workspace_id,
+          m.semester,
+          m.title,
+          m.kind,
+          m.exam_date,
+          m.unit_topic_ids_json,
+          m.daily_mins,
+          m.status,
+          m.created_at,
+        ],
+      );
+    }
+
+    for (const n of data.nursingInternals) {
+      db.runSync(
+        `INSERT INTO nursing_internals
+         (id, workspace_id, semester, course_code, subject_name, attendance_pct,
+          assignments_score, seminars_score, project_score, mandatory_module_score,
+          sessional1_score, sessional2_score, external_score, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          n.id,
+          n.workspace_id,
+          n.semester,
+          n.course_code,
+          n.subject_name,
+          n.attendance_pct,
+          n.assignments_score,
+          n.seminars_score,
+          n.project_score,
+          n.mandatory_module_score,
+          n.sessional1_score,
+          n.sessional2_score,
+          n.external_score,
+          n.updated_at,
+        ],
+      );
+    }
+
+    for (const cl of data.nursingClinicalLogs) {
+      db.runSync(
+        `INSERT INTO nursing_clinical_logs
+         (id, workspace_id, semester, procedure_id, category, title,
+          skill_lab_done, clinical_done, status, notes, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          cl.id,
+          cl.workspace_id,
+          cl.semester,
+          cl.procedure_id,
+          cl.category,
+          cl.title,
+          cl.skill_lab_done,
+          cl.clinical_done,
+          cl.status,
+          cl.notes,
+          cl.updated_at,
+        ],
+      );
     }
 
     for (const [k, v] of Object.entries(data.userPrefs)) {

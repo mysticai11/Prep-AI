@@ -1,10 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Tabs } from 'expo-router';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { BookOpen, CalendarRange, CheckSquare, Pause, Play, Zap } from 'lucide-react-native';
+import {
+  BookOpen,
+  CalendarRange,
+  CheckSquare,
+  GraduationCap,
+  Pause,
+  Play,
+  Zap,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
 import { computeDisplaySec, formatTimerMmSs } from '../../core/timerEngine';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
@@ -12,6 +30,10 @@ import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, TYPE } from '../../theme/tokens';
 
 const TAB_ORDER = ['index', 'plan', 'subjects', 'drills'] as const;
+
+type KuonTabBarProps = Parameters<
+  NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
+>[0];
 
 function RunningTimerBar({ onOpen, bottomOffset }: { onOpen: () => void; bottomOffset: number }) {
   const t = useTokens();
@@ -72,14 +94,143 @@ function RunningTimerBar({ onOpen, bottomOffset }: { onOpen: () => void; bottomO
   );
 }
 
-export default function TabsLayout() {
+/**
+ * Custom Swiss + Editorial Manga tab bar with a spring-gliding 3dp Cobalt ink indicator.
+ */
+function KuonGlidingTabBar({
+  state,
+  tab4Label,
+  isNursing,
+}: KuonTabBarProps & { tab4Label: string; isNursing: boolean }) {
+  const { router: navRouter } = require('expo-router') as typeof import('expo-router');
   const t = useTokens();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const sysReduced = useReducedMotion();
+  const reducedPref = useSakugaStore((s) => s.reducedMotion);
+  const reduced = Boolean(sysReduced || reducedPref);
+
+  const visibleRoutes = state.routes.filter((r) =>
+    (TAB_ORDER as readonly string[]).includes(r.name),
+  );
+  const activeRouteName = state.routes[state.index]?.name ?? 'index';
+  const activeIdx = Math.max(
+    0,
+    visibleRoutes.findIndex((r) => r.name === activeRouteName),
+  );
+
+  const tabWidth = width / Math.max(1, visibleRoutes.length);
+  const barX = useSharedValue(activeIdx * tabWidth);
+
+  useEffect(() => {
+    const target = activeIdx * tabWidth;
+    if (reduced) {
+      barX.value = target;
+    } else {
+      barX.value = withSpring(target, { damping: 20, stiffness: 260, mass: 0.7 });
+    }
+  }, [activeIdx, tabWidth, reduced, barX]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: barX.value }],
+    width: tabWidth,
+  }));
+
+  return (
+    <View
+      style={[
+        styles.tabBarRoot,
+        {
+          backgroundColor: t.bg,
+          borderTopColor: t.fg,
+          paddingBottom: Math.max(8, insets.bottom),
+          height: 62 + insets.bottom,
+        },
+      ]}
+    >
+      {/* Gliding solid Cobalt ink bar */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.glideBar,
+          { backgroundColor: t.actionFill },
+          indicatorStyle,
+        ]}
+      />
+      {visibleRoutes.map((route) => {
+        const focused = route.name === activeRouteName;
+        const color = focused ? t.actionText : t.inkMuted;
+        const label =
+          route.name === 'index'
+            ? 'Today'
+            : route.name === 'plan'
+              ? 'Plan'
+              : route.name === 'subjects'
+                ? 'Syllabus'
+                : tab4Label;
+
+        const renderIcon = () => {
+          if (route.name === 'index') return <CheckSquare size={19} strokeWidth={focused ? 2.3 : 1.9} color={color} />;
+          if (route.name === 'plan') return <CalendarRange size={19} strokeWidth={focused ? 2.3 : 1.9} color={color} />;
+          if (route.name === 'subjects') return <BookOpen size={19} strokeWidth={focused ? 2.3 : 1.9} color={color} />;
+          if (isNursing) return <GraduationCap size={20} strokeWidth={focused ? 2.3 : 1.9} color={color} />;
+          return <Zap size={19} strokeWidth={focused ? 2.3 : 1.9} color={color} />;
+        };
+
+        const onPress = () => {
+          if (!focused) {
+            const path =
+              route.name === 'index'
+                ? '/'
+                : route.name === 'plan'
+                  ? '/plan'
+                  : route.name === 'subjects'
+                    ? '/subjects'
+                    : '/drills';
+            navRouter.navigate(path);
+          }
+        };
+
+        return (
+          <Pressable
+            key={route.key}
+            onPress={onPress}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: focused }}
+            style={styles.tabItem}
+          >
+            {renderIcon()}
+            <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const trigger = useSakugaStore((s) => s.trigger);
   const banner = useExamStore((s) => s.activeTimerBanner);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
+  const workspaces = useExamStore((s) => s.workspaces);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const prevIdx = useRef(0);
   const [showResumeModal, setShowResumeModal] = useState(false);
+
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const profile = useMemo(
+    () => parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm),
+    [activeWs?.profile_json, activeWs?.typing_benchmark_wpm],
+  );
+  const isNursing = isNursingWorkspaceProfile(profile);
+  const tab4Label = isNursing
+    ? 'Nursing'
+    : profile.enableSpeedDrills
+      ? 'Drills'
+      : 'Practice';
 
   const onTabFocus = (name: (typeof TAB_ORDER)[number]) => {
     const nextIdx = TAB_ORDER.indexOf(name);
@@ -99,58 +250,37 @@ export default function TabsLayout() {
     <View style={styles.root}>
       <View style={styles.root}>
         <Tabs
+          tabBar={(props) => (
+            <KuonGlidingTabBar
+              {...props}
+              tab4Label={tab4Label}
+              isNursing={isNursing}
+            />
+          )}
           screenOptions={{
             headerShown: false,
             animation: 'none',
-            tabBarActiveTintColor: t.actionText,
-            tabBarInactiveTintColor: t.inkMuted,
-            tabBarStyle: {
-              backgroundColor: t.bg,
-              borderTopColor: t.fg,
-              borderTopWidth: GRID.ruleThick,
-              height: 62 + insets.bottom,
-              paddingTop: 7,
-              paddingBottom: Math.max(8, insets.bottom),
-            },
-            tabBarLabelStyle: {
-              fontFamily: FONTS.bold,
-              fontSize: 11.5,
-              letterSpacing: 0.6,
-              textTransform: 'uppercase',
-            },
           }}
         >
           <Tabs.Screen
             name="index"
             listeners={{ focus: () => onTabFocus('index') }}
-            options={{
-              title: 'Today',
-              tabBarIcon: ({ color }) => <CheckSquare size={19} strokeWidth={2} color={color} />,
-            }}
+            options={{ title: 'Today' }}
           />
           <Tabs.Screen
             name="plan"
             listeners={{ focus: () => onTabFocus('plan') }}
-            options={{
-              title: 'Plan',
-              tabBarIcon: ({ color }) => <CalendarRange size={19} strokeWidth={2} color={color} />,
-            }}
+            options={{ title: 'Plan' }}
           />
           <Tabs.Screen
             name="subjects"
             listeners={{ focus: () => onTabFocus('subjects') }}
-            options={{
-              title: 'Syllabus',
-              tabBarIcon: ({ color }) => <BookOpen size={19} strokeWidth={2} color={color} />,
-            }}
+            options={{ title: 'Syllabus' }}
           />
           <Tabs.Screen
             name="drills"
             listeners={{ focus: () => onTabFocus('drills') }}
-            options={{
-              title: 'Drills',
-              tabBarIcon: ({ color }) => <Zap size={19} strokeWidth={2} color={color} />,
-            }}
+            options={{ title: tab4Label }}
           />
           <Tabs.Screen name="scores" options={{ href: null }} />
         </Tabs>
@@ -172,6 +302,30 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  tabBarRoot: {
+    flexDirection: 'row',
+    borderTopWidth: GRID.ruleThick,
+    paddingTop: 8,
+    position: 'relative',
+  },
+  glideBar: {
+    position: 'absolute',
+    top: -1.5,
+    left: 0,
+    height: 3.5,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  tabLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
   timerBar: {
     position: 'absolute',
     left: 0,
@@ -180,7 +334,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: GRID.outerMargin,
-    height: 46,
+    paddingVertical: 10,
     borderTopWidth: GRID.ruleThick,
   },
 });

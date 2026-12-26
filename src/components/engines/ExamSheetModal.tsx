@@ -7,6 +7,13 @@ import * as Sharing from 'expo-sharing';
 import * as Haptics from 'expo-haptics';
 import { Check, Share2, X } from 'lucide-react-native';
 import { PrimaryButton, Segmented } from '../primitives';
+import { MangaFrame, MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { PandaMicroMark } from '../profile/AvatarArtwork';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
+import { getNursingSubtleColophon } from '../../core/profile';
 import {
   buildExamSheetModel,
   computeStrokeWidthPx,
@@ -166,20 +173,22 @@ export function ExamSheetModal({
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
-          <View
-            ref={posterRef}
-            collapsable={false}
-            style={[
-              styles.poster,
-              {
-                backgroundColor: pt.bg,
-                borderColor: pt.fg,
-              },
-            ]}
-          >
-            {/* Masthead */}
-            <View style={[styles.posterTopRule, { backgroundColor: pt.actionFill }]} />
-            <View style={styles.posterMasthead}>
+          <MangaFrame borderColor={pt.fg} tickColor={pt.actionFill}>
+            <View
+              ref={posterRef}
+              collapsable={false}
+              style={[
+                styles.poster,
+                {
+                  backgroundColor: pt.bg,
+                  borderColor: pt.fg,
+                },
+              ]}
+            >
+              {/* Masthead */}
+              <View style={[styles.posterTopRule, { backgroundColor: pt.actionFill }]} />
+              <MangaHalftoneBand color={pt.actionFill} height={12} rows={2} opacity={0.2} />
+              <View style={styles.posterMasthead}>
               <View style={styles.mastheadRow}>
                 <Text style={[styles.wordmark, { color: pt.fg }]}>KUON</Text>
                 <Text style={[TYPE.label, { color: pt.actionText }]}>EXAM SHEET</Text>
@@ -334,11 +343,25 @@ export function ExamSheetModal({
               <Text style={[TYPE.label, { color: pt.inkMuted, fontSize: 10 }]}>
                 SYLLABUS {model.topicsDone}/{model.topicsTotal}
               </Text>
-              <Text style={[TYPE.label, { color: pt.inkMuted, fontSize: 10 }]}>
-                KUON · {model.generatedDateIso}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                {isNursingWorkspaceProfile(
+                  parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
+                ) ? (
+                  <>
+                    <PandaMicroMark size={11} color={pt.inkMuted} />
+                    <Text style={[TYPE.label, { color: pt.inkMuted, fontSize: 10 }]}>
+                      {getNursingSubtleColophon(todayIso).serial}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={[TYPE.label, { color: pt.inkMuted, fontSize: 10 }]}>
+                    KUON · {model.generatedDateIso}
+                  </Text>
+                )}
+              </View>
             </View>
-          </View>
+            </View>
+          </MangaFrame>
         </ScrollView>
 
         <View style={[styles.footer, { borderTopColor: t.fg, backgroundColor: t.bg }]}>

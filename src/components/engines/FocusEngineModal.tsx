@@ -14,14 +14,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
-import { Check, Moon, Pause, Play, RotateCcw, X } from 'lucide-react-native';
+import { Check, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react-native';
 import {
   OutlineButton,
   PrimaryButton,
-  SectionRule,
   Segmented,
+  Sheet,
 } from '../primitives';
 import { DrainingClockStage } from './DrainingClockStage';
+import { ChronoDialStage } from './ChronoDialStage';
 import { computeDrainingInkRatio } from '../../core/dayScale';
 import {
   canChangePreset,
@@ -41,16 +42,17 @@ import {
 } from '../../core/native/timerNotifications';
 import { getPref, setPref, type DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
-import { useSakugaStore } from '../../stores/useSakugaStore';
+import { useSakugaStore, type TimerInstrument } from '../../stores/useSakugaStore';
 import { ThemeProvider, useTokens } from '../../theme/ThemeProvider';
 import { AMOLED_SWISS, GRID, MOTION, RADIUS, TYPE } from '../../theme/tokens';
 
 const PRESET_MINS = [15, 25, 45, 60] as const;
 const ACTIVE_TIMER_KEY = 'active_timer_json';
 
-const MODE_OPTIONS: ReadonlyArray<{ value: TimerMode; label: string }> = [
-  { value: 'COUNTDOWN', label: 'TIMER' },
-  { value: 'STOPWATCH', label: 'STOPWATCH' },
+const INSTRUMENT_OPTIONS: ReadonlyArray<{ value: TimerInstrument; label: string }> = [
+  { value: 'VESSEL', label: 'VESSEL' },
+  { value: 'CHRONO', label: 'CHRONO' },
+  { value: 'ZEN', label: 'ZEN' },
 ];
 
 function KeepAwakeActive() {
@@ -106,11 +108,13 @@ export function FocusEngineModal({
   const setZenDimActive = useSakugaStore((s) => s.setZenDimActive);
   const drainingClockEnabled = useSakugaStore((s) => s.drainingClockEnabled);
   const drainingClockEdge = useSakugaStore((s) => s.drainingClockEdge);
-  const setDrainingClockEdge = useSakugaStore((s) => s.setDrainingClockEdge);
+  const timerInstrument = useSakugaStore((s) => s.timerInstrument);
+  const setTimerInstrument = useSakugaStore((s) => s.setTimerInstrument);
   const reducedMotionPref = useSakugaStore((s) => s.reducedMotion);
 
   const [zenDim, setZenDim] = useState(false);
   const [zenControlsDimmed, setZenControlsDimmed] = useState(false);
+  const [showChecklistSheet, setShowChecklistSheet] = useState(false);
   const zenIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [activeBlock, setActiveBlock] = useState<DbStudyBlockRow | null>(block);
@@ -643,26 +647,22 @@ export function FocusEngineModal({
           </Pressable>
         ) : (
           <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
+            {/* Top hardware bar: instrument switch + mode + close */}
             <View style={[styles.header, { borderBottomColor: t.hairline }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <OutlineButton
-                  label="Zen"
-                  height={40}
-                  icon={<Moon size={15} strokeWidth={2} color={t.fg} />}
-                  onPress={() => setZenDim(true)}
-                />
-                {drainingClockEnabled ? (
-                  <OutlineButton
-                    label={drainingClockEdge === 'HAND_CUT' ? 'Hand-cut' : 'Straight'}
-                    height={40}
-                    variant="action"
-                    onPress={() =>
-                      setDrainingClockEdge(
-                        drainingClockEdge === 'HAND_CUT' ? 'STRAIGHT' : 'HAND_CUT',
-                      )
+              <View style={styles.headerInstWrap}>
+                <Segmented
+                  options={INSTRUMENT_OPTIONS}
+                  value={zenDim ? 'ZEN' : timerInstrument}
+                  onChange={(val) => {
+                    Haptics.selectionAsync().catch(() => undefined);
+                    if (val === 'ZEN') {
+                      setZenDim(true);
+                    } else {
+                      setZenDim(false);
+                      setTimerInstrument(val);
                     }
-                  />
-                ) : null}
+                  }}
+                />
               </View>
               <Pressable
                 onPress={confirmExit}
@@ -674,68 +674,66 @@ export function FocusEngineModal({
               </Pressable>
             </View>
 
-            <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-              <Segmented
-                options={MODE_OPTIONS}
-                value={snap.mode}
-                onChange={handleSelectMode}
-              />
-
-              {inlineNotice ? (
-                <View
-                  style={[
-                    styles.noticeBar,
-                    { backgroundColor: t.plane, borderLeftColor: t.nowFill },
-                  ]}
-                >
-                  <Text style={[TYPE.label, { color: t.fg }]}>{inlineNotice}</Text>
-                </View>
-              ) : null}
-
-              {preResetSnap ? (
-                <View
-                  style={[
-                    styles.undoBar,
-                    { backgroundColor: t.fg, borderColor: t.fg },
-                  ]}
-                >
-                  <Text style={[TYPE.label, { color: t.bg, flex: 1 }]}>
-                    RESET {formatTimerMmSs(computeElapsedSec(preResetSnap, nowMs))}
-                  </Text>
-                  <Pressable
-                    onPress={handleUndoReset}
-                    accessibilityRole="button"
-                    style={[styles.undoBtn, { backgroundColor: t.actionFill }]}
-                  >
-                    <Text style={[TYPE.label, { color: t.onFill }]}>UNDO</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              <View style={styles.titleBlock}>
-                <Text style={[TYPE.label, { color: t.inkMuted, textAlign: 'center' }]}>
+            {/* Compact subject/title strip */}
+            <View style={styles.compactTitleStrip}>
+              <View style={styles.flex1}>
+                <Text style={[TYPE.label, { color: t.inkMuted }]} numberOfLines={1}>
                   {activeBlock
-                    ? `${activeBlock.subject} · PLANNED ${activeBlock.mins}M`
+                    ? `${activeBlock.subject} · ${activeBlock.mins}M`
                     : 'FREE FOCUS SESSION'}
                 </Text>
-                <Text style={[TYPE.title, { color: t.fg, textAlign: 'center', marginTop: 4 }]}>
+                <Text
+                  style={[TYPE.body, { color: t.fg, marginTop: 1 }]}
+                >
                   {activeBlock ? activeBlock.title : 'Study timer'}
                 </Text>
               </View>
+              <Pressable
+                onPress={() => handleSelectMode(snap.mode === 'COUNTDOWN' ? 'STOPWATCH' : 'COUNTDOWN')}
+                style={[styles.modePill, { borderColor: t.controlOutline }]}
+                accessibilityRole="button"
+                accessibilityLabel="Toggle timer or stopwatch"
+              >
+                <Text style={[TYPE.label, { color: t.fg }]}>
+                  {snap.mode === 'COUNTDOWN' ? 'Timer' : 'Stopwatch'}
+                </Text>
+              </Pressable>
+            </View>
 
-              {drainingClockEnabled ? (
-                <View style={styles.fullBleedStage}>
-                  <DrainingClockStage
-                    formatted={formatted}
-                    caption={clockCaption}
-                    ratio={drainInfo.ratio}
-                    running={snap.running}
-                    isOvertime={drainInfo.isOvertime}
-                    edge={drainingClockEdge}
-                    stageHeight={292}
-                  />
-                </View>
-              ) : (
+            {inlineNotice ? (
+              <View
+                style={[
+                  styles.noticeBar,
+                  { backgroundColor: t.plane, borderLeftColor: t.nowFill },
+                ]}
+              >
+                <Text style={[TYPE.label, { color: t.fg }]}>{inlineNotice}</Text>
+              </View>
+            ) : null}
+
+            {preResetSnap ? (
+              <View
+                style={[
+                  styles.undoBar,
+                  { backgroundColor: t.fg, borderColor: t.fg },
+                ]}
+              >
+                <Text style={[TYPE.label, { color: t.bg, flex: 1 }]}>
+                  RESET {formatTimerMmSs(computeElapsedSec(preResetSnap, nowMs))}
+                </Text>
+                <Pressable
+                  onPress={handleUndoReset}
+                  accessibilityRole="button"
+                  style={[styles.undoBtn, { backgroundColor: t.actionFill }]}
+                >
+                  <Text style={[TYPE.label, { color: t.onFill }]}>UNDO</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Full-viewport flagship stage (~70% screen height) */}
+            <View style={styles.flex1}>
+              {!drainingClockEnabled ? (
                 <View style={styles.clockWrap}>
                   <PinnedClock value={formatted} color={clockColor} />
                   <View style={[styles.drainTrack, { backgroundColor: t.hairline }]}>
@@ -753,8 +751,34 @@ export function FocusEngineModal({
                     {clockCaption}
                   </Text>
                 </View>
+              ) : timerInstrument === 'CHRONO' ? (
+                <ChronoDialStage
+                  formatted={formatted}
+                  caption={clockCaption}
+                  ratio={drainInfo.ratio}
+                  running={snap.running}
+                  isOvertime={drainInfo.isOvertime}
+                  targetMins={Math.round(snap.targetSec / 60)}
+                  scrubEnabled={snap.mode === 'COUNTDOWN' && presetsUnlocked}
+                  onScrubMinutes={handleSelectPreset}
+                />
+              ) : (
+                <DrainingClockStage
+                  formatted={formatted}
+                  caption={clockCaption}
+                  ratio={drainInfo.ratio}
+                  running={snap.running}
+                  isOvertime={drainInfo.isOvertime}
+                  edge={drainingClockEdge}
+                  scrubEnabled={snap.mode === 'COUNTDOWN' && presetsUnlocked}
+                  currentTargetMins={Math.round(snap.targetSec / 60)}
+                  onScrubMinutes={handleSelectPreset}
+                />
               )}
+            </View>
 
+            {/* Uncluttered Bottom Hardware Control Dock */}
+            <View style={[styles.dock, { backgroundColor: t.bg }]}>
               {snap.mode === 'COUNTDOWN' ? (
                 <View style={styles.presetRow}>
                   {PRESET_MINS.map((m) => {
@@ -806,66 +830,78 @@ export function FocusEngineModal({
               <View style={styles.controlRow}>
                 <OutlineButton
                   label="Reset"
-                  height={GRID.ctaHeight}
-                  icon={<RotateCcw size={16} strokeWidth={2} color={t.fg} />}
+                  height={50}
+                  icon={<RotateCcw size={15} strokeWidth={2} color={t.fg} />}
                   onPress={handleReset}
                   style={styles.flex1}
                 />
+                {linkedTopic && subtopics.length > 0 ? (
+                  <OutlineButton
+                    label={`List ${doneSubtopics.length}/${subtopics.length}`}
+                    height={50}
+                    icon={<ChevronUp size={15} strokeWidth={2.2} color={t.fg} />}
+                    onPress={() => setShowChecklistSheet(true)}
+                    style={styles.flex1}
+                  />
+                ) : null}
                 <OutlineButton
-                  label={activeBlock ? 'Finish & done' : 'Finish'}
+                  label={activeBlock ? 'Done' : 'Finish'}
                   variant="action"
-                  height={GRID.ctaHeight}
+                  height={50}
                   icon={<Check size={16} strokeWidth={2.4} color={t.actionText} />}
                   onPress={handleFinish}
                   style={styles.flex1}
                 />
               </View>
+            </View>
 
-              {linkedTopic && subtopics.length > 0 ? (
-                <View style={styles.checklistWrap}>
-                  <SectionRule
-                    label={`CHECKLIST ${doneSubtopics.length}/${subtopics.length}`}
-                    topSpacing={8}
-                  />
-                  {subtopics.map((st) => {
-                    const checked = doneSubtopics.includes(st);
-                    return (
-                      <Pressable
-                        key={st}
-                        onPress={() => toggleTopicSubtopicDone(linkedTopic.id, st)}
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked }}
-                        style={[styles.subRow, { borderBottomColor: t.hairline }]}
-                      >
-                        <View
-                          style={[
-                            styles.checkSq,
-                            {
-                              borderColor: checked ? t.actionFill : t.controlOutline,
-                              backgroundColor: checked ? t.actionFill : 'transparent',
-                            },
-                          ]}
+            {/* Pull-up Checklist Sheet (keeps timer stage massive and clean) */}
+            <Sheet
+              visible={showChecklistSheet}
+              title={`Checklist · ${doneSubtopics.length}/${subtopics.length}`}
+              onClose={() => setShowChecklistSheet(false)}
+            >
+              <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+                {linkedTopic
+                  ? subtopics.map((st) => {
+                      const checked = doneSubtopics.includes(st);
+                      return (
+                        <Pressable
+                          key={st}
+                          onPress={() => toggleTopicSubtopicDone(linkedTopic.id, st)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked }}
+                          style={[styles.subRow, { borderBottomColor: t.hairline }]}
                         >
-                          {checked ? <Check size={12} strokeWidth={2.8} color={t.onFill} /> : null}
-                        </View>
-                        <Text
-                          style={[
-                            TYPE.body,
-                            {
-                              flex: 1,
-                              color: checked ? t.inkMuted : t.fg,
-                              textDecorationLine: checked ? 'line-through' : 'none',
-                            },
-                          ]}
-                        >
-                          {st}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
-            </ScrollView>
+                          <View
+                            style={[
+                              styles.checkSq,
+                              {
+                                borderColor: checked ? t.actionFill : t.controlOutline,
+                                backgroundColor: checked ? t.actionFill : 'transparent',
+                              },
+                            ]}
+                          >
+                            {checked ? <Check size={12} strokeWidth={2.8} color={t.onFill} /> : null}
+                          </View>
+                          <Text
+                            style={[
+                              TYPE.body,
+                              {
+                                flex: 1,
+                                color: checked ? t.inkMuted : t.fg,
+                                textDecorationLine: checked ? 'line-through' : 'none',
+                              },
+                            ]}
+                          >
+                            {st}
+                          </Text>
+                        </Pressable>
+                      );
+                    })
+                  : null}
+              </ScrollView>
+            </Sheet>
           </SafeAreaView>
         )}
       </ThemeProvider>
@@ -882,8 +918,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    height: 56,
+    paddingVertical: 8,
+    gap: 10,
     borderBottomWidth: GRID.ruleHair,
+  },
+  headerInstWrap: {
+    flex: 1,
+  },
+  compactTitleStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+  },
+  modePill: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dock: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 12,
+    paddingBottom: 14,
+    gap: 10,
+  },
+  sheetScroll: {
+    maxHeight: 360,
+    marginHorizontal: -GRID.outerMargin,
   },
   closeBtn: {
     width: GRID.touchMin,
