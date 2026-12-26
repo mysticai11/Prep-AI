@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -82,6 +83,8 @@ export default function TodayScreen() {
   const theme = useExamStore((s) => s.theme);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const selectedDayIndex = useExamStore((s) => s.selectedDayIndex);
+  const todayDayIndex = useExamStore((s) => s.todayDayIndex);
+  const startsInDays = useExamStore((s) => s.startsInDays);
   const workspaces = useExamStore((s) => s.workspaces);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
@@ -90,6 +93,7 @@ export default function TodayScreen() {
   const setTheme = useExamStore((s) => s.setTheme);
   const setActiveWorkspace = useExamStore((s) => s.setActiveWorkspace);
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
+  const syncTodayDay = useExamStore((s) => s.syncTodayDay);
   const toggleBlockDone = useExamStore((s) => s.toggleBlockDone);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
   const pushBlockToTomorrow = useExamStore((s) => s.pushBlockToTomorrow);
@@ -141,7 +145,23 @@ export default function TodayScreen() {
   }, [ws?.subjects_json]);
 
   const todayIso = getLogicalStudyDate(Date.now());
+  const lastStudyDateRef = useRef(todayIso);
   const dateLabel = formatDayLabel(ws?.start_date, selectedDayIndex);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const currentIso = getLogicalStudyDate(Date.now());
+        if (currentIso !== lastStudyDateRef.current) {
+          lastStudyDateRef.current = currentIso;
+          syncTodayDay(Date.now(), true);
+        } else {
+          syncTodayDay(Date.now(), false);
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [syncTodayDay]);
 
   const audit = useMemo(
     () =>
@@ -150,10 +170,10 @@ export default function TodayScreen() {
         topics: canonicalTopics,
         workspaceTopics,
         blocks: studyBlocks,
-        currentDayIndex: selectedDayIndex,
+        currentDayIndex: todayDayIndex,
         todayIso,
       }),
-    [ws, canonicalTopics, workspaceTopics, studyBlocks, selectedDayIndex, todayIso],
+    [ws, canonicalTopics, workspaceTopics, studyBlocks, todayDayIndex, todayIso],
   );
 
   const dayBlocks = useMemo(
@@ -338,10 +358,19 @@ export default function TodayScreen() {
           </View>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2, letterSpacing: 0.6 }]}>
             {dateLabel} · {doneBlocks.length}/{dayBlocks.length} · {totalMins}M
+            {startsInDays > 0 ? ` · STARTS IN ${startsInDays}D` : ''}
           </Text>
         </View>
 
         <View style={styles.dayArrows}>
+          {selectedDayIndex !== todayDayIndex ? (
+            <OutlineButton
+              label="Today"
+              variant="now"
+              height={GRID.touchMin}
+              onPress={() => setSelectedDayIndex(todayDayIndex)}
+            />
+          ) : null}
           <Pressable
             onPress={() => setSelectedDayIndex(Math.max(1, selectedDayIndex - 1))}
             accessibilityLabel="Previous day"
@@ -523,7 +552,7 @@ export default function TodayScreen() {
       >
         <ScrollView contentContainerStyle={styles.sheetBody}>
           <PrimaryButton
-            label={`Move all to Day ${selectedDayIndex}`}
+            label={`Move all to Day ${todayDayIndex} (Today)`}
             onPress={() => {
               recoverOverdueBlocks('MOVE_TO_TODAY');
               setShowOverdueSheet(false);

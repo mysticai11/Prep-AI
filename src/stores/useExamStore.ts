@@ -4,6 +4,7 @@ import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadSchedule
 import {
   applyOverdueRecovery,
   buildRevisionBlocksForTopic,
+  computeTodayDayIndex,
   computeTopicProgress,
   parseRevisionOffsets,
   parseStringList,
@@ -122,6 +123,8 @@ interface ExamStoreState {
   theme: SwissThemeMode;
   activeWorkspaceId: string;
   selectedDayIndex: number;
+  todayDayIndex: number;
+  startsInDays: number;
   subjectsViewMode: 'PROGRESS' | 'FULL_SYLLABUS';
   subjectsSegment: 'SYLLABUS' | 'ATLAS' | 'BLACKBOOK' | 'PYQ';
   isTwoHourDay: boolean;
@@ -156,6 +159,7 @@ interface ExamStoreState {
   setIfThenCue: (cue: string) => void;
   setActiveWorkspace: (workspaceId: string) => void;
   setSelectedDayIndex: (dayIndex: number) => void;
+  syncTodayDay: (nowMs?: number, resetViewed?: boolean) => void;
   setSubjectsViewMode: (mode: 'PROGRESS' | 'FULL_SYLLABUS') => void;
   setSubjectsSegment: (seg: 'SYLLABUS' | 'ATLAS' | 'BLACKBOOK' | 'PYQ') => void;
   configureSubjectMode: (params: {
@@ -317,6 +321,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   theme: 'LIGHT',
   activeWorkspaceId: 'jkssb',
   selectedDayIndex: 1,
+  todayDayIndex: 1,
+  startsInDays: 0,
   subjectsViewMode: 'PROGRESS',
   subjectsSegment: 'SYLLABUS',
   isTwoHourDay: false,
@@ -463,13 +469,18 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     const theme = getThemePref();
     const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
-    const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
+    const activeWs = snap.workspaces.find((w) => w.id === activeWorkspaceId) ?? snap.workspaces[0];
+    const todayInfo = computeTodayDayIndex(activeWs?.start_date, getLogicalStudyDate(Date.now()));
+    const selectedDayIndex = todayInfo.todayDay;
+    setPref('selected_day', String(selectedDayIndex));
     const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
     set({
       hydrated: true,
       theme,
       activeWorkspaceId,
       selectedDayIndex,
+      todayDayIndex: todayInfo.todayDay,
+      startsInDays: todayInfo.startsInDays,
       ifThenCue,
       ...snap,
       pyqPacks: snap.pyqPacks ?? [],
@@ -548,13 +559,32 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   },
 
   setActiveWorkspace: (workspaceId) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === workspaceId);
+    const todayInfo = computeTodayDayIndex(ws?.start_date, getLogicalStudyDate(Date.now()));
     setPref('active_workspace', workspaceId);
-    setPref('selected_day', '1');
+    setPref('selected_day', String(todayInfo.todayDay));
     set({
       activeWorkspaceId: workspaceId,
-      selectedDayIndex: 1,
+      selectedDayIndex: todayInfo.todayDay,
+      todayDayIndex: todayInfo.todayDay,
+      startsInDays: todayInfo.startsInDays,
       isTwoHourDay: false,
       toastMessage: 'Switched workspace.',
+    });
+  },
+
+  syncTodayDay: (nowMs = Date.now(), resetViewed = false) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId) ?? s.workspaces[0];
+    const todayInfo = computeTodayDayIndex(ws?.start_date, getLogicalStudyDate(nowMs));
+    if (resetViewed) {
+      setPref('selected_day', String(todayInfo.todayDay));
+    }
+    set({
+      todayDayIndex: todayInfo.todayDay,
+      startsInDays: todayInfo.startsInDays,
+      ...(resetViewed ? { selectedDayIndex: todayInfo.todayDay } : {}),
     });
   },
 
@@ -914,8 +944,13 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     if (!ws) return;
     const nextWs: DbWorkspaceRow = { ...ws, start_date: startDate };
     updateWorkspaceRow(nextWs);
+    const todayInfo = computeTodayDayIndex(startDate, getLogicalStudyDate(Date.now()));
+    setPref('selected_day', String(todayInfo.todayDay));
     set({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      todayDayIndex: todayInfo.todayDay,
+      startsInDays: todayInfo.startsInDays,
+      selectedDayIndex: todayInfo.todayDay,
       toastMessage: `Start date updated to ${startDate}.`,
     });
   },
@@ -2141,23 +2176,27 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   recoverOverdueBlocks: (mode) => {
     const s = get();
-    const overdueCount = s.studyBlocks.filter(
-      (b) =>
-        b.workspace_id === s.activeWorkspaceId &&
-        b.status === 'PENDING' &&
-        b.day_index < s.selectedDayIndex,
-    ).length;
+    const anchorDay = s.startsInDays > 0 ? 1 : s.todayDayIndex;
+    const overdueCount =
+      s.startsInDays > 0
+        ? 0
+        : s.studyBlocks.filter(
+            (b) =>
+              b.workspace_id === s.activeWorkspaceId &&
+              b.status === 'PENDING' &&
+              b.day_index < anchorDay,
+          ).length;
     if (overdueCount === 0) return { movedCount: 0 };
     const nextWsBlocks = applyOverdueRecovery({
       mode,
       workspaceId: s.activeWorkspaceId,
-      currentDayIndex: s.selectedDayIndex,
+      currentDayIndex: anchorDay,
       blocks: s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId),
     });
     upsertStudyBlocksForWorkspace(s.activeWorkspaceId, nextWsBlocks);
     const label =
       mode === 'MOVE_TO_TODAY'
-        ? `Moved ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'} to Day ${s.selectedDayIndex}.`
+        ? `Moved ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'} to Day ${anchorDay} (Today).`
         : mode === 'SPREAD_3_DAYS'
           ? `Spread ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'} over the next 3 days.`
           : `Shifted schedule forward to clear ${overdueCount} overdue item${overdueCount === 1 ? '' : 's'}.`;

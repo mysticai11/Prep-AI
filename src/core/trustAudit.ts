@@ -5,7 +5,7 @@ import type {
   DbWorkspaceRow,
   DbWorkspaceTopicRow,
 } from '../db/repository';
-import { addDays } from './time/studyDate';
+import { addDays, diffDays } from './time/studyDate';
 import type { StudyDate } from '../types/schema';
 
 export type OverdueRecoveryMode = 'MOVE_TO_TODAY' | 'SPREAD_3_DAYS' | 'SHIFT_SCHEDULE_1_DAY';
@@ -61,6 +61,20 @@ export function parseRevisionOffsets(json?: string | null): number[] {
   } catch {
     return [3, 7];
   }
+}
+
+export function computeTodayDayIndex(
+  startDate: string | null | undefined,
+  todayIso: StudyDate,
+): { todayDay: number; startsInDays: number } {
+  if (!startDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    return { todayDay: 1, startsInDays: 0 };
+  }
+  const delta = diffDays(startDate as StudyDate, todayIso);
+  if (delta < 0) {
+    return { todayDay: 1, startsInDays: Math.abs(delta) };
+  }
+  return { todayDay: delta + 1, startsInDays: 0 };
 }
 
 /**
@@ -144,9 +158,12 @@ export function auditSyllabusCoverage(params: {
   let maxPendingStudyDay = currentDayIndex;
   let hasPendingStudy = false;
 
+  const todayInfo = computeTodayDayIndex(workspace.start_date, todayIso as StudyDate);
+  const safeCurrentDay = todayInfo.startsInDays > 0 ? 1 : Math.max(1, currentDayIndex);
+
   for (const b of wsBlocks) {
     if (b.topic_id) scheduledTopicIds.add(b.topic_id);
-    if (b.status === 'PENDING' && b.day_index < currentDayIndex) {
+    if (todayInfo.startsInDays === 0 && b.status === 'PENDING' && b.day_index < safeCurrentDay) {
       overdueBlocks.push(b);
     }
     if (b.status === 'PENDING' && b.block_kind === 'REVISION') {

@@ -71,6 +71,8 @@ export default function PlanScreen() {
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const selectedDayIndex = useExamStore((s) => s.selectedDayIndex);
+  const todayDayIndex = useExamStore((s) => s.todayDayIndex);
+  const startsInDays = useExamStore((s) => s.startsInDays);
   const workspaces = useExamStore((s) => s.workspaces);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
@@ -81,7 +83,7 @@ export default function PlanScreen() {
   const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
 
-  const activeWeekInit = Math.max(1, Math.ceil(selectedDayIndex / 7));
+  const activeWeekInit = Math.max(1, Math.ceil(todayDayIndex / 7));
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
@@ -106,10 +108,10 @@ export default function PlanScreen() {
         topics: canonicalTopics,
         workspaceTopics,
         blocks: studyBlocks,
-        currentDayIndex: selectedDayIndex,
+        currentDayIndex: todayDayIndex,
         todayIso,
       }),
-    [ws, canonicalTopics, workspaceTopics, studyBlocks, selectedDayIndex, todayIso],
+    [ws, canonicalTopics, workspaceTopics, studyBlocks, todayDayIndex, todayIso],
   );
 
   const wsBlocks = useMemo(
@@ -325,10 +327,12 @@ export default function PlanScreen() {
         {weekDays.map((day) => {
           const dayBlocks = wsBlocks.filter((b) => b.day_index === day);
           const done = dayBlocks.filter((b) => b.status === 'DONE').length;
-          const isToday = day === selectedDayIndex;
+          const isToday = day === todayDayIndex;
           const isCleared = dayBlocks.length > 0 && done === dayBlocks.length;
           const hasOverdue =
-            day < selectedDayIndex && dayBlocks.some((b) => b.status === 'PENDING');
+            startsInDays === 0 &&
+            day < todayDayIndex &&
+            dayBlocks.some((b) => b.status === 'PENDING');
 
           return (
             <View

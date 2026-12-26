@@ -3,8 +3,10 @@ import {
   applyOverdueRecovery,
   auditSyllabusCoverage,
   buildRevisionBlocksForTopic,
+  computeTodayDayIndex,
   computeTopicProgress,
 } from '../core/trustAudit';
+import { getLogicalStudyDate } from '../core/time/studyDate';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
 import type {
   DbCanonicalTopicRow,
@@ -216,5 +218,74 @@ describe('3-Layer Prep-Trust Engine (trustAudit.ts)', () => {
     expect(res.blocks[0].topic_id).toBe('t_pct');
     expect(res.blocks[0].title).toBe('Maths Hero — Class 05: Percentage');
     expect(res.blocks[0].block_kind).toBe('STUDY');
+  });
+
+  it('computes todayDay = 1 with startsInDays > 0 before start_date and produces zero overdue items', () => {
+    const futureWs: DbWorkspaceRow = { ...baseWs, start_date: '2027-01-01' };
+    const { todayDay, startsInDays } = computeTodayDayIndex(futureWs.start_date, '2026-12-26');
+    expect(todayDay).toBe(1);
+    expect(startsInDays).toBe(6);
+
+    const blocks = [mkBlock('b1', 1, 't1', 'PENDING'), mkBlock('b2', 2, 't2', 'PENDING')];
+    const audit = auditSyllabusCoverage({
+      workspace: futureWs,
+      topics: [mkTopic('t1', 'T1', 'Maths', [], []), mkTopic('t2', 'T2', 'Maths', [], [])],
+      workspaceTopics: [
+        { workspace_id: 'ws_1', topic_id: 't1', is_delta: 0, exam_weight: 1 },
+        { workspace_id: 'ws_1', topic_id: 't2', is_delta: 0, exam_weight: 1 },
+      ],
+      blocks,
+      currentDayIndex: 10, // even if browsing ahead!
+      todayIso: '2026-12-26',
+    });
+    expect(audit.overdueBlocks).toEqual([]);
+  });
+
+  it('advances todayDay across the 04:00 AM local study-date rollover boundary', () => {
+    const before4am = new Date(2026, 11, 29, 3, 59, 0).getTime(); // Dec 29 03:59 -> logical Dec 28
+    const at4am = new Date(2026, 11, 29, 4, 0, 0).getTime(); // Dec 29 04:00 -> logical Dec 29
+
+    const isoBefore = getLogicalStudyDate(before4am);
+    const isoAt = getLogicalStudyDate(at4am);
+    expect(computeTodayDayIndex('2026-12-25', isoBefore)).toEqual({ todayDay: 4, startsInDays: 0 });
+    expect(computeTodayDayIndex('2026-12-25', isoAt)).toEqual({ todayDay: 5, startsInDays: 0 });
+  });
+
+  it('viewing Day 10 on Day 5 creates no new overdue items and recovery moves truly overdue items to Day 5', () => {
+    const todayInfo = computeTodayDayIndex('2026-12-25', '2026-12-29'); // Day 5
+    expect(todayInfo.todayDay).toBe(5);
+
+    const blocks = [
+      mkBlock('ov_d2', 2, 't1', 'PENDING'),
+      mkBlock('today_d5', 5, 't2', 'PENDING'),
+      mkBlock('fut_d7', 7, 't3', 'PENDING'),
+    ];
+    const audit = auditSyllabusCoverage({
+      workspace: baseWs,
+      topics: [
+        mkTopic('t1', 'T1', 'Maths', [], []),
+        mkTopic('t2', 'T2', 'Maths', [], []),
+        mkTopic('t3', 'T3', 'Maths', [], []),
+      ],
+      workspaceTopics: [
+        { workspace_id: 'ws_1', topic_id: 't1', is_delta: 0, exam_weight: 1 },
+        { workspace_id: 'ws_1', topic_id: 't2', is_delta: 0, exam_weight: 1 },
+        { workspace_id: 'ws_1', topic_id: 't3', is_delta: 0, exam_weight: 1 },
+      ],
+      blocks,
+      currentDayIndex: todayInfo.todayDay, // anchored on todayDay (5), NOT viewedDay (10)
+      todayIso: '2026-12-29',
+    });
+    expect(audit.overdueBlocks.map((b) => b.id)).toEqual(['ov_d2']);
+
+    const moved = applyOverdueRecovery({
+      mode: 'MOVE_TO_TODAY',
+      workspaceId: 'ws_1',
+      currentDayIndex: todayInfo.todayDay,
+      blocks,
+    });
+    expect(moved.find((b) => b.id === 'ov_d2')?.day_index).toBe(5);
+    expect(moved.find((b) => b.id === 'today_d5')?.day_index).toBe(5);
+    expect(moved.find((b) => b.id === 'fut_d7')?.day_index).toBe(7);
   });
 });
