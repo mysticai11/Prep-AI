@@ -19,6 +19,7 @@ import {
   Edit3,
   Play,
 } from 'lucide-react-native';
+import { computeProportionalBlockHeight } from '../core/dayScale';
 import { resolveCutInkColors } from '../core/inkContrast';
 import { LocalInkSlash } from './LocalInkSlash';
 import type { DbStudyBlockRow } from '../db/repository';
@@ -39,6 +40,8 @@ export function SwissSwipeBlock({
   variant = 'queue',
   subtopics = [],
   subtopicsDone = [],
+  scaleHeight = false,
+  liveFillProgress = 0,
   onToggleSubtopic,
   onPressBlock,
   onStartFocus,
@@ -49,6 +52,8 @@ export function SwissSwipeBlock({
   variant?: 'next' | 'queue' | 'done';
   subtopics?: string[];
   subtopicsDone?: string[];
+  scaleHeight?: boolean;
+  liveFillProgress?: number;
   onToggleSubtopic?: (sub: string) => void;
   onPressBlock: () => void;
   onStartFocus: (numeralRect?: MeasuredRect) => void;
@@ -76,6 +81,9 @@ export function SwissSwipeBlock({
   const cleanTitle = block.title.replace(/\s*\+\s*typing\s*$/i, '');
   const surfaceKind = isNext ? 'cobalt' : t.isDark ? 'dark' : 'light';
   const cutColors = resolveCutInkColors(surfaceKind);
+  const clampedFill = Math.max(0, Math.min(1, liveFillProgress));
+  const scaledMinHeight =
+    scaleHeight && !isDone ? computeProportionalBlockHeight(block.mins) : undefined;
 
   const a11yRowLabel = `${isNext ? 'Next up. ' : isDone ? 'Completed. ' : ''}${block.subject}, ${block.mins} minutes. ${cleanTitle}${subtopics.length > 0 ? `. ${doneSubCount} of ${subtopics.length} subtopics done` : ''}`;
 
@@ -199,6 +207,20 @@ export function SwissSwipeBlock({
           style={[styles.nextOuter, { backgroundColor: t.actionFill }, animStyle]}
         >
           <LocalInkSlash triggerKey={cutKey} surface="cobalt" />
+          {/* Live running ink fill on NEXT */}
+          {clampedFill > 0 ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.liveInkFill,
+                {
+                  width: `${clampedFill * 100}%`,
+                  backgroundColor: 'rgba(255,255,255,0.16)',
+                  borderRightColor: 'rgba(255,255,255,0.72)',
+                },
+              ]}
+            />
+          ) : null}
           {/* Hand-drawn velocity-tracked finger stroke */}
           <Animated.View
             pointerEvents="none"
@@ -434,12 +456,33 @@ export function SwissSwipeBlock({
 
       <GestureDetector gesture={pan}>
         <Animated.View
-          style={[styles.surface, { backgroundColor: t.bg }, animStyle]}
+          style={[
+            styles.surface,
+            { backgroundColor: t.bg },
+            scaledMinHeight ? { minHeight: scaledMinHeight } : null,
+            animStyle,
+          ]}
           accessibilityLabel={a11yRowLabel}
           accessibilityActions={a11yActions}
           onAccessibilityAction={handleA11yAction}
         >
           <LocalInkSlash triggerKey={cutKey} surface={t.isDark ? 'dark' : 'light'} />
+          {/* Live running ink fill on queued row */}
+          {clampedFill > 0 ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.liveInkFill,
+                {
+                  width: `${clampedFill * 100}%`,
+                  backgroundColor: t.isDark
+                    ? 'rgba(111,135,251,0.18)'
+                    : 'rgba(43,63,203,0.10)',
+                  borderRightColor: t.railAccent,
+                },
+              ]}
+            />
+          ) : null}
           {/* Hand-drawn velocity-tracked finger stroke */}
           <Animated.View
             pointerEvents="none"
@@ -620,6 +663,13 @@ const styles = StyleSheet.create({
     top: '50%',
     transform: [{ rotate: '-2.2deg' }],
     zIndex: 4,
+  },
+  liveInkFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRightWidth: 2.5,
   },
   nextTopRow: {
     flexDirection: 'row',

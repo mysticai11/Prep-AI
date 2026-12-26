@@ -46,6 +46,7 @@ import {
   previewBackupPayload,
   type BackupPreviewSummary,
 } from '../../core/backup/sqliteBackup';
+import { computeBlockLiveProgress } from '../../core/dayScale';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { auditSyllabusCoverage, parseStringList } from '../../core/trustAudit';
 import { setPref, type DbStudyBlockRow } from '../../db/repository';
@@ -113,9 +114,21 @@ export default function TodayScreen() {
 
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
   const sfxEnabled = useSakugaStore((s) => s.sfxEnabled);
+  const drainingClockEnabled = useSakugaStore((s) => s.drainingClockEnabled);
+  const dayToScaleEnabled = useSakugaStore((s) => s.dayToScaleEnabled);
   const setSakugaEnabled = useSakugaStore((s) => s.setSakugaEnabled);
   const setSfxEnabled = useSakugaStore((s) => s.setSfxEnabled);
+  const setDrainingClockEnabled = useSakugaStore((s) => s.setDrainingClockEnabled);
+  const setDayToScaleEnabled = useSakugaStore((s) => s.setDayToScaleEnabled);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
+  const activeTimerBanner = useExamStore((s) => s.activeTimerBanner);
+  const [liveNowMs, setLiveNowMs] = useState(Date.now());
+
+  useEffect(() => {
+    if (!activeTimerBanner?.running) return;
+    const id = setInterval(() => setLiveNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeTimerBanner?.running]);
 
   const [showSwitcher, setShowSwitcher] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
@@ -512,6 +525,12 @@ export default function TodayScreen() {
                 key={nextBlock.id}
                 block={nextBlock}
                 variant="next"
+                scaleHeight={dayToScaleEnabled}
+                liveFillProgress={computeBlockLiveProgress(
+                  activeTimerBanner,
+                  nextBlock.id,
+                  liveNowMs,
+                )}
                 {...getSubtopicProps(nextBlock)}
                 onPressBlock={() => setBlockEditor({ visible: true, mode: 'EDIT', block: nextBlock })}
                 onStartFocus={() => handleStartFocus(nextBlock)}
@@ -533,6 +552,12 @@ export default function TodayScreen() {
                     key={block.id}
                     block={block}
                     variant="queue"
+                    scaleHeight={dayToScaleEnabled}
+                    liveFillProgress={computeBlockLiveProgress(
+                      activeTimerBanner,
+                      block.id,
+                      liveNowMs,
+                    )}
                     {...getSubtopicProps(block)}
                     onPressBlock={() => setBlockEditor({ visible: true, mode: 'EDIT', block })}
                     onStartFocus={() => handleStartFocus(block)}
@@ -834,6 +859,26 @@ export default function TodayScreen() {
               variant={sakugaEnabled ? 'action' : 'default'}
               height={40}
               onPress={() => setSakugaEnabled(!sakugaEnabled)}
+            />
+          </View>
+
+          <View style={[styles.settingRow, { borderTopColor: t.hairline }]}>
+            <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>Draining clock</Text>
+            <OutlineButton
+              label={drainingClockEnabled ? 'ON' : 'OFF'}
+              variant={drainingClockEnabled ? 'action' : 'default'}
+              height={40}
+              onPress={() => setDrainingClockEnabled(!drainingClockEnabled)}
+            />
+          </View>
+
+          <View style={[styles.settingRow, { borderTopColor: t.hairline }]}>
+            <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>Day drawn to scale</Text>
+            <OutlineButton
+              label={dayToScaleEnabled ? 'ON' : 'OFF'}
+              variant={dayToScaleEnabled ? 'action' : 'default'}
+              height={40}
+              onPress={() => setDayToScaleEnabled(!dayToScaleEnabled)}
             />
           </View>
 
