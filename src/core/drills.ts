@@ -555,6 +555,10 @@ export function generateMentalMathsDeck(count = 10, seed = Date.now()): DrillCar
   return cards;
 }
 
+export function shouldPersistDrillRun(attemptedCount: number): boolean {
+  return Number.isFinite(attemptedCount) && attemptedCount >= 1;
+}
+
 export interface DrillSessionLike {
   date_iso: string;
   taken_at: number;

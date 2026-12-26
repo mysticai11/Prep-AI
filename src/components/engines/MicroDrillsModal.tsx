@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Check, X } from 'lucide-react-native';
@@ -7,6 +7,7 @@ import { OutlineButton, PrimaryButton } from '../primitives';
 import {
   DRILL_DECK_CATALOG,
   generateDrillDeck,
+  shouldPersistDrillRun,
   type DrillCard,
   type DrillDeckId,
 } from '../../core/drills';
@@ -70,7 +71,8 @@ export function MicroDrillsModal({
   }, [visible, deckId]);
 
   useEffect(() => {
-    if (!visible || done) return;
+    // Pause countdown while reading explanations so s/Q reflects answering speed only
+    if (!visible || done || answered !== null) return;
     const id = setInterval(() => {
       setSecondsLeft((s) => {
         if (s <= 1) {
@@ -81,7 +83,7 @@ export function MicroDrillsModal({
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [visible, done]);
+  }, [visible, done, answered]);
 
   const card = cards[idx];
   const elapsed = Math.max(1, 120 - secondsLeft);
@@ -92,7 +94,8 @@ export function MicroDrillsModal({
   useEffect(() => {
     if (!visible || !done || saved || cards.length === 0) return;
     setSaved(true);
-    const total = Math.max(1, Math.min(cards.length, attempted || cards.length));
+    if (!shouldPersistDrillRun(attempted)) return;
+    const total = Math.max(1, Math.min(cards.length, attempted));
     logDrillSession({
       id: `drl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       date_iso: getLogicalStudyDate(Date.now()),
@@ -163,6 +166,37 @@ export function MicroDrillsModal({
     }
   };
 
+  const requestClose = () => {
+    if (attempted > 0 && !done) {
+      Alert.alert(
+        'Discard current sprint?',
+        `You have answered ${attempted} question${attempted === 1 ? '' : 's'}. Closing now will not save this run.`,
+        [
+          { text: 'Keep going', style: 'cancel' },
+          { text: 'Discard', style: 'destructive', onPress: onClose },
+        ],
+      );
+      return;
+    }
+    onClose();
+  };
+
+  const requestDeckSwitch = (nextDeckId: DrillDeckId) => {
+    if (nextDeckId === deckId) return;
+    if (attempted > 0 && !done) {
+      Alert.alert(
+        'Switch deck?',
+        'Switching decks resets your current sprint without saving.',
+        [
+          { text: 'Stay here', style: 'cancel' },
+          { text: 'Switch', style: 'destructive', onPress: () => setDeckId(nextDeckId) },
+        ],
+      );
+      return;
+    }
+    setDeckId(nextDeckId);
+  };
+
   const restartSprint = () => {
     setCards(generateDrillDeck(deckId, 12, Date.now()));
     setIdx(0);
@@ -179,7 +213,7 @@ export function MicroDrillsModal({
   const promptLineHeight = promptLen <= 14 ? 64 : promptLen <= 28 ? 46 : 34;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={requestClose}>
       <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
         {/* Top Countdown Bar */}
         <View style={styles.header}>
@@ -209,7 +243,7 @@ export function MicroDrillsModal({
               onPress={() => setInputMode((m) => (m === 'MCQ' ? 'KEYPAD' : 'MCQ'))}
             />
             <Pressable
-              onPress={onClose}
+              onPress={requestClose}
               accessibilityLabel="Close sprint"
               style={styles.closeBtn}
             >
@@ -243,7 +277,7 @@ export function MicroDrillsModal({
               return (
                 <Pressable
                   key={d.id}
-                  onPress={() => setDeckId(d.id)}
+                  onPress={() => requestDeckSwitch(d.id)}
                   style={[
                     styles.deckPill,
                     {
@@ -363,11 +397,16 @@ export function MicroDrillsModal({
                             <Pressable
                               key={k}
                               onPress={() => handleKeypadPress(k)}
-                              style={[
+                              style={({ pressed }) => [
                                 styles.padKey,
                                 {
                                   borderColor: isOk ? t.actionFill : t.controlOutline,
-                                  backgroundColor: isOk ? t.actionFill : t.bg,
+                                  backgroundColor: isOk
+                                    ? t.actionFill
+                                    : pressed
+                                      ? t.plane
+                                      : t.bg,
+                                  opacity: isOk && pressed ? 0.82 : 1,
                                 },
                               ]}
                             >
@@ -526,7 +565,7 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
     paddingHorizontal: 12,
-    height: 36,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

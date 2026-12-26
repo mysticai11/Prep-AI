@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeDrillSummary } from '../core/drills';
+import { computeDrillSummary, shouldPersistDrillRun } from '../core/drills';
 import type { DbDrillSessionRow } from '../db/repository';
 
 const mkRun = (id: string, dateIso: string, takenAt: number, avgSec: number, correct = 8, total = 10): DbDrillSessionRow => ({
@@ -40,5 +40,12 @@ describe('Stage 2 — Honest Drills Summary & Morning Persistence', () => {
     expect(res.todayCount).toBe(0);
     expect(res.allTimeBestSec).toBe(5.4);
     expect(res.trendLabel).toBe('FASTER');
+  });
+
+  it('never persists a 0-attempt timeout drill run', () => {
+    expect(shouldPersistDrillRun(0)).toBe(false);
+    expect(shouldPersistDrillRun(-1)).toBe(false);
+    expect(shouldPersistDrillRun(1)).toBe(true);
+    expect(shouldPersistDrillRun(12)).toBe(true);
   });
 });
