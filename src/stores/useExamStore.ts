@@ -11,6 +11,7 @@ import {
   type OverdueRecoveryMode,
 } from '../core/trustAudit';
 import { getLogicalStudyDate } from '../core/time/studyDate';
+import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
   deleteCustomTopicById,
   deleteCustomWorkspaceCascade,
@@ -152,8 +153,10 @@ interface ExamStoreState {
   atlasChapters: DbAtlasChapterRow[];
   blackbookItems: DbBlackbookItemRow[];
   ifThenCue: string;
+  activeTimerBanner: ActiveTimerSnapshot | null;
 
   hydrate: () => void;
+  refreshActiveTimerBanner: () => void;
   clearToast: () => void;
   setTheme: (mode: SwissThemeMode) => void;
   setIfThenCue: (cue: string) => void;
@@ -329,6 +332,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   preTwoHourMins: {},
   lastUndoPush: null,
   toastMessage: null,
+  activeTimerBanner: null,
 
   workspaces: [],
   canonicalTopics: [],
@@ -474,6 +478,18 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const selectedDayIndex = todayInfo.todayDay;
     setPref('selected_day', String(selectedDayIndex));
     const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
+    let activeTimerBanner: ActiveTimerSnapshot | null = null;
+    try {
+      const rawTimer = getPref('active_timer_json', '');
+      if (rawTimer) {
+        const parsed = JSON.parse(rawTimer) as ActiveTimerSnapshot;
+        if (parsed && (parsed.running || parsed.accumulatedSec > 0)) {
+          activeTimerBanner = parsed;
+        }
+      }
+    } catch {
+      activeTimerBanner = null;
+    }
     set({
       hydrated: true,
       theme,
@@ -482,6 +498,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       todayDayIndex: todayInfo.todayDay,
       startsInDays: todayInfo.startsInDays,
       ifThenCue,
+      activeTimerBanner,
       ...snap,
       pyqPacks: snap.pyqPacks ?? [],
       pyqPassages: snap.pyqPassages ?? [],
@@ -498,6 +515,24 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   setIfThenCue: (cue) => {
     setPref('if_then_cue', cue);
     set({ ifThenCue: cue });
+  },
+
+  refreshActiveTimerBanner: () => {
+    try {
+      const rawTimer = getPref('active_timer_json', '');
+      if (!rawTimer) {
+        set({ activeTimerBanner: null });
+        return;
+      }
+      const parsed = JSON.parse(rawTimer) as ActiveTimerSnapshot;
+      if (parsed && (parsed.running || parsed.accumulatedSec > 0)) {
+        set({ activeTimerBanner: parsed });
+      } else {
+        set({ activeTimerBanner: null });
+      }
+    } catch {
+      set({ activeTimerBanner: null });
+    }
   },
 
   setSubjectsViewMode: (mode) => set({ subjectsViewMode: mode }),

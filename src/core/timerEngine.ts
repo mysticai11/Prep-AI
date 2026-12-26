@@ -61,6 +61,30 @@ export function extendTimerSnapshot(
   };
 }
 
+/**
+ * Duration presets may only change before any time has elapsed so a tap near PAUSE
+ * can never silently wipe an active or paused session.
+ */
+export function canChangePreset(
+  snap: ActiveTimerSnapshot,
+  nowMs: number = Date.now(),
+): boolean {
+  return computeElapsedSec(snap, nowMs) === 0;
+}
+
+/**
+ * Guards against silently overwriting an active/elapsed timer for a different task.
+ */
+export function canReplaceActiveTimer(
+  active: ActiveTimerSnapshot | null,
+  incomingBlockId: string | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!active) return true;
+  if (active.blockId === incomingBlockId) return true;
+  return !active.running && computeElapsedSec(active, nowMs) === 0;
+}
+
 export function formatTimerMmSs(totalSec: number): string {
   const safe = Math.max(0, Math.floor(totalSec));
   const hrs = Math.floor(safe / 3600);

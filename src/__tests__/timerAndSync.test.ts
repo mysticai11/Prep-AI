@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canChangePreset,
+  canReplaceActiveTimer,
   computeDisplaySec,
   computeElapsedSec,
   extendTimerSnapshot,
@@ -45,5 +47,50 @@ describe('Phase C — Wall-Clock Study Timer Engine', () => {
   it('formats stopwatch hours cleanly when over 60 minutes', () => {
     expect(formatTimerMmSs(3661)).toBe('01:01:01');
     expect(formatTimerMmSs(0)).toBe('00:00');
+  });
+
+  it('locks duration presets once elapsed time is greater than zero', () => {
+    const t0 = 1_798_000_000_000;
+    const fresh: ActiveTimerSnapshot = {
+      running: true,
+      mode: 'COUNTDOWN',
+      targetSec: 25 * 60,
+      accumulatedSec: 0,
+      startedAtMs: t0,
+      blockId: 'blk_1',
+      title: 'Maths',
+    };
+    expect(canChangePreset(fresh, t0)).toBe(true);
+    expect(canChangePreset(fresh, t0 + 1500)).toBe(false);
+    const pausedAfter = pauseTimerSnapshot(fresh, t0 + 5000);
+    expect(canChangePreset(pausedAfter, t0 + 6000)).toBe(false);
+  });
+
+  it('blocks silently replacing an active or elapsed session for a different task', () => {
+    const t0 = 1_798_000_000_000;
+    const active: ActiveTimerSnapshot = {
+      running: true,
+      mode: 'COUNTDOWN',
+      targetSec: 25 * 60,
+      accumulatedSec: 120,
+      startedAtMs: t0,
+      blockId: 'blk_A',
+      title: 'Block A',
+    };
+    expect(canReplaceActiveTimer(null, 'blk_B', t0)).toBe(true);
+    expect(canReplaceActiveTimer(active, 'blk_A', t0)).toBe(true);
+    expect(canReplaceActiveTimer(active, 'blk_B', t0)).toBe(false);
+    expect(canReplaceActiveTimer(active, null, t0)).toBe(false);
+
+    const idleFresh: ActiveTimerSnapshot = {
+      running: false,
+      mode: 'COUNTDOWN',
+      targetSec: 25 * 60,
+      accumulatedSec: 0,
+      startedAtMs: null,
+      blockId: 'blk_A',
+      title: 'Block A',
+    };
+    expect(canReplaceActiveTimer(idleFresh, 'blk_B', t0)).toBe(true);
   });
 });

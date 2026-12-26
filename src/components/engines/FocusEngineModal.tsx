@@ -22,6 +22,8 @@ import {
   Segmented,
 } from '../primitives';
 import {
+  canChangePreset,
+  canReplaceActiveTimer,
   computeDisplaySec,
   computeElapsedSec,
   extendTimerSnapshot,
@@ -31,11 +33,15 @@ import {
   type ActiveTimerSnapshot,
   type TimerMode,
 } from '../../core/timerEngine';
+import {
+  cancelTimerDoneNotification,
+  scheduleTimerDoneNotification,
+} from '../../core/native/timerNotifications';
 import { getPref, setPref, type DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { ThemeProvider, useTokens } from '../../theme/ThemeProvider';
-import { AMOLED_SWISS, FONTS, GRID, MOTION, RADIUS, TYPE } from '../../theme/tokens';
+import { AMOLED_SWISS, GRID, MOTION, RADIUS, TYPE } from '../../theme/tokens';
 
 const PRESET_MINS = [15, 25, 45, 60] as const;
 const ACTIVE_TIMER_KEY = 'active_timer_json';
@@ -63,10 +69,7 @@ function PinnedClock({ value, color }: { value: string; color: string }) {
             key={`${i}_${ch}`}
             style={{ width: isColon ? 26 : 52, alignItems: 'center' }}
           >
-            <Text
-              style={[TYPE.display, { color }]}
-              allowFontScaling={false}
-            >
+            <Text style={[TYPE.display, { color }]} allowFontScaling={false}>
               {ch}
             </Text>
           </View>
@@ -81,26 +84,30 @@ export function FocusEngineModal({
   block,
   initialMode = 'COUNTDOWN',
   initialMinutesOverride = null,
+  onFinishedBlock,
   onClose,
 }: {
   visible: boolean;
   block: DbStudyBlockRow | null;
   initialMode?: TimerMode;
   initialMinutesOverride?: number | null;
+  onFinishedBlock?: (blockId: string, allDayDone: boolean, dayIndex: number) => void;
   onClose: () => void;
 }) {
   const baseTokens = useTokens();
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const studyBlocks = useExamStore((s) => s.studyBlocks);
   const toggleBlockDone = useExamStore((s) => s.toggleBlockDone);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
   const logTelemetry = useExamStore((s) => s.logTelemetry);
+  const refreshActiveTimerBanner = useExamStore((s) => s.refreshActiveTimerBanner);
   const setZenDimActive = useSakugaStore((s) => s.setZenDimActive);
-  const triggerSakuga = useSakugaStore((s) => s.trigger);
 
   const [zenDim, setZenDim] = useState(false);
   const [zenControlsDimmed, setZenControlsDimmed] = useState(false);
   const zenIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [activeBlock, setActiveBlock] = useState<DbStudyBlockRow | null>(block);
   const [snap, setSnap] = useState<ActiveTimerSnapshot>({
     running: false,
     mode: initialMode,
@@ -110,18 +117,52 @@ export function FocusEngineModal({
     blockId: null,
     title: 'Free Study Session',
   });
+  const [preResetSnap, setPreResetSnap] = useState<ActiveTimerSnapshot | null>(null);
+  const resetUndoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [inlineNotice, setInlineNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
-  const sessionStartRef = useRef<number>(Date.now());
   const firedDoneRef = useRef(false);
 
   const t = zenDim ? AMOLED_SWISS : baseTokens;
 
+  const showNotice = useCallback((msg: string, ms = 3200) => {
+    setInlineNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setInlineNotice(null), ms);
+  }, []);
+
+  const persistSnap = useCallback(
+    (next: ActiveTimerSnapshot | null) => {
+      try {
+        setPref(ACTIVE_TIMER_KEY, next ? JSON.stringify(next) : '');
+      } catch {
+        // non-fatal
+      }
+      refreshActiveTimerBanner();
+    },
+    [refreshActiveTimerBanner],
+  );
+
+  const syncNotificationForSnap = useCallback((next: ActiveTimerSnapshot, refNow: number) => {
+    if (next.running && next.mode === 'COUNTDOWN') {
+      const remaining = computeDisplaySec(next, refNow);
+      if (remaining > 1) {
+        void scheduleTimerDoneNotification(next.title, remaining);
+      } else {
+        void cancelTimerDoneNotification();
+      }
+    } else {
+      void cancelTimerDoneNotification();
+    }
+  }, []);
+
   const linkedTopic = useMemo(
     () =>
-      block?.topic_id
-        ? canonicalTopics.find((ct) => ct.id === block.topic_id) ?? null
+      activeBlock?.topic_id
+        ? canonicalTopics.find((ct) => ct.id === activeBlock.topic_id) ?? null
         : null,
-    [block?.topic_id, canonicalTopics],
+    [activeBlock?.topic_id, canonicalTopics],
   );
 
   const subtopics = useMemo<string[]>(() => {
@@ -144,14 +185,6 @@ export function FocusEngineModal({
     }
   }, [linkedTopic?.subtopics_done_json]);
 
-  const persistSnap = useCallback((next: ActiveTimerSnapshot | null) => {
-    try {
-      setPref(ACTIVE_TIMER_KEY, next ? JSON.stringify(next) : '');
-    } catch {
-      // non-fatal
-    }
-  }, []);
-
   const wakeZenControls = useCallback(() => {
     setZenControlsDimmed(false);
     if (zenIdleTimerRef.current) clearTimeout(zenIdleTimerRef.current);
@@ -173,47 +206,112 @@ export function FocusEngineModal({
   }, [visible, zenDim, wakeZenControls]);
 
   useEffect(() => {
+    return () => {
+      if (resetUndoTimerRef.current) clearTimeout(resetUndoTimerRef.current);
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const startFreshSessionForBlock = useCallback(
+    (targetBlock: DbStudyBlockRow | null) => {
+      const now = Date.now();
+      const defaultMins = initialMinutesOverride ?? targetBlock?.mins ?? 25;
+      const initial: ActiveTimerSnapshot = {
+        running: true,
+        mode: initialMode,
+        targetSec: Math.max(60, defaultMins * 60),
+        accumulatedSec: 0,
+        startedAtMs: now,
+        blockId: targetBlock?.id ?? null,
+        title: targetBlock?.title ?? 'Free Study Session',
+      };
+      setActiveBlock(targetBlock);
+      setNowMs(now);
+      setSnap(initial);
+      persistSnap(initial);
+      syncNotificationForSnap(initial, now);
+    },
+    [initialMinutesOverride, initialMode, persistSnap, syncNotificationForSnap],
+  );
+
+  useEffect(() => {
     if (!visible) {
       setZenDimActive(false);
       return;
     }
     firedDoneRef.current = false;
     setZenDim(false);
-    const defaultMins = initialMinutesOverride ?? block?.mins ?? 25;
-    const targetBlockId = block?.id ?? null;
+    setPreResetSnap(null);
+    setInlineNotice(null);
 
-    let restored: ActiveTimerSnapshot | null = null;
+    const targetBlockId = block?.id ?? null;
+    const now = Date.now();
+    let existing: ActiveTimerSnapshot | null = null;
     try {
       const raw = getPref(ACTIVE_TIMER_KEY, '');
       if (raw) {
-        const parsed = JSON.parse(raw) as ActiveTimerSnapshot;
-        if (
-          parsed &&
-          parsed.blockId === targetBlockId &&
-          (parsed.running || parsed.accumulatedSec > 0)
-        ) {
-          restored = parsed;
-        }
+        existing = JSON.parse(raw) as ActiveTimerSnapshot;
       }
     } catch {
-      restored = null;
+      existing = null;
     }
 
-    const now = Date.now();
-    sessionStartRef.current = now;
-    setNowMs(now);
-    const initial: ActiveTimerSnapshot = restored ?? {
-      running: true,
-      mode: initialMode,
-      targetSec: Math.max(60, defaultMins * 60),
-      accumulatedSec: 0,
-      startedAtMs: now,
-      blockId: targetBlockId,
-      title: block?.title ?? 'Free Study Session',
-    };
-    setSnap(initial);
-    persistSnap(initial);
-  }, [visible, block, initialMode, initialMinutesOverride, persistSnap, setZenDimActive]);
+    if (existing && existing.blockId === targetBlockId && (existing.running || existing.accumulatedSec > 0)) {
+      setActiveBlock(block);
+      setNowMs(now);
+      setSnap(existing);
+      syncNotificationForSnap(existing, now);
+      return;
+    }
+
+    if (existing && !canReplaceActiveTimer(existing, targetBlockId, now)) {
+      const existingBlock = existing.blockId
+        ? studyBlocks.find((b) => b.id === existing!.blockId) ?? null
+        : null;
+      // Hold existing session in view until user chooses
+      setActiveBlock(existingBlock);
+      setNowMs(now);
+      setSnap(existing);
+
+      Alert.alert(
+        'Another timer is active',
+        `"${existing.title}" has ${formatTimerMmSs(computeElapsedSec(existing, now))} logged. What would you like to do?`,
+        [
+          {
+            text: 'Resume active',
+            style: 'cancel',
+          },
+          {
+            text: 'Save & switch',
+            onPress: () => {
+              const endMs = Date.now();
+              const elapsed = Math.max(1, computeElapsedSec(existing!, endMs));
+              logTelemetry(endMs - elapsed * 1000, endMs, existing!.blockId, false);
+              startFreshSessionForBlock(block);
+            },
+          },
+          {
+            text: 'Discard & switch',
+            style: 'destructive',
+            onPress: () => {
+              startFreshSessionForBlock(block);
+            },
+          },
+        ],
+      );
+      return;
+    }
+
+    startFreshSessionForBlock(block);
+  }, [
+    visible,
+    block,
+    studyBlocks,
+    logTelemetry,
+    startFreshSessionForBlock,
+    syncNotificationForSnap,
+    setZenDimActive,
+  ]);
 
   useEffect(() => {
     setZenDimActive(visible && zenDim);
@@ -249,6 +347,7 @@ export function FocusEngineModal({
   const elapsedSec = computeElapsedSec(snap, nowMs);
   const displaySec = computeDisplaySec(snap, nowMs);
   const formatted = formatTimerMmSs(displaySec);
+  const presetsUnlocked = canChangePreset(snap, nowMs);
   const progressRatio =
     snap.mode === 'COUNTDOWN' && snap.targetSec > 0
       ? Math.max(0, Math.min(1, displaySec / snap.targetSec))
@@ -257,15 +356,16 @@ export function FocusEngineModal({
   const confirmExit = useCallback(() => {
     if (elapsedSec <= 10) {
       persistSnap(null);
+      void cancelTimerDoneNotification();
       setZenDimActive(false);
       onClose();
       return;
     }
     Alert.alert(
-      'Pause or clear timer?',
-      'Keep running in background, or discard this session?',
+      'Hide or discard timer?',
+      'Keep running in the background bar above tabs, or discard this session?',
       [
-        { text: 'Keep Studying', style: 'cancel' },
+        { text: 'Keep Open', style: 'cancel' },
         {
           text: 'Hide (Keep Running)',
           onPress: () => {
@@ -279,6 +379,7 @@ export function FocusEngineModal({
           style: 'destructive',
           onPress: () => {
             persistSnap(null);
+            void cancelTimerDoneNotification();
             setZenDimActive(false);
             onClose();
           },
@@ -307,11 +408,18 @@ export function FocusEngineModal({
     setNowMs(now);
     setSnap(next);
     persistSnap(next);
+    syncNotificationForSnap(next, now);
     if (zenDim) wakeZenControls();
   };
 
-  const handleReset = () => {
+  const executeReset = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    const now = Date.now();
+    const snapshotBeforeReset = snap.running ? pauseTimerSnapshot(snap, now) : snap;
+    setPreResetSnap(snapshotBeforeReset);
+    if (resetUndoTimerRef.current) clearTimeout(resetUndoTimerRef.current);
+    resetUndoTimerRef.current = setTimeout(() => setPreResetSnap(null), 6000);
+
     const next: ActiveTimerSnapshot = {
       ...snap,
       running: false,
@@ -321,18 +429,57 @@ export function FocusEngineModal({
     firedDoneRef.current = false;
     setSnap(next);
     persistSnap(null);
+    void cancelTimerDoneNotification();
+  };
+
+  const handleReset = () => {
+    if (elapsedSec >= 60) {
+      Alert.alert(
+        'Reset timer?',
+        `This resets ${formatTimerMmSs(elapsedSec)} back to zero. You will have 6 seconds to undo.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reset', style: 'destructive', onPress: executeReset },
+        ],
+      );
+      return;
+    }
+    executeReset();
+  };
+
+  const handleUndoReset = () => {
+    if (!preResetSnap) return;
+    if (resetUndoTimerRef.current) clearTimeout(resetUndoTimerRef.current);
+    const restored = preResetSnap;
+    setPreResetSnap(null);
+    const now = Date.now();
+    setNowMs(now);
+    setSnap(restored);
+    persistSnap(restored);
+    syncNotificationForSnap(restored, now);
+    showNotice('Timer restored.', 2200);
   };
 
   const handleSelectMode = (mode: TimerMode) => {
+    if (mode === snap.mode) return;
     const now = Date.now();
+    const wasRunning = snap.running;
     const paused = pauseTimerSnapshot(snap, now);
     const next: ActiveTimerSnapshot = { ...paused, mode };
     setNowMs(now);
     setSnap(next);
     persistSnap(next);
+    void cancelTimerDoneNotification();
+    if (wasRunning) {
+      showNotice(`Paused — switched to ${mode === 'STOPWATCH' ? 'Stopwatch' : 'Timer'}.`);
+    }
   };
 
   const handleSelectPreset = (mins: number) => {
+    if (!presetsUnlocked) {
+      showNotice('Presets locked while session has elapsed time. Use +5M or Reset.');
+      return;
+    }
     Haptics.selectionAsync().catch(() => undefined);
     const now = Date.now();
     firedDoneRef.current = false;
@@ -346,6 +493,7 @@ export function FocusEngineModal({
     setNowMs(now);
     setSnap(next);
     persistSnap(next);
+    syncNotificationForSnap(next, now);
   };
 
   const handleExtend5 = () => {
@@ -354,36 +502,46 @@ export function FocusEngineModal({
     const next = extendTimerSnapshot(snap, 5 * 60);
     setSnap(next);
     persistSnap(next);
+    syncNotificationForSnap(next, Date.now());
+    showNotice('Added +5 minutes.', 1800);
   };
 
   const handleFinish = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     const endMs = Date.now();
     const actualElapsed = Math.max(1, computeElapsedSec(snap, endMs));
-    logTelemetry(endMs - actualElapsed * 1000, endMs, block?.id ?? null, true);
-    if (block && block.status !== 'DONE') {
-      const res = toggleBlockDone(block.id);
-      if (res.allDayDone) {
-        triggerSakuga({ kind: 'DAY_CLEARED', nonce: endMs, dayNumber: res.dayIndex });
-      } else {
-        triggerSakuga({ kind: 'BLOCK_DONE', nonce: endMs });
-      }
+    logTelemetry(endMs - actualElapsed * 1000, endMs, activeBlock?.id ?? null, true);
+
+    const finishedId = activeBlock?.id ?? null;
+    const wasPending = Boolean(activeBlock && activeBlock.status !== 'DONE');
+    let res = { allDayDone: false, dayIndex: 1 };
+    if (finishedId && wasPending) {
+      res = toggleBlockDone(finishedId);
     }
+
     persistSnap(null);
+    void cancelTimerDoneNotification();
     setZenDimActive(false);
     onClose();
+
+    if (finishedId && wasPending && onFinishedBlock) {
+      onFinishedBlock(finishedId, res.allDayDone, res.dayIndex);
+    }
   };
 
   const isZero = snap.mode === 'COUNTDOWN' && displaySec === 0;
   const clockColor = isZero ? t.nowText : t.fg;
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={zenDim ? () => setZenDim(false) : confirmExit}>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      onRequestClose={zenDim ? () => setZenDim(false) : confirmExit}
+    >
       {visible && snap.running ? <KeepAwakeActive /> : null}
       <ThemeProvider mode={zenDim ? 'AMOLED' : baseTokens.mode}>
         <StatusBar style={zenDim || baseTokens.isDark ? 'light' : 'dark'} />
 
-        {/* --- ZEN MODE: pure #000000, title + 112sp clock + Pause + Exit only --- */}
         {zenDim ? (
           <Pressable
             onPress={wakeZenControls}
@@ -401,7 +559,7 @@ export function FocusEngineModal({
                   },
                 ]}
               >
-                {block ? block.title : 'Study timer'}
+                {activeBlock ? activeBlock.title : 'Study timer'}
               </Text>
 
               <View style={styles.zenClockCenter}>
@@ -441,7 +599,6 @@ export function FocusEngineModal({
             </SafeAreaView>
           </Pressable>
         ) : (
-          /* --- STANDARD TIMER MODE --- */
           <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
             <View style={[styles.header, { borderBottomColor: t.hairline }]}>
               <OutlineButton
@@ -467,16 +624,48 @@ export function FocusEngineModal({
                 onChange={handleSelectMode}
               />
 
+              {inlineNotice ? (
+                <View
+                  style={[
+                    styles.noticeBar,
+                    { backgroundColor: t.plane, borderLeftColor: t.nowFill },
+                  ]}
+                >
+                  <Text style={[TYPE.label, { color: t.fg }]}>{inlineNotice}</Text>
+                </View>
+              ) : null}
+
+              {preResetSnap ? (
+                <View
+                  style={[
+                    styles.undoBar,
+                    { backgroundColor: t.fg, borderColor: t.fg },
+                  ]}
+                >
+                  <Text style={[TYPE.label, { color: t.bg, flex: 1 }]}>
+                    RESET {formatTimerMmSs(computeElapsedSec(preResetSnap, nowMs))}
+                  </Text>
+                  <Pressable
+                    onPress={handleUndoReset}
+                    accessibilityRole="button"
+                    style={[styles.undoBtn, { backgroundColor: t.actionFill }]}
+                  >
+                    <Text style={[TYPE.label, { color: t.onFill }]}>UNDO</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
               <View style={styles.titleBlock}>
                 <Text style={[TYPE.label, { color: t.inkMuted, textAlign: 'center' }]}>
-                  {block ? `${block.subject} · PLANNED ${block.mins}M` : 'FREE FOCUS SESSION'}
+                  {activeBlock
+                    ? `${activeBlock.subject} · PLANNED ${activeBlock.mins}M`
+                    : 'FREE FOCUS SESSION'}
                 </Text>
                 <Text style={[TYPE.title, { color: t.fg, textAlign: 'center', marginTop: 4 }]}>
-                  {block ? block.title : 'Study timer'}
+                  {activeBlock ? activeBlock.title : 'Study timer'}
                 </Text>
               </View>
 
-              {/* 112sp Pinned Tabular Clock + Draining Horizontal Rule */}
               <View style={styles.clockWrap}>
                 <PinnedClock value={formatted} color={clockColor} />
                 <View style={[styles.drainTrack, { backgroundColor: t.hairline }]}>
@@ -501,7 +690,6 @@ export function FocusEngineModal({
                 </Text>
               </View>
 
-              {/* Duration Presets */}
               {snap.mode === 'COUNTDOWN' ? (
                 <View style={styles.presetRow}>
                   {PRESET_MINS.map((m) => {
@@ -510,20 +698,18 @@ export function FocusEngineModal({
                       <Pressable
                         key={m}
                         onPress={() => handleSelectPreset(m)}
+                        disabled={!presetsUnlocked}
+                        accessibilityState={{ disabled: !presetsUnlocked }}
                         style={[
                           styles.presetBtn,
                           {
                             borderColor: active ? t.actionFill : t.controlOutline,
                             backgroundColor: active ? t.actionFill : t.bg,
+                            opacity: presetsUnlocked ? 1 : 0.35,
                           },
                         ]}
                       >
-                        <Text
-                          style={[
-                            TYPE.label,
-                            { color: active ? t.onFill : t.fg },
-                          ]}
-                        >
+                        <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
                           {m}M
                         </Text>
                       </Pressable>
@@ -538,7 +724,6 @@ export function FocusEngineModal({
                 </View>
               ) : null}
 
-              {/* 72dp Cobalt PAUSE / RESUME */}
               <PrimaryButton
                 label={snap.running ? 'Pause' : 'Resume'}
                 variant={snap.running ? 'action' : 'now'}
@@ -553,7 +738,6 @@ export function FocusEngineModal({
                 onPress={handleToggleRun}
               />
 
-              {/* Outlined Reset & Finish */}
               <View style={styles.controlRow}>
                 <OutlineButton
                   label="Reset"
@@ -563,7 +747,7 @@ export function FocusEngineModal({
                   style={styles.flex1}
                 />
                 <OutlineButton
-                  label={block ? 'Finish & done' : 'Finish'}
+                  label={activeBlock ? 'Finish & done' : 'Finish'}
                   variant="action"
                   height={GRID.ctaHeight}
                   icon={<Check size={16} strokeWidth={2.4} color={t.actionText} />}
@@ -572,7 +756,6 @@ export function FocusEngineModal({
                 />
               </View>
 
-              {/* Unboxed Hairline Checklist */}
               {linkedTopic && subtopics.length > 0 ? (
                 <View style={styles.checklistWrap}>
                   <SectionRule
@@ -649,6 +832,24 @@ const styles = StyleSheet.create({
     gap: 16,
     paddingBottom: 40,
   },
+  noticeBar: {
+    borderLeftWidth: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  undoBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: GRID.ruleThick,
+  },
+  undoBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.control,
+  },
   titleBlock: {
     paddingTop: 4,
   },
@@ -709,9 +910,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
     flexShrink: 0,
   },
-  zenRoot: {
-    flex: 1,
-  },
+  zenRoot: { flex: 1 },
   zenSafe: {
     flex: 1,
     justifyContent: 'space-between',
