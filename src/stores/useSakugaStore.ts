@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { getPref, setPref } from '../db/repository';
 import { playOfflineSfx, prewarmOfflineSfx } from '../core/native/sfxAndPdf';
 
+export type DrainingClockEdge = 'STRAIGHT' | 'HAND_CUT';
+
 export interface SakugaRect {
   x: number;
   y: number;
@@ -26,6 +28,9 @@ interface SakugaState {
   reducedMotion: boolean;
   sfxEnabled: boolean;
   zenDimActive: boolean;
+  drainingClockEnabled: boolean;
+  drainingClockEdge: DrainingClockEdge;
+  dayToScaleEnabled: boolean;
   lastEvent: SakugaEvent | null;
 
   hydratePrefs: () => void;
@@ -33,14 +38,20 @@ interface SakugaState {
   setReducedMotion: (v: boolean) => void;
   setSfxEnabled: (v: boolean) => void;
   setZenDimActive: (v: boolean) => void;
+  setDrainingClockEnabled: (v: boolean) => void;
+  setDrainingClockEdge: (edge: DrainingClockEdge) => void;
+  setDayToScaleEnabled: (v: boolean) => void;
   trigger: (event: SakugaEvent) => void;
 }
 
 export const useSakugaStore = create<SakugaState>((set, get) => ({
-  sakugaEnabled: true, // ON by default for Flagship v6 (honors Reduced Motion & Zen dim)
+  sakugaEnabled: true,
   reducedMotion: false,
-  sfxEnabled: false, // OFF by default
+  sfxEnabled: false,
   zenDimActive: false,
+  drainingClockEnabled: true,
+  drainingClockEdge: 'HAND_CUT',
+  dayToScaleEnabled: true,
   lastEvent: null,
 
   hydratePrefs: () => {
@@ -48,8 +59,19 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       const sk = getPref('sakuga_enabled', '1') === '1';
       const rm = getPref('reduced_motion', '0') === '1';
       const sfx = getPref('sfx_enabled', '0') === '1';
+      const dc = getPref('draining_clock_enabled', '1') === '1';
+      const edgeRaw = getPref('draining_clock_edge', 'HAND_CUT');
+      const edge: DrainingClockEdge = edgeRaw === 'STRAIGHT' ? 'STRAIGHT' : 'HAND_CUT';
+      const scale = getPref('day_to_scale_enabled', '1') === '1';
       if (sfx) prewarmOfflineSfx();
-      set({ sakugaEnabled: sk, reducedMotion: rm, sfxEnabled: sfx });
+      set({
+        sakugaEnabled: sk,
+        reducedMotion: rm,
+        sfxEnabled: sfx,
+        drainingClockEnabled: dc,
+        drainingClockEdge: edge,
+        dayToScaleEnabled: scale,
+      });
     } catch {
       // ignore on test/web init
     }
@@ -81,6 +103,33 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       // ignore
     }
     set({ sfxEnabled: v });
+  },
+
+  setDrainingClockEnabled: (v) => {
+    try {
+      setPref('draining_clock_enabled', v ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    set({ drainingClockEnabled: v });
+  },
+
+  setDrainingClockEdge: (edge) => {
+    try {
+      setPref('draining_clock_edge', edge);
+    } catch {
+      // ignore
+    }
+    set({ drainingClockEdge: edge });
+  },
+
+  setDayToScaleEnabled: (v) => {
+    try {
+      setPref('day_to_scale_enabled', v ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    set({ dayToScaleEnabled: v });
   },
 
   setZenDimActive: (v) => set({ zenDimActive: v }),
