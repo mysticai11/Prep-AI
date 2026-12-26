@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Check, Grid3X3, SlidersHorizontal } from 'lucide-react-native';
-import { SheetModal } from '../SheetModal';
+import { OutlineButton, PrimaryButton, Sheet, Tally, type TallyCellState } from '../primitives';
 import { getNextPendingClass } from '../../core/schedule';
 import { openPersistedPdf, pickAndPersistPdf } from '../../core/native/sfxAndPdf';
 import type {
@@ -13,7 +13,7 @@ import type {
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 export function ClassMatrixPanel({
   config,
@@ -48,12 +48,21 @@ export function ClassMatrixPanel({
   );
 
   const doneCount = sorted.filter((c) => c.status === 'DONE').length;
-  const pct = sorted.length > 0 ? Math.round((doneCount / sorted.length) * 100) : 0;
   const nextCls = useMemo(
     () => getNextPendingClass(sorted, config.workspace_id, config.subject_id),
     [sorted, config.workspace_id, config.subject_id],
   );
   const editingRow = editingId ? sorted.find((c) => c.id === editingId) ?? null : null;
+
+  const tallyCells: TallyCellState[] = useMemo(
+    () =>
+      sorted.map((cls) => {
+        if (cls.status === 'DONE') return 'done';
+        if (nextCls?.class_number === cls.class_number) return 'now';
+        return 'todo';
+      }),
+    [sorted, nextCls?.class_number],
+  );
 
   const topicTitleById = useMemo(
     () => Object.fromEntries(subjectTopics.map((tp) => [tp.id, tp.title])),
@@ -101,119 +110,136 @@ export function ClassMatrixPanel({
 
   return (
     <>
-      {/* Compact Class Progress Strip (NEVER hides the subject's full syllabus topics below!) */}
-      <View style={[styles.strip, { backgroundColor: t.surface, borderColor: t.line }]}>
-        <View style={styles.stripTop}>
+      {/* Flat Swiss Tally Panel (Shows exact 90-cell progress at a glance) */}
+      <View style={[styles.panel, { backgroundColor: t.plane, borderColor: t.hairline }]}>
+        <View style={styles.topRow}>
           <View style={styles.flex1}>
-            <Text style={[TYPE.meta, { color: t.muted }]}>
-              Course tracker · {config.classes_per_day}/day
+            <Text style={[TYPE.label, { color: t.inkMuted }]}>
+              CLASS TRACKER · {config.classes_per_day}/DAY
             </Text>
-            <Text style={[styles.stripTitle, { color: t.text }]}>
+            <Text style={[TYPE.title, { color: t.fg, marginTop: 2 }]}>
               {config.course_name || config.subject_id}
             </Text>
           </View>
-          <Text style={[TYPE.monoMedium, { color: t.ink }]}>
-            {doneCount}/{sorted.length}
-          </Text>
+          <View style={styles.countCol}>
+            <Text style={[TYPE.numeral, { color: t.actionText }]}>{doneCount}</Text>
+            <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10, lineHeight: 12 }]}>
+              OF {sorted.length}
+            </Text>
+          </View>
         </View>
 
-        <View style={[styles.track, { backgroundColor: t.wash }]}>
-          <View style={[styles.fill, { width: `${pct}%`, backgroundColor: t.ink }]} />
+        {/* 90-Cell Drawn Coverage Tally */}
+        <View style={styles.tallyWrap}>
+          <Tally cells={tallyCells} cellSize={9} gap={3} />
         </View>
 
-        <View style={styles.stripBottom}>
-          <Text style={[TYPE.meta, { color: t.soft, flex: 1 }]}>
+        <View style={styles.bottomRow}>
+          <Text style={[TYPE.meta, { color: t.inkMuted, flex: 1 }]}>
             {nextCls
-              ? `Next: Class ${String(nextCls.class_number).padStart(2, '0')}${nextLinkedLabel ? ` — ${nextLinkedLabel}` : ''}`
+              ? `Next: C${String(nextCls.class_number).padStart(2, '0')}${nextLinkedLabel ? ` — ${nextLinkedLabel}` : ''}`
               : 'All classes complete'}
           </Text>
-          <Pressable
+          <OutlineButton
+            label="Matrix"
+            height={40}
+            icon={<Grid3X3 size={14} strokeWidth={2} color={t.fg} />}
             onPress={() => setShowMatrix(true)}
-            style={[styles.stripBtn, { borderColor: t.line, backgroundColor: t.wash }]}
-          >
-            <Grid3X3 size={13} strokeWidth={1.7} color={t.text} />
-            <Text style={[styles.stripBtnText, { color: t.text }]}>Matrix</Text>
-          </Pressable>
+          />
           <Pressable
             onPress={onOpenCustomize}
             hitSlop={6}
             accessibilityLabel="Course settings"
-            style={[styles.iconBtn, { borderColor: t.line, backgroundColor: t.wash }]}
+            style={[styles.iconBtn, { borderColor: t.controlOutline }]}
           >
-            <SlidersHorizontal size={14} strokeWidth={1.6} color={t.soft} />
+            <SlidersHorizontal size={16} strokeWidth={2} color={t.fg} />
           </Pressable>
         </View>
       </View>
 
       {/* Class Matrix Sheet */}
-      <SheetModal
+      <Sheet
         visible={showMatrix}
-        title={`${config.course_name || config.subject_id} (${doneCount}/${sorted.length})`}
+        title={config.course_name || config.subject_id}
+        subtitle={`${doneCount} of ${sorted.length} completed · tap any cell to log`}
         onClose={() => setShowMatrix(false)}
       >
-        <View style={styles.legendRow}>
-          <View style={styles.legendItem}>
-            <View style={[styles.swatch, { backgroundColor: t.donebg, borderColor: t.donebg }]} />
-            <Text style={[TYPE.meta, { color: t.soft }]}>Done</Text>
+        <ScrollView contentContainerStyle={styles.sheetBody}>
+          <View style={styles.legendRow}>
+            <View style={styles.legendItem}>
+              <View style={[styles.swatch, { backgroundColor: t.actionFill }]} />
+              <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>DONE</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.swatch, { backgroundColor: t.nowFill }]} />
+              <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>NEXT</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.swatch, { backgroundColor: t.plane, borderWidth: 1, borderColor: t.hairline }]} />
+              <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>UPCOMING</Text>
+            </View>
           </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.swatch, { backgroundColor: t.nextBg, borderColor: t.nextBg }]} />
-            <Text style={[TYPE.meta, { color: t.soft }]}>Next</Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={[styles.swatch, { backgroundColor: 'transparent', borderColor: t.rule }]} />
-            <Text style={[TYPE.meta, { color: t.soft }]}>Upcoming</Text>
-          </View>
-          <Text style={[TYPE.meta, { color: t.muted, marginLeft: 'auto' }]}>Tap cell to log</Text>
-        </View>
 
-        <View style={styles.matrixGrid}>
-          {sorted.map((cls) => {
-            const isDone = cls.status === 'DONE';
-            const isNext = !isDone && nextCls?.class_number === cls.class_number;
-            const bg = isDone ? t.donebg : isNext ? t.nextBg : t.wash;
-            const borderColor = isDone ? t.donebg : isNext ? t.nextBg : t.line;
-            const fg = isDone || isNext ? t.onDone : t.text;
-            const numText = String(cls.class_number).padStart(2, '0');
-            return (
-              <Pressable
-                key={cls.id}
-                onPress={() => openCell(cls)}
-                accessibilityRole="button"
-                accessibilityLabel={`Class ${cls.class_number}${isDone ? ', completed' : isNext ? ', next' : ''}`}
-                style={[styles.cell, { backgroundColor: bg, borderColor }]}
-              >
-                <Text maxFontSizeMultiplier={1.2} style={[styles.cellText, { color: fg }]}>
-                  {numText}
-                </Text>
-                {cls.revised === 1 ? (
+          <View style={styles.matrixGrid}>
+            {sorted.map((cls) => {
+              const isDone = cls.status === 'DONE';
+              const isNext = !isDone && nextCls?.class_number === cls.class_number;
+              const bg = isDone ? t.actionFill : isNext ? t.nowFill : t.bg;
+              const borderColor = isDone ? t.actionFill : isNext ? t.nowFill : t.hairline;
+              const fg = isDone || isNext ? t.onFill : t.fg;
+              const numText = String(cls.class_number).padStart(2, '0');
+              return (
+                <Pressable
+                  key={cls.id}
+                  onPress={() => openCell(cls)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Class ${cls.class_number}${isDone ? ', completed' : isNext ? ', next' : ''}`}
+                  style={[styles.cell, { backgroundColor: bg, borderColor }]}
+                >
                   <Text
-                    maxFontSizeMultiplier={1.1}
-                    style={[styles.revMark, { color: isDone || isNext ? t.onDone : t.ink }]}
+                    style={[
+                      TYPE.numeral,
+                      { fontSize: 18, lineHeight: 20, color: fg },
+                    ]}
+                    allowFontScaling={false}
                   >
-                    R
+                    {numText}
                   </Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      </SheetModal>
+                  {cls.revised === 1 ? (
+                    <Text
+                      style={[
+                        styles.revMark,
+                        { color: isDone || isNext ? t.onFill : t.actionText },
+                      ]}
+                      allowFontScaling={false}
+                    >
+                      R
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      </Sheet>
 
       {/* Fast Class Cell Editor Sheet */}
-      <SheetModal
+      <Sheet
         visible={editingRow !== null}
-        title={
-          editingRow
-            ? `Class ${String(editingRow.class_number).padStart(2, '0')}`
-            : 'Class'
-        }
+        title={editingRow ? `CLASS ${String(editingRow.class_number).padStart(2, '0')}` : 'CLASS'}
         onClose={saveMetaAndClose}
       >
         {editingRow ? (
-          <View style={styles.sheetBody}>
+          <ScrollView contentContainerStyle={styles.sheetBody}>
             <View style={styles.toggleRow}>
-              <Pressable
+              <PrimaryButton
+                label={editingRow.status === 'DONE' ? 'Done' : 'Mark done'}
+                variant={editingRow.status === 'DONE' ? 'action' : 'now'}
+                icon={
+                  editingRow.status === 'DONE' ? (
+                    <Check size={16} strokeWidth={2.4} color={t.onFill} />
+                  ) : undefined
+                }
                 onPress={() => {
                   const nextStatus = editingRow.status === 'DONE' ? 'PENDING' : 'DONE';
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
@@ -222,28 +248,12 @@ export function ClassMatrixPanel({
                   }
                   updateCourseClass({ classId: editingRow.id, status: nextStatus });
                 }}
-                style={[
-                  styles.actionBtn,
-                  {
-                    borderColor: editingRow.status === 'DONE' ? t.donebg : t.line,
-                    backgroundColor: editingRow.status === 'DONE' ? t.donebg : t.wash,
-                  },
-                ]}
-              >
-                {editingRow.status === 'DONE' ? (
-                  <Check size={14} strokeWidth={2.2} color={t.onDone} />
-                ) : null}
-                <Text
-                  style={[
-                    styles.actionText,
-                    { color: editingRow.status === 'DONE' ? t.onDone : t.text },
-                  ]}
-                >
-                  {editingRow.status === 'DONE' ? 'Done' : 'Mark done'}
-                </Text>
-              </Pressable>
-
-              <Pressable
+                style={styles.flex1}
+              />
+              <OutlineButton
+                label={editingRow.revised === 1 ? 'Revised' : 'Mark revised'}
+                variant={editingRow.revised === 1 ? 'action' : 'default'}
+                height={GRID.ctaHeight}
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => undefined);
                   updateCourseClass({
@@ -251,64 +261,61 @@ export function ClassMatrixPanel({
                     revised: editingRow.revised === 1 ? 0 : 1,
                   });
                 }}
-                style={[
-                  styles.actionBtn,
-                  {
-                    borderColor: editingRow.revised === 1 ? t.ink : t.line,
-                    backgroundColor: t.wash,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.actionText,
-                    { color: editingRow.revised === 1 ? t.ink : t.text },
-                  ]}
-                >
-                  {editingRow.revised === 1 ? 'Revised' : 'Mark revised'}
-                </Text>
-              </Pressable>
+                style={styles.flex1}
+              />
             </View>
 
             <View style={styles.field}>
-              <Text style={[TYPE.meta, { color: t.muted }]}>Class title (optional)</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>CLASS TITLE</Text>
               <TextInput
                 value={draftTitle}
                 onChangeText={setDraftTitle}
                 placeholder="e.g. Successive % & Mixture"
-                placeholderTextColor={t.muted}
-                style={[styles.input, { borderColor: t.line, color: t.text, backgroundColor: t.wash }]}
+                placeholderTextColor={t.inkMuted}
+                style={[
+                  styles.input,
+                  { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                ]}
               />
             </View>
 
             <View style={styles.field}>
-              <Text style={[TYPE.meta, { color: t.muted }]}>Notes (optional)</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>NOTES</Text>
               <TextInput
                 value={draftNotes}
                 onChangeText={setDraftNotes}
                 placeholder="Key shortcuts or tricky sums"
-                placeholderTextColor={t.muted}
+                placeholderTextColor={t.inkMuted}
                 multiline
-                style={[styles.input, styles.notesInput, { borderColor: t.line, color: t.text, backgroundColor: t.wash }]}
+                style={[
+                  styles.input,
+                  styles.notesInput,
+                  { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                ]}
               />
             </View>
 
-            <View style={[styles.pdfBox, { borderColor: t.line, backgroundColor: t.paper }]}>
-              <Text style={[TYPE.meta, { color: t.muted }]}>
+            <View style={[styles.pdfBox, { borderColor: t.hairline, backgroundColor: t.plane }]}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
                 {editingRow.pdf_uri
-                  ? `Local PDF attached${editingRow.pdf_page ? ` · p.${editingRow.pdf_page}` : ''}`
-                  : 'Link local PDF page (optional)'}
+                  ? `PDF ATTACHED${editingRow.pdf_page ? ` · P.${editingRow.pdf_page}` : ''}`
+                  : 'LINK LOCAL PDF (OPTIONAL)'}
               </Text>
               <View style={styles.pdfRow}>
                 <TextInput
                   placeholder="Page"
-                  placeholderTextColor={t.muted}
+                  placeholderTextColor={t.inkMuted}
                   keyboardType="number-pad"
                   value={draftPage}
                   onChangeText={setDraftPage}
-                  style={[styles.pageInput, { borderColor: t.line, color: t.text, backgroundColor: t.wash }]}
+                  style={[
+                    styles.pageInput,
+                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.bg },
+                  ]}
                 />
-                <Pressable
+                <OutlineButton
+                  label={editingRow.pdf_uri ? 'Replace PDF' : 'Add PDF'}
+                  height={40}
                   onPress={async () => {
                     const picked = await pickAndPersistPdf();
                     if (picked) {
@@ -319,29 +326,27 @@ export function ClassMatrixPanel({
                       });
                     }
                   }}
-                  style={[styles.stripBtn, { borderColor: t.line, backgroundColor: t.wash }]}
-                >
-                  <Text style={[styles.stripBtnText, { color: t.ink }]}>
-                    {editingRow.pdf_uri ? 'Replace PDF' : 'Add PDF'}
-                  </Text>
-                </Pressable>
+                />
                 {editingRow.pdf_uri ? (
-                  <Pressable
+                  <OutlineButton
+                    label="Open"
+                    variant="action"
+                    height={40}
                     onPress={() =>
-                      openPersistedPdf(editingRow.pdf_uri!, Number(draftPage) || editingRow.pdf_page)
+                      openPersistedPdf(
+                        editingRow.pdf_uri!,
+                        Number(draftPage) || editingRow.pdf_page,
+                      )
                     }
-                    style={[styles.stripBtn, { borderColor: t.ink, backgroundColor: t.ink }]}
-                  >
-                    <Text style={[styles.stripBtnText, { color: t.onInk }]}>Open</Text>
-                  </Pressable>
+                  />
                 ) : null}
               </View>
             </View>
 
             {subjectTopics.length > 0 ? (
               <View style={styles.field}>
-                <Text style={[TYPE.meta, { color: t.muted }]}>
-                  Link syllabus topic (shows title & subtopics on Today)
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                  LINK SYLLABUS TOPIC
                 </Text>
                 <View style={styles.chipWrap}>
                   {subjectTopics.map((tp) => {
@@ -351,23 +356,24 @@ export function ClassMatrixPanel({
                         key={tp.id}
                         onPress={() =>
                           setDraftTopicIds((prev) =>
-                            prev.includes(tp.id) ? prev.filter((x) => x !== tp.id) : [...prev, tp.id],
+                            prev.includes(tp.id)
+                              ? prev.filter((x) => x !== tp.id)
+                              : [...prev, tp.id],
                           )
                         }
                         style={[
                           styles.topicChip,
                           {
-                            borderColor: active ? t.ink : t.line,
-                            backgroundColor: active ? t.ink : t.wash,
+                            borderColor: active ? t.actionFill : t.controlOutline,
+                            backgroundColor: active ? t.actionFill : t.bg,
                           },
                         ]}
                       >
                         <Text
-                          style={{
-                            fontFamily: FONTS.medium,
-                            fontSize: 12,
-                            color: active ? t.onInk : t.text,
-                          }}
+                          style={[
+                            TYPE.meta,
+                            { color: active ? t.onFill : t.fg },
+                          ]}
                         >
                           {topicTitleById[tp.id] ?? tp.title}
                         </Text>
@@ -378,127 +384,136 @@ export function ClassMatrixPanel({
               </View>
             ) : null}
 
-            <Pressable
-              onPress={saveMetaAndClose}
-              style={[styles.saveBtn, { backgroundColor: t.ctaBg }]}
-            >
-              <Text style={{ fontFamily: FONTS.semibold, fontSize: 14.5, color: t.ctaFg }}>
-                Save class
-              </Text>
-            </Pressable>
-          </View>
+            <PrimaryButton label="Save class" onPress={saveMetaAndClose} />
+          </ScrollView>
         ) : null}
-      </SheetModal>
+      </Sheet>
     </>
   );
 }
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  strip: {
-    borderWidth: 1,
-    borderRadius: RADIUS.lg,
+  panel: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.none,
     padding: 14,
-    gap: 10,
+    gap: 12,
   },
-  stripTop: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-  stripTitle: {
-    fontFamily: FONTS.semibold,
-    fontSize: 15.5,
-    marginTop: 1,
+  countCol: {
+    alignItems: 'flex-end',
   },
-  track: {
-    height: 4,
-    borderRadius: 2,
-    overflow: 'hidden',
+  tallyWrap: {
+    paddingVertical: 2,
   },
-  fill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  stripBottom: {
+  bottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  stripBtn: {
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetBody: {
+    padding: GRID.outerMargin,
+    gap: 14,
+    paddingBottom: 32,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: 10,
-    height: 32,
-    justifyContent: 'center',
   },
-  stripBtnText: {
-    fontFamily: FONTS.medium,
-    fontSize: 12.5,
+  swatch: {
+    width: 11,
+    height: 11,
   },
-  iconBtn: {
-    width: 32,
-    height: 32,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+  matrixGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  swatch: { width: 11, height: 11, borderRadius: 3, borderWidth: 1 },
-  matrixGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   cell: {
     minWidth: 46,
-    height: 42,
+    height: 44,
     paddingHorizontal: 5,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
-  cellText: { fontFamily: FONTS.monoMedium, fontSize: 13 },
-  revMark: { position: 'absolute', top: 2, right: 3, fontFamily: FONTS.monoMedium, fontSize: 9 },
-  sheetBody: { gap: 12 },
-  toggleRow: { flexDirection: 'row', gap: 8 },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 6,
-    height: 42,
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-    justifyContent: 'center',
+  revMark: {
+    position: 'absolute',
+    top: 2,
+    right: 3,
+    fontFamily: FONTS.bold,
+    fontSize: 9,
   },
-  actionText: { fontFamily: FONTS.medium, fontSize: 13.5 },
-  field: { gap: 6 },
+  toggleRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  field: {
+    gap: 6,
+  },
   input: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    fontFamily: FONTS.regular,
-    fontSize: 14,
+    fontFamily: FONTS.medium,
+    fontSize: 15,
   },
-  notesInput: { minHeight: 70, textAlignVertical: 'top' },
-  pdfBox: { borderWidth: 1, borderRadius: RADIUS.md, padding: 12, gap: 8 },
-  pdfRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  notesInput: {
+    minHeight: 72,
+    textAlignVertical: 'top',
+  },
+  pdfBox: {
+    borderWidth: GRID.ruleHair,
+    padding: 12,
+    gap: 8,
+  },
+  pdfRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
   pageInput: {
     width: 68,
-    height: 32,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
+    height: 40,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 8,
-    fontFamily: FONTS.mono,
-    fontSize: 13,
+    fontFamily: FONTS.bold,
+    fontSize: 14,
   },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  topicChip: { borderWidth: 1, borderRadius: RADIUS.sm, paddingHorizontal: 10, paddingVertical: 6 },
-  saveBtn: { height: 44, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  topicChip: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
 });

@@ -28,7 +28,13 @@ import {
   Upload,
 } from 'lucide-react-native';
 import { GlobalSearchModal } from '../../components/GlobalSearchModal';
-import { SheetModal } from '../../components/SheetModal';
+import {
+  OutlineButton,
+  PrimaryButton,
+  Row,
+  Sheet,
+  TimeCell,
+} from '../../components/primitives';
 import { ClassMatrixPanel } from '../../components/subjects/ClassMatrixPanel';
 import {
   CustomizeSubjectSheet,
@@ -40,7 +46,7 @@ import { computeTopicProgress } from '../../core/trustAudit';
 import type { DbCanonicalTopicRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 export default function SyllabusScreen() {
   const t = useTokens();
@@ -67,8 +73,8 @@ export default function SyllabusScreen() {
   const unlockWorkspaceDraft = useExamStore((s) => s.unlockWorkspaceDraft);
   const reorderTopicPriority = useExamStore((s) => s.reorderTopicPriority);
 
-  // Level 1 (null) = Clean Subject Directory | Level 2 (string) = Inside Selected Subject
   const [activeSubject, setActiveSubject] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState(false);
   const [subDraftByTopic, setSubDraftByTopic] = useState<Record<string, string>>({});
   const [addingSubFor, setAddingSubFor] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
@@ -156,15 +162,24 @@ export default function SyllabusScreen() {
     let count = 0;
     for (const sub of targetSubs) {
       const cfg = subjectConfigs.find(
-        (c) => c.workspace_id === activeWorkspaceId && c.subject_id === sub && c.tracking_mode === 'class_based',
+        (c) =>
+          c.workspace_id === activeWorkspaceId &&
+          c.subject_id === sub &&
+          c.tracking_mode === 'class_based',
       );
       if (cfg) {
         count += courseClasses.filter(
-          (c) => c.workspace_id === activeWorkspaceId && c.subject_id === sub && c.status === 'PENDING',
+          (c) =>
+            c.workspace_id === activeWorkspaceId &&
+            c.subject_id === sub &&
+            c.status === 'PENDING',
         ).length;
       } else {
         count += linkedTopics.filter(
-          (tp) => tp.subject === sub && tp.skipped !== 1 && !computeTopicProgress(tp).isStrictlyDone,
+          (tp) =>
+            tp.subject === sub &&
+            tp.skipped !== 1 &&
+            !computeTopicProgress(tp).isStrictlyDone,
         ).length;
       }
     }
@@ -209,28 +224,38 @@ export default function SyllabusScreen() {
     );
   };
 
-  // ===================== LEVEL 1: CLEAN SUBJECT DIRECTORY =====================
+  // ===================== LEVEL 1: SUBJECT DIRECTORY (64dp LEFT COLUMN) =====================
   if (!activeSubject) {
     return (
-      <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
-        <View style={[styles.header, { borderBottomColor: t.line }]}>
+      <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
+        <View style={[styles.header, { borderBottomColor: t.hairline }]}>
           <View style={styles.flex1}>
-            <Text style={[TYPE.pageTitle, { color: t.text }]}>
-              {ws?.name ?? 'Syllabus'}
-            </Text>
-            <Text style={[TYPE.mono, { color: t.soft }]}>
-              {doneAll}/{nonSkippedAll.length} topics done · {subjects.length} subjects
+            <Text style={[TYPE.screenTitle, { color: t.fg }]}>SYLLABUS</Text>
+            <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
+              {doneAll}/{nonSkippedAll.length} DONE · {subjects.length} SUBJECTS
             </Text>
           </View>
           <View style={styles.headerIcons}>
-            <Pressable onPress={() => setShowSearch(true)} hitSlop={8} style={styles.iconHit} accessibilityLabel="Search syllabus">
-              <Search size={19} strokeWidth={1.8} color={t.soft} />
+            <Pressable
+              onPress={() => setShowSearch(true)}
+              style={styles.iconHit}
+              accessibilityLabel="Search syllabus"
+            >
+              <Search size={20} strokeWidth={1.9} color={t.fg} />
             </Pressable>
-            <Pressable onPress={() => setShowImport(true)} hitSlop={8} style={styles.iconHit} accessibilityLabel="Import file">
-              <Upload size={19} strokeWidth={1.8} color={t.ink} />
+            <Pressable
+              onPress={() => setShowImport(true)}
+              style={styles.iconHit}
+              accessibilityLabel="Import file"
+            >
+              <Upload size={20} strokeWidth={1.9} color={t.actionText} />
             </Pressable>
-            <Pressable onPress={() => setShowMoreMenu(true)} hitSlop={8} style={styles.iconHit} accessibilityLabel="More syllabus actions">
-              <MoreHorizontal size={20} strokeWidth={1.8} color={t.soft} />
+            <Pressable
+              onPress={() => setShowMoreMenu(true)}
+              style={styles.iconHit}
+              accessibilityLabel="More syllabus actions"
+            >
+              <MoreHorizontal size={21} strokeWidth={1.9} color={t.fg} />
             </Pressable>
           </View>
         </View>
@@ -238,13 +263,20 @@ export default function SyllabusScreen() {
         {!isVerified ? (
           <Pressable
             onPress={() => verifyAndLockWorkspace()}
-            style={[styles.draftStrip, { backgroundColor: t.wash, borderBottomColor: t.line }]}
+            style={[
+              styles.draftStrip,
+              {
+                backgroundColor: t.plane,
+                borderLeftColor: t.nowFill,
+                borderBottomColor: t.hairline,
+              },
+            ]}
           >
-            <ShieldAlert size={15} strokeWidth={2} color={t.rose} />
-            <Text style={[styles.draftStripText, { color: t.text }]}>
-              Starter draft — tap to lock after reviewing
+            <ShieldAlert size={15} strokeWidth={2} color={t.nowText} />
+            <Text style={[TYPE.label, { color: t.fg, flex: 1 }]}>
+              STARTER DRAFT · TAP TO LOCK
             </Text>
-            <Text style={[styles.draftStripCta, { color: t.ink }]}>Lock</Text>
+            <Text style={[TYPE.label, { color: t.actionText }]}>LOCK</Text>
           </Pressable>
         ) : null}
 
@@ -261,37 +293,53 @@ export default function SyllabusScreen() {
             );
             const clsDone = clsCfg
               ? courseClasses.filter(
-                  (c) => c.workspace_id === activeWorkspaceId && c.subject_id === sub && c.status === 'DONE',
+                  (c) =>
+                    c.workspace_id === activeWorkspaceId &&
+                    c.subject_id === sub &&
+                    c.status === 'DONE',
                 ).length
               : 0;
 
             return (
-              <Pressable
+              <Row
                 key={sub}
+                paddingVertical={18}
+                ruleColor={pct === 100 && subAll.length > 0 ? t.actionFill : t.hairline}
+                left={
+                  <TimeCell
+                    value={`${subDone}`}
+                    unit={`/${subAll.length}`}
+                    color={subDone > 0 ? t.actionText : t.fg}
+                  />
+                }
+                right={<ChevronRight size={20} strokeWidth={2} color={t.inkMuted} />}
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => undefined);
                   setActiveSubject(sub);
+                  setEditMode(false);
                   setShowSkipped(false);
                 }}
-                style={[styles.subjectRow, { borderBottomColor: t.line }]}
               >
-                <View style={styles.flex1}>
-                  <Text style={[styles.subjectName, { color: t.text }]}>{sub}</Text>
-                  <Text style={[TYPE.mono, { color: t.soft, marginTop: 3 }]}>
-                    {subDone}/{subAll.length} topics done
-                    {clsCfg ? `  ·  ${clsCfg.course_name || 'Classes'} ${clsDone}/${clsCfg.total_classes}` : ''}
+                <Text style={[TYPE.title, { color: t.fg, fontSize: 20, lineHeight: 24 }]}>
+                  {sub}
+                </Text>
+                {clsCfg ? (
+                  <Text style={[TYPE.label, { color: t.actionText, marginTop: 4 }]}>
+                    {clsCfg.course_name || 'CLASSES'} · {clsDone}/{clsCfg.total_classes}
                   </Text>
-                  <View style={[styles.miniTrack, { backgroundColor: t.line }]}>
-                    <View
-                      style={[
-                        styles.miniFill,
-                        { width: `${pct}%`, backgroundColor: pct === 100 && subAll.length > 0 ? t.success : t.ink },
-                      ]}
-                    />
-                  </View>
+                ) : null}
+                <View style={[styles.miniTrack, { backgroundColor: t.hairline }]}>
+                  <View
+                    style={[
+                      styles.miniFill,
+                      {
+                        width: `${pct}%`,
+                        backgroundColor: t.actionFill,
+                      },
+                    ]}
+                  />
                 </View>
-                <ChevronRight size={20} strokeWidth={1.8} color={t.muted} />
-              </Pressable>
+              </Row>
             );
           })}
 
@@ -302,23 +350,27 @@ export default function SyllabusScreen() {
             }}
             style={styles.footerAddBtn}
           >
-            <Plus size={16} strokeWidth={2} color={t.ink} />
-            <Text style={[styles.footerAddText, { color: t.ink }]}>Add subject</Text>
+            <Plus size={16} strokeWidth={2.2} color={t.actionText} />
+            <Text style={[TYPE.label, { color: t.actionText }]}>ADD SUBJECT</Text>
           </Pressable>
         </ScrollView>
 
         {/* Overflow Menu */}
-        <SheetModal visible={showMoreMenu} title="Syllabus actions" onClose={() => setShowMoreMenu(false)}>
+        <Sheet
+          visible={showMoreMenu}
+          title="SYLLABUS ACTIONS"
+          onClose={() => setShowMoreMenu(false)}
+        >
           <View style={styles.menuList}>
             <Pressable
               onPress={() => {
                 setShowMoreMenu(false);
                 setShowImport(true);
               }}
-              style={[styles.menuRow, { borderBottomColor: t.line }]}
+              style={[styles.menuRow, { borderBottomColor: t.hairline }]}
             >
-              <Upload size={17} strokeWidth={1.8} color={t.ink} />
-              <Text style={[TYPE.body, { color: t.text }]}>Import Word (.docx) or text file</Text>
+              <Upload size={18} strokeWidth={1.9} color={t.actionText} />
+              <Text style={[TYPE.body, { color: t.fg }]}>Import Word (.docx) or text file</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -326,20 +378,20 @@ export default function SyllabusScreen() {
                 setNewSubjectName('');
                 setShowAddSubject(true);
               }}
-              style={[styles.menuRow, { borderBottomColor: t.line }]}
+              style={[styles.menuRow, { borderBottomColor: t.hairline }]}
             >
-              <Plus size={17} strokeWidth={1.8} color={t.text} />
-              <Text style={[TYPE.body, { color: t.text }]}>Add subject</Text>
+              <Plus size={18} strokeWidth={1.9} color={t.fg} />
+              <Text style={[TYPE.body, { color: t.fg }]}>Add subject</Text>
             </Pressable>
             <Pressable
               onPress={() => {
                 setShowMoreMenu(false);
                 setShowSpread(true);
               }}
-              style={[styles.menuRow, { borderBottomColor: t.line }]}
+              style={[styles.menuRow, { borderBottomColor: t.hairline }]}
             >
-              <Calendar size={17} strokeWidth={1.8} color={t.text} />
-              <Text style={[TYPE.body, { color: t.text }]}>Spread across days</Text>
+              <Calendar size={18} strokeWidth={1.9} color={t.fg} />
+              <Text style={[TYPE.body, { color: t.fg }]}>Spread across days</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -347,70 +399,92 @@ export default function SyllabusScreen() {
                 if (isVerified) unlockWorkspaceDraft();
                 else verifyAndLockWorkspace();
               }}
-              style={[styles.menuRow, { borderBottomColor: t.line }]}
+              style={[styles.menuRow, { borderBottomColor: t.hairline }]}
             >
               {isVerified ? (
-                <ShieldAlert size={17} strokeWidth={1.8} color={t.rose} />
+                <ShieldAlert size={18} strokeWidth={1.9} color={t.nowText} />
               ) : (
-                <ShieldCheck size={17} strokeWidth={1.8} color={t.success} />
+                <ShieldCheck size={18} strokeWidth={1.9} color={t.actionText} />
               )}
-              <Text style={[TYPE.body, { color: t.text }]}>
+              <Text style={[TYPE.body, { color: t.fg }]}>
                 {isVerified ? 'Unlock as draft' : 'Lock & verify syllabus'}
               </Text>
             </Pressable>
           </View>
-        </SheetModal>
+        </Sheet>
 
-        {/* Shared Sheets */}
-        <SheetModal visible={showSpread} title="Spread across days" onClose={() => setShowSpread(false)}>
-          <View style={styles.sheetGap}>
-            <Text style={[TYPE.body, { color: t.soft }]}>
+        {/* Spread Sheet */}
+        <Sheet
+          visible={showSpread}
+          title="SPREAD ACROSS DAYS"
+          onClose={() => setShowSpread(false)}
+        >
+          <View style={styles.sheetBody}>
+            <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
               Schedules {pendingSpreadCount} remaining items strictly in your syllabus order from Day {selectedDayIndex}.
             </Text>
             <View style={styles.row2}>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={[TYPE.meta, { color: t.muted }]}>Items per day</Text>
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>ITEMS / DAY</Text>
                 <TextInput
                   value={spreadTopicsPerDay}
                   onChangeText={setSpreadTopicsPerDay}
                   keyboardType="number-pad"
-                  style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                  style={[
+                    styles.input,
+                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                  ]}
                 />
               </View>
               <View style={[styles.field, styles.flex1]}>
-                <Text style={[TYPE.meta, { color: t.muted }]}>Minutes each</Text>
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>MIN EACH</Text>
                 <TextInput
                   value={spreadMins}
                   onChangeText={setSpreadMins}
                   keyboardType="number-pad"
-                  style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                  style={[
+                    styles.input,
+                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                  ]}
                 />
               </View>
             </View>
-            <Pressable onPress={() => setSpreadWeekends((v) => !v)} style={[styles.menuRow, { borderBottomColor: t.line }]}>
-              <Text style={[TYPE.body, { color: t.text, flex: 1 }]}>Include weekends</Text>
-              <Text style={[TYPE.monoMedium, { color: spreadWeekends ? t.ink : t.soft }]}>
-                {spreadWeekends ? 'Yes' : 'Mon–Fri'}
+            <Pressable
+              onPress={() => setSpreadWeekends((v) => !v)}
+              style={[styles.menuRow, { borderBottomColor: t.hairline, paddingHorizontal: 0 }]}
+            >
+              <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>Include weekends</Text>
+              <Text style={[TYPE.label, { color: spreadWeekends ? t.actionText : t.inkMuted }]}>
+                {spreadWeekends ? 'YES' : 'MON–FRI'}
               </Text>
             </Pressable>
-            <Text style={[TYPE.mono, { color: t.soft }]}>Estimated finish: Day {previewEndDay}</Text>
-            <Pressable onPress={handleApplySpread} style={[styles.solidBtn, { backgroundColor: t.ink }]}>
-              <Text style={[styles.solidBtnText, { color: t.onInk }]}>Build schedule</Text>
-            </Pressable>
+            <Text style={[TYPE.label, { color: t.inkMuted }]}>
+              ESTIMATED FINISH: DAY {previewEndDay}
+            </Text>
+            <PrimaryButton label="Build schedule" onPress={handleApplySpread} />
           </View>
-        </SheetModal>
+        </Sheet>
 
-        <SheetModal visible={showAddSubject} title="Add subject" onClose={() => setShowAddSubject(false)}>
-          <View style={styles.sheetGap}>
+        {/* Add Subject Sheet */}
+        <Sheet
+          visible={showAddSubject}
+          title="ADD SUBJECT"
+          onClose={() => setShowAddSubject(false)}
+        >
+          <View style={styles.sheetBody}>
             <TextInput
               value={newSubjectName}
               onChangeText={setNewSubjectName}
               placeholder="e.g. Polity, Physics, Banking"
-              placeholderTextColor={t.muted}
+              placeholderTextColor={t.inkMuted}
               autoFocus
-              style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+              style={[
+                styles.input,
+                { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+              ]}
             />
-            <Pressable
+            <PrimaryButton
+              label="Add subject"
               onPress={() => {
                 const clean = newSubjectName.trim();
                 if (!clean) return;
@@ -418,12 +492,9 @@ export default function SyllabusScreen() {
                 setActiveSubject(clean);
                 setShowAddSubject(false);
               }}
-              style={[styles.solidBtn, { backgroundColor: t.ink }]}
-            >
-              <Text style={[styles.solidBtnText, { color: t.onInk }]}>Add subject</Text>
-            </Pressable>
+            />
           </View>
-        </SheetModal>
+        </Sheet>
 
         <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
         <GlobalSearchModal visible={showSearch} onClose={() => setShowSearch(false)} />
@@ -431,21 +502,36 @@ export default function SyllabusScreen() {
     );
   }
 
-  // ===================== LEVEL 2: FULL SUBJECT OUTLINE =====================
+  // ===================== LEVEL 2: SUBJECT OUTLINE (EXPLICIT EDIT MODE) =====================
   const subDoneCount = subjectTopics.filter((tp) => computeTopicProgress(tp).isStrictlyDone).length;
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]} edges={['top']}>
-      <View style={[styles.detailHeader, { borderBottomColor: t.line }]}>
-        <Pressable onPress={() => setActiveSubject(null)} hitSlop={10} style={styles.backHit} accessibilityLabel="Back to subjects">
-          <ArrowLeft size={21} strokeWidth={2} color={t.text} />
+    <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
+      <View style={[styles.detailHeader, { borderBottomColor: t.hairline }]}>
+        <Pressable
+          onPress={() => {
+            setActiveSubject(null);
+            setEditMode(false);
+          }}
+          style={styles.backHit}
+          accessibilityLabel="Back to subjects"
+        >
+          <ArrowLeft size={22} strokeWidth={2} color={t.fg} />
         </Pressable>
         <View style={styles.flex1}>
-          <Text style={[TYPE.pageTitle, { color: t.text, fontSize: 21 }]}>{activeSubject}</Text>
-          <Text style={[TYPE.mono, { color: t.soft }]}>
-            {subDoneCount}/{subjectTopics.length} topics done
+          <Text style={[TYPE.screenTitle, { color: t.fg, fontSize: 22, lineHeight: 26 }]}>
+            {activeSubject}
+          </Text>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>
+            {subDoneCount}/{subjectTopics.length} DONE
           </Text>
         </View>
+        <OutlineButton
+          label={editMode ? 'Done' : 'Edit'}
+          variant={editMode ? 'action' : 'default'}
+          height={40}
+          onPress={() => setEditMode((v) => !v)}
+        />
         <Pressable
           onPress={() =>
             setTopicEditorState({
@@ -456,26 +542,24 @@ export default function SyllabusScreen() {
               isDelta: false,
             })
           }
-          hitSlop={8}
           style={styles.iconHit}
           accessibilityLabel="Add topic"
         >
-          <Plus size={21} strokeWidth={2} color={t.ink} />
+          <Plus size={22} strokeWidth={2} color={t.actionText} />
         </Pressable>
         <Pressable
           onPress={() => setShowSubjectMenu(true)}
-          hitSlop={8}
           style={styles.iconHit}
           accessibilityLabel="Subject options"
         >
-          <MoreHorizontal size={20} strokeWidth={1.8} color={t.soft} />
+          <MoreHorizontal size={21} strokeWidth={1.9} color={t.fg} />
         </Pressable>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
-        {/* Compact Flat Class Strip Directly Above Full Topics */}
+        {/* Maths Hero 90-cell Tally Panel */}
         {activeClassConfig ? (
-          <View style={[styles.classStripWrap, { borderBottomColor: t.line }]}>
+          <View style={[styles.classStripWrap, { borderBottomColor: t.hairline }]}>
             <ClassMatrixPanel
               config={activeClassConfig}
               classes={courseClasses.filter(
@@ -491,8 +575,8 @@ export default function SyllabusScreen() {
 
         {subjectTopics.length === 0 ? (
           <View style={styles.emptyWrap}>
-            <Text style={[TYPE.itemTitle, { color: t.text }]}>No topics yet</Text>
-            <Text style={[TYPE.body, { color: t.soft, textAlign: 'center' }]}>
+            <Text style={[TYPE.title, { color: t.fg }]}>No topics yet</Text>
+            <Text style={[TYPE.bodyMuted, { color: t.inkMuted, textAlign: 'center' }]}>
               Tap + above to add topics to {activeSubject}.
             </Text>
           </View>
@@ -504,22 +588,33 @@ export default function SyllabusScreen() {
               prog.totalSubtopics > 0
                 ? `${prog.doneSubtopics}/${prog.totalSubtopics}`
                 : isDone
-                  ? 'Done'
+                  ? 'DONE'
                   : '';
 
             return (
-              <View key={topic.id} style={[styles.topicRow, { borderBottomColor: t.line }]}>
+              <View
+                key={topic.id}
+                style={[styles.topicRow, { borderBottomColor: t.hairline }]}
+              >
                 <View
                   style={[
                     styles.rail,
-                    { backgroundColor: isDone ? t.donebg : prog.doneSubtopics > 0 ? t.ink : 'transparent' },
+                    {
+                      backgroundColor: isDone
+                        ? t.actionFill
+                        : prog.doneSubtopics > 0
+                          ? t.nowFill
+                          : 'transparent',
+                    },
                   ]}
                 />
                 <View style={styles.topicBody}>
                   <View style={styles.topicHead}>
                     <Pressable
                       onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                          () => undefined,
+                        );
                         cycleTopicMastery(topic.id);
                       }}
                       accessibilityRole="checkbox"
@@ -530,20 +625,21 @@ export default function SyllabusScreen() {
                         style={[
                           styles.checkBox,
                           {
-                            borderColor: isDone ? t.donebg : t.rule,
-                            backgroundColor: isDone ? t.donebg : 'transparent',
+                            borderColor: isDone ? t.actionFill : t.controlOutline,
+                            backgroundColor: isDone ? t.actionFill : 'transparent',
                           },
                         ]}
                       >
-                        {isDone ? <Check size={13} strokeWidth={2.6} color={t.onDone} /> : null}
+                        {isDone ? <Check size={14} strokeWidth={2.8} color={t.onFill} /> : null}
                       </View>
                     </Pressable>
 
                     <Text
                       style={[
-                        styles.topicTitle,
+                        TYPE.body,
                         {
-                          color: isDone ? t.muted : t.text,
+                          flex: 1,
+                          color: isDone ? t.inkMuted : t.fg,
                           textDecorationLine: isDone ? 'line-through' : 'none',
                         },
                       ]}
@@ -552,7 +648,12 @@ export default function SyllabusScreen() {
                     </Text>
 
                     {statusText ? (
-                      <Text style={[TYPE.mono, { color: isDone ? t.success : t.ink, marginTop: 3 }]}>
+                      <Text
+                        style={[
+                          TYPE.label,
+                          { color: isDone ? t.actionText : t.inkMuted, marginTop: 3 },
+                        ]}
+                      >
                         {statusText}
                       </Text>
                     ) : null}
@@ -575,18 +676,21 @@ export default function SyllabusScreen() {
                                 style={[
                                   styles.subCheck,
                                   {
-                                    borderColor: checked ? t.success : t.rule,
-                                    backgroundColor: checked ? t.success : 'transparent',
+                                    borderColor: checked ? t.actionFill : t.controlOutline,
+                                    backgroundColor: checked ? t.actionFill : 'transparent',
                                   },
                                 ]}
                               >
-                                {checked ? <Check size={10} strokeWidth={2.6} color={t.onDone} /> : null}
+                                {checked ? (
+                                  <Check size={11} strokeWidth={2.8} color={t.onFill} />
+                                ) : null}
                               </View>
                               <Text
                                 style={[
-                                  styles.subText,
+                                  TYPE.bodyMuted,
                                   {
-                                    color: checked ? t.muted : t.soft,
+                                    flex: 1,
+                                    color: checked ? t.inkMuted : t.fg,
                                     textDecorationLine: checked ? 'line-through' : 'none',
                                   },
                                 ]}
@@ -594,9 +698,16 @@ export default function SyllabusScreen() {
                                 {st}
                               </Text>
                             </Pressable>
-                            <Pressable onPress={() => removeSubtopicFromTopic(topic.id, st)} hitSlop={8}>
-                              <Trash2 size={13} strokeWidth={1.6} color={t.muted} />
-                            </Pressable>
+                            {/* Only show destructive trash icon in explicit EDIT mode */}
+                            {editMode ? (
+                              <Pressable
+                                onPress={() => removeSubtopicFromTopic(topic.id, st)}
+                                hitSlop={8}
+                                style={styles.subTrash}
+                              >
+                                <Trash2 size={15} strokeWidth={1.8} color={t.nowText} />
+                              </Pressable>
+                            ) : null}
                           </View>
                         );
                       })}
@@ -611,20 +722,31 @@ export default function SyllabusScreen() {
                           setSubDraftByTopic((prev) => ({ ...prev, [topic.id]: txt }))
                         }
                         placeholder="New subtopic"
-                        placeholderTextColor={t.muted}
+                        placeholderTextColor={t.inkMuted}
                         autoFocus
                         onSubmitEditing={() => handleAddSubtopic(topic.id)}
-                        style={[styles.inlineInput, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                        style={[
+                          styles.inlineInput,
+                          { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                        ]}
                       />
-                      <Pressable onPress={() => handleAddSubtopic(topic.id)} style={[styles.inlineSave, { backgroundColor: t.ink }]}>
-                        <Text style={{ fontFamily: FONTS.bold, fontSize: 13, color: t.onInk }}>Add</Text>
-                      </Pressable>
+                      <OutlineButton
+                        label="Add"
+                        variant="action"
+                        height={40}
+                        onPress={() => handleAddSubtopic(topic.id)}
+                      />
                     </View>
                   ) : null}
 
                   <View style={styles.topicActions}>
-                    <Pressable onPress={() => setAddingSubFor((prev) => (prev === topic.id ? null : topic.id))} hitSlop={6}>
-                      <Text style={[TYPE.meta, { color: t.ink }]}>+ Subtopic</Text>
+                    <Pressable
+                      onPress={() =>
+                        setAddingSubFor((prev) => (prev === topic.id ? null : topic.id))
+                      }
+                      hitSlop={6}
+                    >
+                      <Text style={[TYPE.label, { color: t.actionText }]}>+ SUBTOPIC</Text>
                     </Pressable>
                     <Pressable
                       onPress={() => {
@@ -633,34 +755,42 @@ export default function SyllabusScreen() {
                           topicId: topic.id,
                           mins: Math.round(Math.max(30, (topic.est_hours || 1) * 30)),
                         });
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                          () => undefined,
+                        );
                       }}
                       hitSlop={6}
                     >
-                      <Text style={[TYPE.meta, { color: t.soft }]}>+ Day {selectedDayIndex}</Text>
+                      <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                        + DAY {selectedDayIndex}
+                      </Text>
                     </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        setTopicEditorState({
-                          visible: true,
-                          mode: 'EDIT',
-                          defaultSubject: topic.subject,
-                          topic,
-                          isDelta: false,
-                        })
-                      }
-                      hitSlop={6}
-                    >
-                      <Text style={[TYPE.meta, { color: t.soft }]}>Edit</Text>
-                    </Pressable>
-                    <View style={styles.reorderBtns}>
-                      <Pressable onPress={() => reorderTopicPriority(topic.id, 'UP')} hitSlop={8}>
-                        <ArrowUp size={15} strokeWidth={1.8} color={t.muted} />
-                      </Pressable>
-                      <Pressable onPress={() => reorderTopicPriority(topic.id, 'DOWN')} hitSlop={8}>
-                        <ArrowDown size={15} strokeWidth={1.8} color={t.muted} />
-                      </Pressable>
-                    </View>
+                    {editMode ? (
+                      <>
+                        <Pressable
+                          onPress={() =>
+                            setTopicEditorState({
+                              visible: true,
+                              mode: 'EDIT',
+                              defaultSubject: topic.subject,
+                              topic,
+                              isDelta: false,
+                            })
+                          }
+                          hitSlop={6}
+                        >
+                          <Text style={[TYPE.label, { color: t.fg }]}>EDIT</Text>
+                        </Pressable>
+                        <View style={styles.reorderBtns}>
+                          <Pressable onPress={() => reorderTopicPriority(topic.id, 'UP')} hitSlop={8}>
+                            <ArrowUp size={16} strokeWidth={2} color={t.fg} />
+                          </Pressable>
+                          <Pressable onPress={() => reorderTopicPriority(topic.id, 'DOWN')} hitSlop={8}>
+                            <ArrowDown size={16} strokeWidth={2} color={t.fg} />
+                          </Pressable>
+                        </View>
+                      </>
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -669,13 +799,15 @@ export default function SyllabusScreen() {
         )}
 
         {subjectSkipped.length > 0 ? (
-          <View style={[styles.skippedWrap, { borderBottomColor: t.line }]}>
+          <View style={[styles.skippedWrap, { borderBottomColor: t.hairline }]}>
             <Pressable onPress={() => setShowSkipped((v) => !v)} style={styles.skippedHead}>
-              <Text style={[TYPE.meta, { color: t.muted }]}>Skipped ({subjectSkipped.length})</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                SKIPPED ({subjectSkipped.length})
+              </Text>
               {showSkipped ? (
-                <ChevronUp size={16} strokeWidth={1.8} color={t.muted} />
+                <ChevronUp size={16} strokeWidth={2} color={t.inkMuted} />
               ) : (
-                <ChevronDown size={16} strokeWidth={1.8} color={t.muted} />
+                <ChevronDown size={16} strokeWidth={2} color={t.inkMuted} />
               )}
             </Pressable>
             {showSkipped
@@ -691,10 +823,10 @@ export default function SyllabusScreen() {
                         isDelta: false,
                       })
                     }
-                    style={[styles.skippedRow, { borderTopColor: t.line }]}
+                    style={[styles.skippedRow, { borderTopColor: t.hairline }]}
                   >
-                    <Text style={[TYPE.body, { color: t.soft, flex: 1 }]}>{st.title}</Text>
-                    <Text style={[TYPE.meta, { color: t.ink }]}>Restore</Text>
+                    <Text style={[TYPE.body, { color: t.inkMuted, flex: 1 }]}>{st.title}</Text>
+                    <Text style={[TYPE.label, { color: t.actionText }]}>RESTORE</Text>
                   </Pressable>
                 ))
               : null}
@@ -703,25 +835,29 @@ export default function SyllabusScreen() {
       </ScrollView>
 
       {/* Subject Menu Sheet */}
-      <SheetModal visible={showSubjectMenu} title={activeSubject} onClose={() => setShowSubjectMenu(false)}>
+      <Sheet
+        visible={showSubjectMenu}
+        title={activeSubject}
+        onClose={() => setShowSubjectMenu(false)}
+      >
         <View style={styles.menuList}>
           <Pressable
             onPress={() => {
               setShowSubjectMenu(false);
               setCustomizeSub(activeSubject);
             }}
-            style={[styles.menuRow, { borderBottomColor: t.line }]}
+            style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
-            <Text style={[TYPE.body, { color: t.text }]}>Class mode settings</Text>
+            <Text style={[TYPE.body, { color: t.fg }]}>Class mode settings</Text>
           </Pressable>
           <Pressable
             onPress={() => {
               setShowSubjectMenu(false);
               handleOpenNotes(activeSubject);
             }}
-            style={[styles.menuRow, { borderBottomColor: t.line }]}
+            style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
-            <Text style={[TYPE.body, { color: t.text }]}>Subject notes</Text>
+            <Text style={[TYPE.body, { color: t.fg }]}>Subject notes</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -729,9 +865,9 @@ export default function SyllabusScreen() {
               setRenameTarget(activeSubject);
               setRenameDraft(activeSubject);
             }}
-            style={[styles.menuRow, { borderBottomColor: t.line }]}
+            style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
-            <Text style={[TYPE.body, { color: t.text }]}>Rename subject</Text>
+            <Text style={[TYPE.body, { color: t.fg }]}>Rename subject</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -748,23 +884,31 @@ export default function SyllabusScreen() {
                 },
               ]);
             }}
-            style={[styles.menuRow, { borderBottomColor: t.line }]}
+            style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
-            <Text style={[TYPE.body, { color: t.rose }]}>Remove subject</Text>
+            <Text style={[TYPE.body, { color: t.nowText }]}>Remove subject</Text>
           </Pressable>
         </View>
-      </SheetModal>
+      </Sheet>
 
-      <SheetModal visible={renameTarget !== null} title="Rename subject" onClose={() => setRenameTarget(null)}>
-        <View style={styles.sheetGap}>
+      <Sheet
+        visible={renameTarget !== null}
+        title="RENAME SUBJECT"
+        onClose={() => setRenameTarget(null)}
+      >
+        <View style={styles.sheetBody}>
           <TextInput
             value={renameDraft}
             onChangeText={setRenameDraft}
             placeholder="New subject name"
-            placeholderTextColor={t.muted}
-            style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+            placeholderTextColor={t.inkMuted}
+            style={[
+              styles.input,
+              { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+            ]}
           />
-          <Pressable
+          <PrimaryButton
+            label="Save name"
             onPress={() => {
               const clean = renameDraft.trim();
               if (!renameTarget || !clean) return;
@@ -772,38 +916,43 @@ export default function SyllabusScreen() {
               setActiveSubject(clean);
               setRenameTarget(null);
             }}
-            style={[styles.solidBtn, { backgroundColor: t.ink }]}
-          >
-            <Text style={[styles.solidBtnText, { color: t.onInk }]}>Save name</Text>
-          </Pressable>
+          />
         </View>
-      </SheetModal>
+      </Sheet>
 
-      <SheetModal visible={notesSub !== null} title={`${notesSub ?? ''} notes`} onClose={() => setNotesSub(null)}>
-        <View style={styles.sheetGap}>
+      <Sheet
+        visible={notesSub !== null}
+        title={`${notesSub ?? ''} NOTES`}
+        onClose={() => setNotesSub(null)}
+      >
+        <View style={styles.sheetBody}>
           <TextInput
             value={notesDraft}
             onChangeText={setNotesDraft}
             placeholder="Write formulas, shortcuts, or key reminders"
-            placeholderTextColor={t.muted}
+            placeholderTextColor={t.inkMuted}
             multiline
             style={[
               styles.input,
-              { minHeight: 170, textAlignVertical: 'top', borderColor: t.rule, color: t.text, backgroundColor: t.wash },
+              {
+                minHeight: 160,
+                textAlignVertical: 'top',
+                borderColor: t.controlOutline,
+                color: t.fg,
+                backgroundColor: t.plane,
+              },
             ]}
           />
-          <Pressable
+          <PrimaryButton
+            label="Save notes"
             onPress={() => {
               if (!notesSub) return;
               saveCheatSheet(notesSub, notesDraft);
               setNotesSub(null);
             }}
-            style={[styles.solidBtn, { backgroundColor: t.ink }]}
-          >
-            <Text style={[styles.solidBtnText, { color: t.onInk }]}>Save notes</Text>
-          </Pressable>
+          />
         </View>
-      </SheetModal>
+      </Sheet>
 
       <CustomizeSubjectSheet
         visible={customizeSub !== null}
@@ -847,32 +996,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: GRID.ruleHair,
   },
   detailHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
   },
   backHit: {
-    width: 38,
-    height: 38,
+    width: GRID.touchMin,
+    height: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerIcons: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
   },
   iconHit: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -880,74 +1029,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
+    paddingHorizontal: GRID.outerMargin,
+    height: 44,
+    borderLeftWidth: 4,
+    borderBottomWidth: GRID.ruleHair,
   },
-  draftStripText: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 13.5,
-  },
-  draftStripCta: {
-    fontFamily: FONTS.bold,
-    fontSize: 13.5,
-  },
-  listScroll: {
-    paddingBottom: 36,
-  },
-  subjectRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    borderBottomWidth: 1,
-  },
-  subjectName: {
-    fontFamily: FONTS.bold,
-    fontSize: 19.5,
-    letterSpacing: -0.25,
-  },
+  listScroll: { paddingBottom: 36 },
   miniTrack: {
-    height: 2,
-    marginTop: 10,
+    height: 4,
+    marginTop: 8,
     width: '100%',
   },
-  miniFill: {
-    height: '100%',
-  },
+  miniFill: { height: '100%' },
   footerAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 22,
-  },
-  footerAddText: {
-    fontFamily: FONTS.bold,
-    fontSize: 14.5,
+    paddingVertical: 20,
   },
   classStripWrap: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
+    padding: GRID.outerMargin,
+    borderBottomWidth: GRID.ruleHair,
   },
-  emptyWrap: {
-    padding: 40,
-    alignItems: 'center',
-    gap: 8,
-  },
+  emptyWrap: { padding: 40, alignItems: 'center', gap: 8 },
   topicRow: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
+    borderBottomWidth: GRID.ruleHair,
   },
-  rail: { width: 3 },
+  rail: { width: 4 },
   topicBody: {
     flex: 1,
-    paddingLeft: 17,
-    paddingRight: 20,
-    paddingVertical: 16,
+    paddingLeft: 12,
+    paddingRight: GRID.outerMargin,
+    paddingVertical: 14,
     gap: 10,
   },
   topicHead: {
@@ -956,31 +1071,25 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   checkHit: {
-    paddingTop: 2,
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -4,
   },
   checkBox: {
     width: 22,
     height: 22,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1.7,
+    borderRadius: RADIUS.control,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topicTitle: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 18,
-    lineHeight: 23,
-    letterSpacing: -0.2,
-  },
-  subList: {
-    paddingLeft: 32,
-    gap: 4,
-  },
+  subList: { paddingLeft: 42, gap: 4 },
   subRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+    alignItems: 'center',
+    gap: 8,
     paddingVertical: 4,
   },
   subMain: {
@@ -990,45 +1099,41 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   subCheck: {
-    width: 17,
-    height: 17,
-    borderRadius: 4,
-    borderWidth: 1.4,
+    width: 18,
+    height: 18,
+    borderRadius: RADIUS.control,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+    marginTop: 1,
     flexShrink: 0,
   },
-  subText: {
-    flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 15.5,
-    lineHeight: 22,
+  subTrash: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inlineSubForm: {
-    paddingLeft: 32,
+    paddingLeft: 42,
     flexDirection: 'row',
     gap: 8,
+    alignItems: 'center',
   },
   inlineInput: {
     flex: 1,
-    height: 38,
-    borderWidth: 1,
-    borderRadius: RADIUS.sm,
+    height: 40,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 10,
     fontFamily: FONTS.medium,
-    fontSize: 14.5,
-  },
-  inlineSave: {
-    borderRadius: RADIUS.sm,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
+    fontSize: 15,
   },
   topicActions: {
-    paddingLeft: 32,
+    paddingLeft: 42,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 18,
     paddingTop: 2,
   },
   reorderBtns: {
@@ -1036,47 +1141,39 @@ const styles = StyleSheet.create({
     gap: 12,
     marginLeft: 'auto',
   },
-  skippedWrap: {
-    borderBottomWidth: 1,
-  },
+  skippedWrap: { borderBottomWidth: GRID.ruleHair },
   skippedHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: GRID.outerMargin,
     paddingVertical: 14,
   },
   skippedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: GRID.outerMargin,
     paddingVertical: 12,
-    borderTopWidth: 1,
+    borderTopWidth: GRID.ruleHair,
   },
-  menuList: {},
+  menuList: { paddingBottom: 16 },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    paddingHorizontal: GRID.outerMargin,
     paddingVertical: 15,
-    borderBottomWidth: 1,
+    borderBottomWidth: GRID.ruleHair,
   },
-  sheetGap: { gap: 12 },
+  sheetBody: { padding: GRID.outerMargin, gap: 12 },
   row2: { flexDirection: 'row', gap: 10 },
   field: { gap: 6 },
   input: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 12,
-    height: 46,
+    height: 48,
     fontFamily: FONTS.medium,
     fontSize: 15,
   },
-  solidBtn: {
-    height: 46,
-    borderRadius: RADIUS.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  solidBtnText: { fontFamily: FONTS.bold, fontSize: 14.5 },
 });
