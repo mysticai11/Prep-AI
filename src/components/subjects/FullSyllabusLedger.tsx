@@ -10,7 +10,7 @@ import type {
   DbWorkspaceRow,
 } from '../../db/repository';
 import { useTokens } from '../../theme/ThemeProvider';
-import { ANEK_FONTS, RULE_WIDTH, SWISS_TYPE } from '../../theme/tokens';
+import { FONTS, GRID, TYPE } from '../../theme/tokens';
 
 export function FullSyllabusLedger({
   workspace,
@@ -62,32 +62,32 @@ export function FullSyllabusLedger({
     <View style={styles.root}>
       {/* Exam Blueprint Header Strip */}
       <View style={[styles.blueprint, { borderBottomColor: t.rule, backgroundColor: t.wash }]}>
-        <Text style={[SWISS_TYPE.eyebrow, { color: t.rose }]}>
+        <Text style={[TYPE.label, { color: t.rose }]}>
           STUDY BLUEPRINT (UNVERIFIED) · {workspace.name.toUpperCase()}
         </Text>
         <View style={styles.bpGrid}>
           <View style={[styles.bpCell, { borderColor: t.rule }]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Total Qs</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Total Qs</Text>
             <Text style={[styles.bpVal, { color: t.text }]}>{workspace.total_questions}</Text>
           </View>
           <View style={[styles.bpCell, { borderColor: t.rule }]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Max Marks</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Max Marks</Text>
             <Text style={[styles.bpVal, { color: t.text }]}>{workspace.max_marks}</Text>
           </View>
           <View style={[styles.bpCell, { borderColor: t.rule }]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Marking</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Marking</Text>
             <Text style={[styles.bpVal, { color: t.ink }]}>
               +{workspace.pos_mark} / −{workspace.neg_mark}
             </Text>
           </View>
           <View style={[styles.bpCell, { borderColor: t.rule }]}>
-            <Text style={[SWISS_TYPE.meta, { color: t.soft }]}>Cutoff Goal</Text>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Cutoff Goal</Text>
             <Text style={[styles.bpVal, { color: t.rose }]}>
               {workspace.is_dated === 1 ? `${workspace.target_cutoff}M` : 'Open'}
             </Text>
           </View>
         </View>
-        <Text style={[SWISS_TYPE.meta, { color: t.text, marginTop: 4 }]}>
+        <Text style={[TYPE.meta, { color: t.text, marginTop: 4 }]}>
           {lockLabel}
           {workspace.typing_benchmark_wpm > 0
             ? `  ·  Typing: ${workspace.typing_benchmark_wpm} WPM (accuracy rule unverified)`
@@ -124,13 +124,13 @@ export function FullSyllabusLedger({
             {/* Unit Header */}
             <View style={[styles.unitHeader, { borderBottomColor: t.rule }]}>
               <View style={styles.flex1}>
-                <Text style={[SWISS_TYPE.eyebrow, { color: t.soft }]}>
+                <Text style={[TYPE.label, { color: t.soft }]}>
                   UNIT {String(unitIdx + 1).padStart(2, '0')}
                   {isClassMode ? ` · CLASS MODE (${cfg?.course_name || sub})` : ' · TOPIC MODE'}
                 </Text>
                 <Text style={[styles.unitTitle, { color: t.text }]}>{sub}</Text>
                 {isClassMode ? (
-                  <Text style={[SWISS_TYPE.meta, { color: t.ink, marginTop: 2 }]}>
+                  <Text style={[TYPE.meta, { color: t.ink, marginTop: 2 }]}>
                     {doneClasses}/{subClasses.length} classes done · {cfg?.classes_per_day ?? 1}/day
                   </Text>
                 ) : null}
@@ -151,7 +151,7 @@ export function FullSyllabusLedger({
 
             {/* Granular Topics & Subtopics (Zero Truncation) */}
             {unitItems.length === 0 ? (
-              <Text style={[SWISS_TYPE.meta, { color: t.soft, paddingVertical: 12 }]}>
+              <Text style={[TYPE.meta, { color: t.soft, paddingVertical: 12 }]}>
                 No syllabus topics linked to {sub} yet. Tap Customize to add topics or switch to Class Mode.
               </Text>
             ) : (
@@ -264,23 +264,23 @@ export function FullSyllabusLedger({
 const styles = StyleSheet.create({
   root: { paddingBottom: 32 },
   flex1: { flex: 1 },
-  blueprint: { paddingHorizontal: 16, paddingVertical: 16, borderBottomWidth: RULE_WIDTH, gap: 10 },
+  blueprint: { paddingHorizontal: 16, paddingVertical: 16, borderBottomWidth: GRID.ruleThick, gap: 10 },
   bpGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  bpCell: { width: '48%', borderWidth: RULE_WIDTH, paddingHorizontal: 10, paddingVertical: 8 },
-  bpVal: { fontFamily: ANEK_FONTS.bold, fontSize: 19, fontVariant: ['tabular-nums'], marginTop: 2 },
+  bpCell: { width: '48%', borderWidth: GRID.ruleThick, paddingHorizontal: 10, paddingVertical: 8 },
+  bpVal: { fontFamily: FONTS.bold, fontSize: 19, fontVariant: ['tabular-nums'], marginTop: 2 },
   unitSection: { paddingHorizontal: 16, paddingVertical: 14 },
-  unitHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingBottom: 10, borderBottomWidth: RULE_WIDTH },
-  unitTitle: { fontFamily: ANEK_FONTS.bold, fontSize: 20, letterSpacing: -0.4, marginTop: 2 },
+  unitHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingBottom: 10, borderBottomWidth: GRID.ruleThick },
+  unitTitle: { fontFamily: FONTS.bold, fontSize: 20, letterSpacing: -0.4, marginTop: 2 },
   unitRight: { alignItems: 'flex-end', gap: 6 },
-  unitMarks: { fontFamily: ANEK_FONTS.bold, fontSize: 17, fontVariant: ['tabular-nums'] },
-  miniBtn: { borderWidth: RULE_WIDTH, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
-  miniBtnText: { fontFamily: ANEK_FONTS.bold, fontSize: 11.5 },
+  unitMarks: { fontFamily: FONTS.bold, fontSize: 17, fontVariant: ['tabular-nums'] },
+  miniBtn: { borderWidth: GRID.ruleThick, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
+  miniBtnText: { fontFamily: FONTS.bold, fontSize: 11.5 },
   topicRow: { paddingVertical: 12, gap: 6 },
   topicTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  topicTitle: { fontFamily: ANEK_FONTS.semibold, fontSize: 16, lineHeight: 22 },
-  editBtn: { borderWidth: RULE_WIDTH, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4, flexShrink: 0 },
+  topicTitle: { fontFamily: FONTS.semibold, fontSize: 16, lineHeight: 22 },
+  editBtn: { borderWidth: GRID.ruleThick, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4, flexShrink: 0 },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  badgeText: { fontFamily: ANEK_FONTS.semibold, fontSize: 12.5 },
+  badgeText: { fontFamily: FONTS.semibold, fontSize: 12.5 },
   subList: { paddingLeft: 4, gap: 3, marginTop: 2 },
-  subText: { fontFamily: ANEK_FONTS.regular, fontSize: 13.5, lineHeight: 19 },
+  subText: { fontFamily: FONTS.regular, fontSize: 13.5, lineHeight: 19 },
 });
