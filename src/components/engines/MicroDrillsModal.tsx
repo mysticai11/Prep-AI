@@ -335,15 +335,9 @@ export function MicroDrillsModal({
               </View>
             ) : null}
 
-            {/* Thumb-First Bottom Controls */}
+            {/* Thumb-First Bottom Controls — keep 2x2 tiles visible with ✓/× ink stamps */}
             <View style={styles.bottomArea}>
-              {answered !== null ? (
-                <PrimaryButton
-                  label={idx + 1 >= cards.length ? 'Finish sprint' : 'Next question'}
-                  size="lg"
-                  onPress={handleNext}
-                />
-              ) : useKeypad ? (
+              {useKeypad && answered === null ? (
                 <View style={styles.keypadWrap}>
                   <View
                     style={[
@@ -396,32 +390,64 @@ export function MicroDrillsModal({
                     ))}
                   </View>
                 </View>
-              ) : (
+              ) : !useKeypad ? (
                 <View style={styles.optGrid}>
                   {[0, 2].map((rowStart) => (
                     <View key={rowStart} style={styles.optRow}>
                       {card.options.slice(rowStart, rowStart + 2).map((opt, offset) => {
                         const optIdx = rowStart + offset;
+                        const isRight = optIdx === card.correctIndex;
+                        const isPicked = answered !== null && answered.pickedLabel === opt;
+                        const showRightStamp = answered !== null && isRight;
+                        const showWrongStamp = answered !== null && isPicked && !isRight;
+                        const tileBg = showRightStamp
+                          ? t.actionFill
+                          : showWrongStamp
+                            ? t.nowFill
+                            : t.bg;
+                        const tileBorder = showRightStamp
+                          ? t.actionFill
+                          : showWrongStamp
+                            ? t.nowFill
+                            : t.controlOutline;
+                        const tileFg =
+                          showRightStamp || showWrongStamp ? t.onFill : t.fg;
                         return (
                           <Pressable
                             key={`${opt}_${optIdx}`}
+                            disabled={answered !== null}
                             onPress={() => handlePickOption(optIdx)}
                             accessibilityRole="button"
+                            accessibilityLabel={`${opt}${showRightStamp ? ', correct' : showWrongStamp ? ', wrong' : ''}`}
                             style={({ pressed }) => [
                               styles.optTile,
                               {
-                                borderColor: t.controlOutline,
-                                backgroundColor: pressed ? t.plane : t.bg,
+                                borderColor: tileBorder,
+                                backgroundColor:
+                                  answered === null && pressed ? t.plane : tileBg,
+                                opacity:
+                                  answered !== null && !showRightStamp && !showWrongStamp
+                                    ? 0.45
+                                    : 1,
                               },
                             ]}
                           >
+                            {showRightStamp || showWrongStamp ? (
+                              <View style={{ position: 'absolute', top: 8, right: 8 }}>
+                                {showRightStamp ? (
+                                  <Check size={18} strokeWidth={2.8} color={t.onFill} />
+                                ) : (
+                                  <X size={18} strokeWidth={2.8} color={t.onFill} />
+                                )}
+                              </View>
+                            ) : null}
                             <Text
                               style={[
                                 TYPE.numeral,
                                 {
                                   fontSize: opt.length > 8 ? 22 : 30,
                                   lineHeight: opt.length > 8 ? 26 : 34,
-                                  color: t.fg,
+                                  color: tileFg,
                                   textAlign: 'center',
                                 },
                               ]}
@@ -434,7 +460,17 @@ export function MicroDrillsModal({
                     </View>
                   ))}
                 </View>
-              )}
+              ) : null}
+
+              {answered !== null ? (
+                <View style={{ marginTop: 10 }}>
+                  <PrimaryButton
+                    label={idx + 1 >= cards.length ? 'Finish sprint' : 'Next question'}
+                    size="lg"
+                    onPress={handleNext}
+                  />
+                </View>
+              ) : null}
             </View>
           </View>
         )}

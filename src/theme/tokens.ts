@@ -186,7 +186,7 @@ export const GRID = {
 
 export const MOTION = {
   twosMs: 83,
-  cutReorderDelayMs: 160,
+  cutReorderDelayMs: 260,
   startFlightMs: 260,
   chopInMs: 180,
   chopHoldMs: 900,

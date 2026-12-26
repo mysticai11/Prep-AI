@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import * as Haptics from 'expo-haptics';
 import { Check, Grid3X3, SlidersHorizontal } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet, Tally, type TallyCellState } from '../primitives';
+import { LocalInkSlash } from '../LocalInkSlash';
 import { getNextPendingClass } from '../../core/schedule';
 import { openPersistedPdf, pickAndPersistPdf } from '../../core/native/sfxAndPdf';
 import type {
@@ -32,6 +33,7 @@ export function ClassMatrixPanel({
 
   const [showMatrix, setShowMatrix] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [cellFlash, setCellFlash] = useState<{ id: string; key: number } | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
   const [draftPage, setDraftPage] = useState('');
@@ -194,8 +196,14 @@ export function ClassMatrixPanel({
                   onPress={() => openCell(cls)}
                   accessibilityRole="button"
                   accessibilityLabel={`Class ${cls.class_number}${isDone ? ', completed' : isNext ? ', next' : ''}`}
-                  style={[styles.cell, { backgroundColor: bg, borderColor }]}
+                  style={[styles.cell, { backgroundColor: bg, borderColor, overflow: 'hidden' }]}
                 >
+                  {cellFlash?.id === cls.id ? (
+                    <LocalInkSlash
+                      triggerKey={cellFlash.key}
+                      surface={isDone || isNext ? 'cobalt' : t.isDark ? 'dark' : 'light'}
+                    />
+                  ) : null}
                   <Text
                     style={[
                       TYPE.numeral,
@@ -244,7 +252,7 @@ export function ClassMatrixPanel({
                   const nextStatus = editingRow.status === 'DONE' ? 'PENDING' : 'DONE';
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
                   if (nextStatus === 'DONE') {
-                    triggerSakuga({ kind: 'BLOCK_DONE', nonce: Date.now() });
+                    setCellFlash({ id: editingRow.id, key: Date.now() });
                   }
                   updateCourseClass({ classId: editingRow.id, status: nextStatus });
                 }}

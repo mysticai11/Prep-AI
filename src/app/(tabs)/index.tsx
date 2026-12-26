@@ -239,19 +239,12 @@ export default function TodayScreen() {
   const customWorkspaces = workspaces.filter((w) => (w.is_custom ?? 0) === 1);
   const starterWorkspaces = workspaces.filter((w) => (w.is_custom ?? 0) !== 1);
 
-  const handleToggleDone = (blockId: string, rowRect?: MeasuredRect) => {
+  const handleToggleDone = (blockId: string, _rowRect?: MeasuredRect) => {
     const blk = dayBlocks.find((b) => b.id === blockId);
     if (!blk) return;
 
     if (blk.status === 'PENDING' && sakugaEnabled) {
-      // Lock the cel-ink slash onto the exact measured row bounds before re-ordering
-      triggerSakuga({
-        kind: 'BLOCK_DONE',
-        nonce: Date.now(),
-        originY: rowRect ? rowRect.y + rowRect.height / 2 : undefined,
-        rect: rowRect,
-      });
-
+      // Local row slash plays for 249ms inside the owning row; commit reorder strictly after (260ms)
       const existing = pendingCutTimersRef.current.get(blockId);
       if (existing) clearTimeout(existing);
       const timerId = setTimeout(() => {
@@ -982,6 +975,15 @@ export default function TodayScreen() {
       <FocusEngineModal
         visible={focusState.visible}
         block={focusState.block}
+        onFinishedBlock={(_id, allDayDone, dayIndex) => {
+          if (allDayDone) {
+            triggerSakuga({
+              kind: 'DAY_CLEARED',
+              nonce: Date.now(),
+              dayNumber: dayIndex,
+            });
+          }
+        }}
         onClose={() => setFocusState((prev) => ({ ...prev, visible: false }))}
       />
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />

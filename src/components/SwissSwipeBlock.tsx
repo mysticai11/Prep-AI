@@ -19,6 +19,7 @@ import {
   Edit3,
   Play,
 } from 'lucide-react-native';
+import { LocalInkSlash } from './LocalInkSlash';
 import type { DbStudyBlockRow } from '../db/repository';
 import { useTokens } from '../theme/ThemeProvider';
 import { FONTS, GRID, MOTION, RADIUS, TYPE } from '../theme/tokens';
@@ -57,6 +58,7 @@ export function SwissSwipeBlock({
   const reduced = useReducedMotion();
   const translateX = useSharedValue(0);
   const [expanded, setExpanded] = useState(false);
+  const [cutKey, setCutKey] = useState(0);
 
   const rowRef = useRef<ComponentRef<typeof View>>(null);
   const numeralRef = useRef<ComponentRef<typeof View>>(null);
@@ -69,6 +71,9 @@ export function SwissSwipeBlock({
 
   const measureAndToggleDone = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    if (!isDone) {
+      setCutKey(Date.now());
+    }
     const node = rowRef.current;
     if (node && typeof node.measureInWindow === 'function') {
       node.measureInWindow((x: number, y: number, width: number, height: number) => {
@@ -133,6 +138,7 @@ export function SwissSwipeBlock({
         collapsable={false}
         style={[styles.nextOuter, { backgroundColor: t.actionFill }]}
       >
+        <LocalInkSlash triggerKey={cutKey} surface="cobalt" />
         <View style={styles.nextTopRow}>
           <View ref={numeralRef} collapsable={false} style={styles.timeCol}>
             <Text style={[TYPE.numeral, { color: t.onFill }]} allowFontScaling={false}>
@@ -322,6 +328,7 @@ export function SwissSwipeBlock({
 
       <GestureDetector gesture={pan}>
         <Animated.View style={[styles.surface, { backgroundColor: t.bg }, animStyle]}>
+          <LocalInkSlash triggerKey={cutKey} surface={t.isDark ? 'dark' : 'light'} />
           <View ref={numeralRef} collapsable={false} style={styles.timeCol}>
             <Text style={[TYPE.numeral, { color: t.fg }]} allowFontScaling={false}>
               {block.mins}

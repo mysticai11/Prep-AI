@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveCutInkColors } from '../core/inkContrast';
 import {
   AMOLED_SWISS,
   getContrastRatio,
@@ -33,4 +34,16 @@ describe('Kuon Flagship v6 — WCAG 2.1 Contrast Guarantee', () => {
       expect(getContrastRatio(p.onDone, p.donebg)).toBeGreaterThanOrEqual(4.5);
     });
   }
+
+  it('selects surface-aware Cut ink with >= 3.0:1 contrast on cobalt, light, and dark rows', () => {
+    const cobaltInk = resolveCutInkColors('cobalt');
+    expect(getContrastRatio(cobaltInk.slash, LIGHT_SWISS.actionFill)).toBeGreaterThanOrEqual(3.0);
+
+    const lightInk = resolveCutInkColors('light');
+    expect(getContrastRatio(lightInk.slash, LIGHT_SWISS.bg)).toBeGreaterThanOrEqual(3.0);
+
+    const darkInk = resolveCutInkColors('dark');
+    expect(getContrastRatio(darkInk.slash, MIDNIGHT_SWISS.bg)).toBeGreaterThanOrEqual(3.0);
+    expect(getContrastRatio(darkInk.slash, AMOLED_SWISS.bg)).toBeGreaterThanOrEqual(3.0);
+  });
 });
