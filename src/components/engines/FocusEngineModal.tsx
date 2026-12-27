@@ -398,13 +398,13 @@ export function FocusEngineModal({
   const clockCaption =
     snap.mode === 'COUNTDOWN'
       ? isZero
-        ? 'COMPLETE · SAVE OR +5M'
+        ? 'Done · save or +5m'
         : drainInfo.isOvertime
-          ? `OVERTIME · ELAPSED ${formatTimerMmSs(elapsedSec)}`
-          : `ELAPSED ${formatTimerMmSs(elapsedSec)}`
+          ? `Overtime · ${formatTimerMmSs(elapsedSec)}`
+          : 'Time left'
       : snap.running
-        ? 'RUNNING'
-        : 'PAUSED';
+        ? 'Running'
+        : 'Paused';
 
   const confirmExit = useCallback(() => {
     if (elapsedSec <= 10) {
@@ -714,7 +714,7 @@ export function FocusEngineModal({
                 accessibilityLabel="Toggle timer or stopwatch"
               >
                 <Text style={[TYPE.label, { color: t.fg }]}>
-                  {snap.mode === 'COUNTDOWN' ? 'Timer' : 'Stopwatch'}
+                  {snap.mode === 'COUNTDOWN' ? 'Countdown' : 'Stopwatch'}
                 </Text>
               </Pressable>
             </View>
