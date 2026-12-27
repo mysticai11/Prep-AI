@@ -123,6 +123,8 @@ function suggestDateForTwoHourCap(
  * - Multiple points of the same unit on the same day are grouped into ONE session.
  * - Flags `overTwoHours` when average load > 120 min/day with a calmer `suggestedTargetDateIso`.
  */
+export type SubjectOrderMode = 'MIX' | 'SEQUENTIAL';
+
 export function buildPointStudyPlan(input: {
   items: readonly PlanPointItem[];
   startDateIso: string;
@@ -130,8 +132,10 @@ export function buildPointStudyPlan(input: {
   startDayIndex: number;
   studyWeekdays: readonly number[];
   minsPerPoint: number;
+  subjectOrder?: SubjectOrderMode;
 }): BuiltPointStudyPlan {
   const { items, startDateIso, targetDateIso, startDayIndex, studyWeekdays } = input;
+  const subjectOrder: SubjectOrderMode = input.subjectOrder ?? 'MIX';
   const minsPerPoint = Math.max(5, Math.min(180, Math.round(input.minsPerPoint)));
   const rawDates = enumerateStudyDates(startDateIso, targetDateIso, studyWeekdays);
   const studyDates = rawDates.length > 0 ? rawDates : [startDateIso as StudyDate];
@@ -150,7 +154,10 @@ export function buildPointStudyPlan(input: {
     };
   }
 
-  const ordered = rotateBySubjectKeepingUnitOrder(items);
+  const ordered =
+    subjectOrder === 'SEQUENTIAL'
+      ? [...items]
+      : rotateBySubjectKeepingUnitOrder(items);
   const activeDayCount = Math.min(ordered.length, studyDates.length);
   const base = Math.floor(ordered.length / activeDayCount);
   const rem = ordered.length % activeDayCount;

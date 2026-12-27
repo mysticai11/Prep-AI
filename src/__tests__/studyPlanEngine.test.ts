@@ -137,4 +137,25 @@ describe('P2 studyPlanEngine — point-level weekday spreader', () => {
     expect(res.sessions).toHaveLength(1);
     expect(res.sessions[0].title).toBe('Routes · Dosage');
   });
+
+  it('orders subjects sequentially when subjectOrder is SEQUENTIAL', () => {
+    const res = buildPointStudyPlan({
+      items: [
+        { topicId: 'u1', subject: 'Pharm-I', unitTitle: 'Unit 1', point: 'P1' },
+        { topicId: 'u1', subject: 'Pharm-I', unitTitle: 'Unit 1', point: 'P2' },
+        { topicId: 'u2', subject: 'Micro', unitTitle: 'Unit 1', point: 'M1' },
+        { topicId: 'u2', subject: 'Micro', unitTitle: 'Unit 1', point: 'M2' },
+      ],
+      startDateIso: '2027-01-01',
+      targetDateIso: '2027-01-02',
+      startDayIndex: 1,
+      studyWeekdays: [0, 1, 2, 3, 4, 5, 6],
+      minsPerPoint: 15,
+      subjectOrder: 'SEQUENTIAL',
+    });
+    const day1 = res.sessions.filter((s) => s.dayIndex === 1).map((s) => s.subject);
+    const day2 = res.sessions.filter((s) => s.dayIndex === 2).map((s) => s.subject);
+    expect(day1).toEqual(['Pharm-I']);
+    expect(day2).toEqual(['Micro']);
+  });
 });

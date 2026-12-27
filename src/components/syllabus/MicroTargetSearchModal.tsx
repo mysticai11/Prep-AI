@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { OutlineButton, PrimaryButton } from '../primitives';
+import { OutlineButton, PrimaryButton, Segmented } from '../primitives';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -97,6 +97,7 @@ export function MicroTargetSearchModal({
   const [showCalendar, setShowCalendar] = useState(false);
   const [studyWeekdays, setStudyWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
   const [minsPerPoint, setMinsPerPoint] = useState<number>(15);
+  const [subjectOrder, setSubjectOrder] = useState<'MIX' | 'SEQUENTIAL'>('MIX');
 
   const activeTopics = useMemo(() => {
     const linked = new Set(
@@ -207,8 +208,9 @@ export function MicroTargetSearchModal({
         startDayIndex: todayDayIndex,
         studyWeekdays,
         minsPerPoint,
+        subjectOrder,
       }),
-    [selectedPointsList, todayIso, targetDateIso, todayDayIndex, studyWeekdays, minsPerPoint],
+    [selectedPointsList, todayIso, targetDateIso, todayDayIndex, studyWeekdays, minsPerPoint, subjectOrder],
   );
 
   const resetAndClose = () => {
@@ -334,6 +336,7 @@ export function MicroTargetSearchModal({
       studyWeekdays,
       minsPerPoint,
       points: selectedPointsList,
+      subjectOrder,
     });
     // Single clean toast (handled inside createStudyPlan), no duplicate alert!
     resetAndClose();
@@ -747,6 +750,20 @@ export function MicroTargetSearchModal({
                 })}
               </View>
             </View>
+
+            {new Set(selectedPointsList.map((p) => p.subject)).size > 1 ? (
+              <View style={styles.field}>
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>SUBJECT ORDER</Text>
+                <Segmented
+                  options={[
+                    { value: 'MIX', label: 'Mix subjects' },
+                    { value: 'SEQUENTIAL', label: 'One at a time' },
+                  ]}
+                  value={subjectOrder}
+                  onChange={setSubjectOrder}
+                />
+              </View>
+            ) : null}
 
             {/* Live daily load summary */}
             <View

@@ -266,6 +266,7 @@ interface ExamStoreState {
     studyWeekdays: number[];
     minsPerPoint: number;
     points: PlanPointItem[];
+    subjectOrder?: 'MIX' | 'SEQUENTIAL';
   }) => { plan: DbStudyPlanRow; blockCount: number };
   changeStudyPlanDate: (
     planId: string,
@@ -3463,6 +3464,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       startDayIndex: s.todayDayIndex,
       studyWeekdays: payload.studyWeekdays,
       minsPerPoint: payload.minsPerPoint,
+      subjectOrder: payload.subjectOrder ?? 'MIX',
     });
 
     const newBlocks: DbStudyBlockRow[] = built.sessions.map((sess, idx) => {
