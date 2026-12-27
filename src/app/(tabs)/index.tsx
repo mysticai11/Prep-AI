@@ -38,6 +38,11 @@ import {
 } from '../../components/primitives';
 import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeBlock';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
+import {
+  formatFriendlyDate,
+  SimpleCalendarPicker,
+} from '../../components/primitives/SimpleCalendarPicker';
+import { sortPendingDayBlocks } from '../../core/partialCompletion';
 import { UserAvatar } from '../../components/profile/AvatarArtwork';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
@@ -120,6 +125,7 @@ export default function TodayScreen() {
   const deleteCustomWorkspace = useExamStore((s) => s.deleteCustomWorkspace);
   const recoverOverdueBlocks = useExamStore((s) => s.recoverOverdueBlocks);
   const setWorkspaceStartDate = useExamStore((s) => s.setWorkspaceStartDate);
+  const takeRestDay = useExamStore((s) => s.takeRestDay);
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
   const clearUpcomingPlan = useExamStore((s) => s.clearUpcomingPlan);
@@ -158,6 +164,9 @@ export default function TodayScreen() {
   const openImport = useModalHostStore((s) => s.openImport);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
   const [doneExpanded, setDoneExpanded] = useState(false);
+  const [queueExpanded, setQueueExpanded] = useState(false);
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [wsStartDraft, setWsStartDraft] = useState('');
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
   const [showPasteBackup, setShowPasteBackup] = useState(false);
@@ -242,7 +251,7 @@ export default function TodayScreen() {
   );
 
   const pendingBlocks = useMemo(
-    () => dayBlocks.filter((b) => b.status === 'PENDING'),
+    () => sortPendingDayBlocks(dayBlocks.filter((b) => b.status === 'PENDING')),
     [dayBlocks],
   );
   const doneBlocks = useMemo(
@@ -252,6 +261,8 @@ export default function TodayScreen() {
 
   const nextBlock = pendingBlocks[0] ?? null;
   const queuedBlocks = pendingBlocks.slice(1);
+  const visibleQueuedBlocks = queueExpanded ? queuedBlocks : queuedBlocks.slice(0, 3);
+  const hiddenQueuedCount = Math.max(0, queuedBlocks.length - visibleQueuedBlocks.length);
   const totalMins = dayBlocks.reduce((sum, b) => sum + b.mins, 0);
   const isUpcomingDay = selectedDayIndex > todayDayIndex;
   const dayCleared = !isUpcomingDay && dayBlocks.length > 0 && pendingBlocks.length === 0;
@@ -714,7 +725,7 @@ export default function TodayScreen() {
                   topSpacing={12}
                   ruleColor={t.fg}
                 />
-                {queuedBlocks.map((block) => (
+                {visibleQueuedBlocks.map((block) => (
                   <SwissSwipeBlock
                     key={block.id}
                     block={block}
@@ -734,6 +745,28 @@ export default function TodayScreen() {
                     onMoveToToday={() => moveBlockToDay(block.id, todayDayIndex, 'Moved to today.')}
                   />
                 ))}
+                {queuedBlocks.length > 3 ? (
+                  <Pressable
+                    onPress={() => setQueueExpanded((v) => !v)}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      queueExpanded ? 'Show fewer tasks' : `Show ${hiddenQueuedCount} more tasks`
+                    }
+                    style={[
+                      styles.wsRow,
+                      {
+                        justifyContent: 'center',
+                        borderBottomColor: t.hairline,
+                        backgroundColor: t.plane,
+                        minHeight: 48,
+                      },
+                    ]}
+                  >
+                    <Text style={[TYPE.label, { color: t.actionText }]}>
+                      {queueExpanded ? 'SHOW LESS' : `SHOW ${hiddenQueuedCount} MORE`}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : null}
 
@@ -1155,14 +1188,49 @@ export default function TodayScreen() {
             <View style={styles.flex1}>
               <Text style={[TYPE.body, { color: t.fg }]}>Start date</Text>
               <Text style={[TYPE.label, { color: t.inkMuted }]}>
-                {ws?.start_date ?? todayIso}
+                {formatFriendlyDate(ws?.start_date ?? todayIso)}
               </Text>
             </View>
             <OutlineButton
-              label="SET TODAY"
-              onPress={() => setWorkspaceStartDate(todayIso)}
+              label="CHANGE"
+              onPress={() => {
+                setWsStartDraft(ws?.start_date ?? todayIso);
+                setShowStartDatePicker((v) => !v);
+              }}
             />
           </View>
+          {showStartDatePicker ? (
+            <View style={{ gap: 10, paddingVertical: 6 }}>
+              <SimpleCalendarPicker
+                selectedDate={wsStartDraft || todayIso}
+                minDate={addDays(todayIso, -180)}
+                onSelectDate={(iso) => setWsStartDraft(iso)}
+              />
+              <View style={styles.row2}>
+                <OutlineButton
+                  label="Today"
+                  onPress={() => setWsStartDraft(todayIso)}
+                  style={{ minWidth: 88 }}
+                />
+                <PrimaryButton
+                  label={`Start ${formatFriendlyDate(wsStartDraft || todayIso)}`}
+                  onPress={() => {
+                    setWorkspaceStartDate(wsStartDraft || todayIso);
+                    setShowStartDatePicker(false);
+                  }}
+                  style={styles.flex1}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <OutlineButton
+            label="Missed a day? Take rest day (+1d)"
+            onPress={() => {
+              takeRestDay(todayDayIndex);
+              setShowSettings(false);
+            }}
+          />
 
           {showTypingShortcut ? (
             <OutlineButton

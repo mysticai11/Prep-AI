@@ -2,6 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SheetModal } from '../SheetModal';
+import { PartialSplitSheet } from './PartialSplitSheet';
+import { SimpleCalendarPicker } from '../primitives/SimpleCalendarPicker';
+import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import type { StudyDate } from '../../types/schema';
 import type {
   DbCanonicalTopicRow,
   DbStudyBlockRow,
@@ -432,11 +436,26 @@ export function StudyBlockEditorSheet({
   const addCustomStudyBlock = useExamStore((s) => s.addCustomStudyBlock);
   const updateStudyBlock = useExamStore((s) => s.updateStudyBlock);
   const deleteStudyBlock = useExamStore((s) => s.deleteStudyBlock);
+  const makeBlockNext = useExamStore((s) => s.makeBlockNext);
+  const pushBlockToTomorrow = useExamStore((s) => s.pushBlockToTomorrow);
+  const moveBlockToDay = useExamStore((s) => s.moveBlockToDay);
+  const workspaces = useExamStore((s) => s.workspaces);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
 
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState(subjects[0] ?? 'Computers');
   const [mins, setMins] = useState('45');
   const [dayIndex, setDayIndex] = useState(String(defaultDayIndex));
+  const [showPartial, setShowPartial] = useState(false);
+  const [showPickDay, setShowPickDay] = useState(false);
+
+  const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const todayIso = getLogicalStudyDate(Date.now()) as StudyDate;
+  const wsStart = (
+    ws?.start_date && /^\d{4}-\d{2}-\d{2}$/.test(ws.start_date)
+      ? ws.start_date
+      : todayIso
+  ) as StudyDate;
 
   useEffect(() => {
     if (!visible) return;
@@ -460,6 +479,72 @@ export function StudyBlockEditorSheet({
       onClose={onClose}
     >
       <View style={styles.body}>
+        {mode === 'EDIT' && block && block.status === 'PENDING' ? (
+          <View style={styles.field}>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Quick actions</Text>
+            <View style={styles.wrapRow}>
+              <Pressable
+                onPress={() => setShowPartial(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Finished part of this task"
+                style={[styles.chip, { borderColor: t.actionFill, backgroundColor: t.plane, minHeight: 44 }]}
+              >
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.actionText }}>
+                  Finished part
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  makeBlockNext(block.id);
+                  onClose();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Make this task next up"
+                style={[styles.chip, { borderColor: t.rule, minHeight: 44 }]}
+              >
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.text }}>
+                  Make Next
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  pushBlockToTomorrow(block.id);
+                  onClose();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Move to tomorrow"
+                style={[styles.chip, { borderColor: t.rule, minHeight: 44 }]}
+              >
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.text }}>
+                  Tomorrow
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setShowPickDay((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel="Pick another day"
+                style={[styles.chip, { borderColor: showPickDay ? t.actionFill : t.rule, minHeight: 44 }]}
+              >
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.actionText }}>
+                  {showPickDay ? 'Close calendar' : 'Pick day'}
+                </Text>
+              </Pressable>
+            </View>
+            {showPickDay ? (
+              <SimpleCalendarPicker
+                selectedDate={addDays(wsStart, Math.max(0, block.day_index - 1))}
+                minDate={todayIso}
+                onSelectDate={(iso) => {
+                  const targetIdx = Math.max(1, diffDays(wsStart, iso as StudyDate) + 1);
+                  moveBlockToDay(block.id, targetIdx);
+                  setShowPickDay(false);
+                  onClose();
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.field}>
           <Text style={[TYPE.meta, { color: t.soft }]}>Block Title</Text>
           <TextInput
@@ -574,6 +659,15 @@ export function StudyBlockEditorSheet({
           </Pressable>
         ) : null}
       </View>
+      <PartialSplitSheet
+        visible={showPartial}
+        block={block}
+        onDone={() => {
+          setShowPartial(false);
+          onClose();
+        }}
+        onClose={() => setShowPartial(false)}
+      />
     </SheetModal>
   );
 }

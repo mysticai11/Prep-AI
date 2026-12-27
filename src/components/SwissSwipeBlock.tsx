@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronUp,
   Edit3,
+  MoreHorizontal,
   Play,
 } from 'lucide-react-native';
 import { computeProportionalBlockHeight } from '../core/dayScale';
@@ -388,6 +389,21 @@ export function SwissSwipeBlock({
                       Mark reviewed
                     </Text>
                   ) : null}
+                </Pressable>
+
+                <Pressable
+                  onPress={onPressBlock}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Finished part, move, or edit ${cleanTitle}`}
+                  style={({ pressed }) => [
+                    styles.nextDoneBtn,
+                    {
+                      borderColor: 'rgba(255,255,255,0.65)',
+                      backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
+                    },
+                  ]}
+                >
+                  <MoreHorizontal size={20} strokeWidth={2.4} color={t.onFill} />
                 </Pressable>
               </>
             )}
