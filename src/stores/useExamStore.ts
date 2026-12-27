@@ -127,6 +127,8 @@ import {
 } from '../core/pointSync';
 import {
   buildMilestoneStudyPlan,
+  removePendingMilestoneBlocks,
+  replacePendingMilestoneBlocks,
   type ExamMilestoneKind,
 } from '../core/nursing/examSlicer';
 import {
@@ -3605,25 +3607,59 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     const baseDay = s.todayDayIndex;
     const now = Date.now();
-    const newBlocks: DbStudyBlockRow[] = plan.blocks.map((b, i) => ({
-      id: `ms_blk_${ms.id}_${i}_${now}`,
-      workspace_id: s.activeWorkspaceId,
-      day_index: baseDay + b.dayOffset,
-      topic_id: b.topicId,
-      title: b.title,
-      subject: b.subject,
-      mins: b.mins,
-      status: 'PENDING',
-      completed_at: null,
-      pushed_from_day: null,
-      block_kind: b.blockKind,
-      track_kind: 'PRIMARY',
-      is_custom: 1,
-    }));
+    // Attach exact remaining points (`points_json`) to each generated milestone block
+    const studyByTopic = new Map<string, number[]>();
+    plan.blocks.forEach((b, i) => {
+      if (b.blockKind !== 'REVISION' && b.topicId) {
+        const list = studyByTopic.get(b.topicId) ?? [];
+        list.push(i);
+        studyByTopic.set(b.topicId, list);
+      }
+    });
+    const pointsByIdx = new Map<number, string | null>();
+    for (const [topicId, idxs] of studyByTopic.entries()) {
+      const ct = topicById.get(topicId);
+      const allSubs = ct ? parseStringList(ct.subtopics_json) : [];
+      const doneSubs = new Set(ct ? parseStringList(ct.subtopics_done_json) : []);
+      const rem = allSubs.filter((x) => !doneSubs.has(x));
+      if (rem.length === 0) continue;
+      if (idxs.length === 1) {
+        pointsByIdx.set(idxs[0], JSON.stringify(rem));
+      } else {
+        const chunkSize = Math.ceil(rem.length / idxs.length);
+        idxs.forEach((blockIdx, k) => {
+          const slice = rem.slice(k * chunkSize, (k + 1) * chunkSize);
+          pointsByIdx.set(blockIdx, JSON.stringify(slice));
+        });
+      }
+    }
 
+    const newBlocks: DbStudyBlockRow[] = plan.blocks.map((b, i) => {
+      const ptsJson = pointsByIdx.get(i) ?? null;
+      return {
+        id: `ms_blk_${ms.id}_${i}_${now}`,
+        workspace_id: s.activeWorkspaceId,
+        day_index: baseDay + b.dayOffset,
+        topic_id: b.topicId,
+        title: b.title,
+        subject: b.subject,
+        mins: b.mins,
+        status: 'PENDING',
+        completed_at: null,
+        pushed_from_day: null,
+        block_kind: b.blockKind,
+        track_kind: 'PRIMARY',
+        is_custom: 1,
+        points_json: ptsJson,
+        target_subtopics_json: ptsJson,
+      };
+    });
+
+    const replaced = replacePendingMilestoneBlocks(s.studyBlocks, ms.id, newBlocks);
+    for (const oldId of replaced.removedIds) deleteStudyBlockRow(oldId);
     for (const b of newBlocks) insertStudyBlockRow(b);
     set({
-      studyBlocks: [...s.studyBlocks, ...newBlocks],
+      studyBlocks: replaced.blocks,
       toastMessage: `Scheduled ${newBlocks.length} blocks for ${ms.title}.`,
     });
     return {

@@ -194,3 +194,54 @@ export function buildMilestoneStudyPlan(input: {
     blocks,
   };
 }
+
+export interface MilestoneBlockLike {
+  id: string;
+  status: 'PENDING' | 'DONE';
+}
+
+/**
+ * Returns pending block IDs belonging to a milestone (`ms_blk_<milestoneId>_`).
+ * Completed (`DONE`) blocks are always preserved.
+ */
+export function findPendingMilestoneBlockIds<T extends MilestoneBlockLike>(
+  allBlocks: readonly T[],
+  milestoneId: string,
+): string[] {
+  const prefix = `ms_blk_${milestoneId}_`;
+  return allBlocks
+    .filter((b) => b.status === 'PENDING' && b.id.startsWith(prefix))
+    .map((b) => b.id);
+}
+
+/**
+ * J10: Removes only PENDING blocks belonging to `milestoneId`, preserving all DONE history.
+ */
+export function removePendingMilestoneBlocks<T extends MilestoneBlockLike>(
+  allBlocks: readonly T[],
+  milestoneId: string,
+): { remaining: T[]; removedIds: string[] } {
+  const removedIds = findPendingMilestoneBlockIds(allBlocks, milestoneId);
+  if (removedIds.length === 0) return { remaining: [...allBlocks], removedIds: [] };
+  const dropSet = new Set(removedIds);
+  return {
+    remaining: allBlocks.filter((b) => !dropSet.has(b.id)),
+    removedIds,
+  };
+}
+
+/**
+ * I4: Replaces any existing PENDING blocks for `milestoneId` with `newBlocks`,
+ * keeping all DONE blocks and unrelated sessions intact.
+ */
+export function replacePendingMilestoneBlocks<T extends MilestoneBlockLike>(
+  allBlocks: readonly T[],
+  milestoneId: string,
+  newBlocks: readonly T[],
+): { blocks: T[]; removedIds: string[] } {
+  const { remaining, removedIds } = removePendingMilestoneBlocks(allBlocks, milestoneId);
+  return {
+    blocks: [...remaining, ...newBlocks],
+    removedIds,
+  };
+}
