@@ -13,6 +13,8 @@ import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
   Calendar,
+  Check,
+  ChevronDown,
   ChevronRight,
   MoreHorizontal,
   Plus,
@@ -67,6 +69,7 @@ export default function SyllabusScreen() {
   const switchNursingSemester = useExamStore((s) => s.switchNursingSemester);
 
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showSemPicker, setShowSemPicker] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showMicroTarget, setShowMicroTarget] = useState(false);
   const [showCockpit, setShowCockpit] = useState(false);
@@ -258,33 +261,22 @@ export default function SyllabusScreen() {
             { borderBottomColor: t.hairline, backgroundColor: t.plane },
           ]}
         >
-          {INC_BSC_NURSING_SEMESTERS.map((sem) => {
-            const active = sem.semester === viewingSemester;
-            return (
-              <Pressable
-                key={sem.semester}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
-                  setViewingSemester(sem.semester);
-                }}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                style={[
-                  styles.semChip,
-                  {
-                    borderColor: active ? t.actionFill : t.controlOutline,
-                    backgroundColor: active ? t.actionFill : t.bg,
-                  },
-                ]}
-              >
-                <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
-                  {active ? '• ' : ''}
-                  {sem.shortLabel}
-                  {sem.semester === activeNursingSem ? ' ✓' : ''}
-                </Text>
-              </Pressable>
-            );
-          })}
+          <Pressable
+            onPress={() => setShowSemPicker(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Choose semester. Showing ${INC_BSC_NURSING_SEMESTERS.find((s) => s.semester === viewingSemester)?.label ?? `Semester ${viewingSemester}`}`}
+            style={[
+              styles.semPickerBtn,
+              { borderColor: t.controlOutline, backgroundColor: t.bg },
+            ]}
+          >
+            <Text style={[TYPE.label, { color: t.fg }]}>
+              {INC_BSC_NURSING_SEMESTERS.find((s) => s.semester === viewingSemester)?.label ??
+                `Semester ${viewingSemester}`}
+              {viewingSemester === activeNursingSem ? ' · Current' : ' · Preview'}
+            </Text>
+            <ChevronDown size={16} strokeWidth={2.2} color={t.fg} />
+          </Pressable>
         </View>
       ) : null}
 
@@ -536,6 +528,50 @@ export default function SyllabusScreen() {
       </Sheet>
 
       <Sheet
+        visible={showSemPicker}
+        title="SELECT SEMESTER"
+        onClose={() => setShowSemPicker(false)}
+      >
+        <ScrollView contentContainerStyle={styles.menuList}>
+          {INC_BSC_NURSING_SEMESTERS.map((sem) => {
+            const active = sem.semester === viewingSemester;
+            const isMine = sem.semester === activeNursingSem;
+            const unitCount = sem.courses.reduce((sum, c) => sum + c.units.length, 0);
+            return (
+              <Pressable
+                key={sem.semester}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => undefined);
+                  setViewingSemester(sem.semester);
+                  setShowSemPicker(false);
+                }}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.menuRow,
+                  {
+                    borderBottomColor: t.hairline,
+                    backgroundColor: active ? t.plane : t.bg,
+                  },
+                ]}
+              >
+                <View style={styles.flex1}>
+                  <Text style={[TYPE.body, { color: active ? t.actionText : t.fg }]}>
+                    {sem.label}
+                    {isMine ? ' (My semester)' : ''}
+                  </Text>
+                  <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                    {sem.courses.length} subjects · {unitCount} units
+                  </Text>
+                </View>
+                {active ? <Check size={18} strokeWidth={2.4} color={t.actionText} /> : null}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </Sheet>
+
+      <Sheet
         visible={showAddSubject}
         title="ADD SUBJECT"
         onClose={() => setShowAddSubject(false)}
@@ -673,19 +709,21 @@ const styles = StyleSheet.create({
   },
   semRibbon: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    alignItems: 'center',
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
     borderBottomWidth: GRID.ruleHair,
   },
-  semChip: {
+  semPickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     minHeight: GRID.touchMin,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minWidth: 168,
   },
   miniTrack: {
     height: 4,
