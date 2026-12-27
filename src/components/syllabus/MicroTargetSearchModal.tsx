@@ -806,11 +806,17 @@ export function MicroTargetSearchModal({
               onPress={() => {
                 if (selectedPointsList.length === 0) return;
                 if (!planName.trim()) {
-                  setPlanName(
-                    chosenSubjectsList.length === 1
-                      ? `${chosenSubjectsList[0]} Plan`
-                      : 'My Study Plan',
-                  );
+                  const shortDate = formatFriendlyDate(targetDateIso).replace(/^[A-Za-z]+,\s*/, '');
+                  const subList = chosenSubjectsList.length > 0
+                    ? chosenSubjectsList
+                    : Array.from(new Set(selectedPointsList.map((p) => p.subject)));
+                  const subLabel =
+                    subList.length === 1
+                      ? subList[0]
+                      : subList.length === 2
+                        ? `${subList[0]} + ${subList[1]}`
+                        : `${subList[0]} + ${subList.length - 1} more`;
+                  setPlanName(`${subLabel} · by ${shortDate}`);
                 }
                 setStep(3);
               }}
