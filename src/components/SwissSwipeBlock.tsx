@@ -79,7 +79,7 @@ export function SwissSwipeBlock({
   const isNext = variant === 'next';
   const isDone = variant === 'done' || block.status === 'DONE';
   const isRevision = block.block_kind === 'REVISION';
-  const showChecklist = !isRevision && subtopics.length > 0;
+  const showChecklist = !isRevision && subtopics.length > 1;
   const doneSet = useMemo(() => new Set(subtopicsDone), [subtopicsDone]);
   const doneSubCount = subtopics.filter((s) => doneSet.has(s)).length;
 
