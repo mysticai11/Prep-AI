@@ -36,8 +36,7 @@ import {
   type MatrixCellItem,
 } from '../../components/manga/MangaPrimitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
-import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
-import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
+import { useModalHostStore } from '../../stores/useModalHostStore';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -127,14 +126,13 @@ export default function PlanScreen() {
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
-  const [showExamSheet, setShowExamSheet] = useState(false);
   const [showPlanMenu, setShowPlanMenu] = useState(false);
+  const openExamSheet = useModalHostStore((s) => s.openExamSheet);
+  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
   const [examDateDraft, setExamDateDraft] = useState('');
   const [examDateError, setExamDateError] = useState<string | null>(null);
   const [respreadDaysDraft, setRespreadDaysDraft] = useState('30');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
-  const [showAddStudy, setShowAddStudy] = useState(false);
-  const [addStudyDateIso, setAddStudyDateIso] = useState<string | null>(null);
   const [changeDatePlanId, setChangeDatePlanId] = useState<string | null>(null);
   const [changeDateDraft, setChangeDateDraft] = useState<string>('');
   const [activePlanMenu, setActivePlanMenu] = useState<
@@ -685,8 +683,9 @@ export default function PlanScreen() {
           label="+ Add study"
           icon={<Plus size={16} strokeWidth={2.2} color={t.onFill} />}
           onPress={() => {
-            setAddStudyDateIso(null);
-            setShowAddStudy(true);
+            openAddStudy({
+              onWriteOwn: () => setBlockEditorDay(selectedDayIndex),
+            });
           }}
         />
       </View>
@@ -922,7 +921,7 @@ export default function PlanScreen() {
             label="Exam sheet poster"
             onPress={() => {
               setShowPlanMenu(false);
-              setShowExamSheet(true);
+              openExamSheet();
             }}
           />
         </View>
@@ -978,21 +977,6 @@ export default function PlanScreen() {
         subjects={subjects}
         block={null}
         onClose={() => setBlockEditorDay(null)}
-      />
-
-      <ExamSheetModal
-        visible={showExamSheet}
-        onClose={() => setShowExamSheet(false)}
-      />
-
-      <MicroTargetSearchModal
-        visible={showAddStudy}
-        initialTargetDateIso={addStudyDateIso}
-        onWriteOwn={() => setBlockEditorDay(selectedDayIndex)}
-        onClose={() => {
-          setShowAddStudy(false);
-          setAddStudyDateIso(null);
-        }}
       />
     </SafeAreaView>
   );

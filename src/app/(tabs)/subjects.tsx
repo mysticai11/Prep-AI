@@ -23,11 +23,10 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react-native';
-import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
 import { UnitReaderModal } from '../../components/syllabus/UnitReaderModal';
-import { ProfileCockpitModal } from '../../components/profile/ProfileCockpitModal';
 import { FullPaperSyllabusView } from '../../components/nursing/FullPaperSyllabusView';
 import { TopicEditorSheet } from '../../components/subjects/SubjectEditors';
+import { useModalHostStore } from '../../stores/useModalHostStore';
 import type { DbCanonicalTopicRow } from '../../db/repository';
 import {
   PrimaryButton,
@@ -35,7 +34,6 @@ import {
   Sheet,
   TimeCell,
 } from '../../components/primitives';
-import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
 import { countSemesterPoints } from '../../core/nursing/nursingCounts';
 import {
   isNursingWorkspaceProfile,
@@ -70,9 +68,9 @@ export default function SyllabusScreen() {
 
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showSemPicker, setShowSemPicker] = useState(false);
-  const [showImport, setShowImport] = useState(false);
-  const [showMicroTarget, setShowMicroTarget] = useState(false);
-  const [showCockpit, setShowCockpit] = useState(false);
+  const openImport = useModalHostStore((s) => s.openImport);
+  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
+  const openProfile = useModalHostStore((s) => s.openProfile);
   const [showSpread, setShowSpread] = useState(false);
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -81,10 +79,6 @@ export default function SyllabusScreen() {
     planMode: boolean;
   } | null>(null);
   const [editUnitTopic, setEditUnitTopic] = useState<DbCanonicalTopicRow | null>(null);
-  const [planPreset, setPlanPreset] = useState<{ subject: string | null; topicId: string | null }>({
-    subject: null,
-    topicId: null,
-  });
 
   const [spreadTopicsPerDay, setSpreadTopicsPerDay] = useState('3');
   const [spreadMins, setSpreadMins] = useState('45');
@@ -201,7 +195,7 @@ export default function SyllabusScreen() {
         <View style={styles.headerIcons}>
           {isNursing ? (
             <Pressable
-              onPress={() => setShowMicroTarget(true)}
+              onPress={() => openAddStudy()}
               style={styles.iconHit}
               accessibilityLabel="Search and plan units"
             >
@@ -209,7 +203,7 @@ export default function SyllabusScreen() {
             </Pressable>
           ) : null}
           <Pressable
-            onPress={() => setShowImport(true)}
+            onPress={() => openImport()}
             style={styles.iconHit}
             accessibilityLabel="Import file"
           >
@@ -228,7 +222,7 @@ export default function SyllabusScreen() {
       {!isNursing ? (
         <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
           <Pressable
-            onPress={() => setShowMicroTarget(true)}
+            onPress={() => openAddStudy()}
             accessibilityRole="button"
             accessibilityLabel="Search and plan units or subtopics"
             style={[styles.progressStripBtn, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
@@ -241,7 +235,7 @@ export default function SyllabusScreen() {
             </View>
           </Pressable>
           <Pressable
-            onPress={() => setShowCockpit(true)}
+            onPress={() => openProfile()}
             accessibilityRole="button"
             accessibilityLabel="View full syllabus progress"
             style={styles.progressStripBtn}
@@ -324,13 +318,11 @@ export default function SyllabusScreen() {
           }}
           onScheduleUnit={(topic) => {
             if (viewingSemester !== activeNursingSem) return;
-            setPlanPreset({ subject: null, topicId: topic.id });
-            setShowMicroTarget(true);
+            openAddStudy({ initialSubject: null, initialTopicId: topic.id });
           }}
           onPlanSubject={(subjectShort) => {
             if (viewingSemester !== activeNursingSem) return;
-            setPlanPreset({ subject: subjectShort, topicId: null });
-            setShowMicroTarget(true);
+            openAddStudy({ initialSubject: subjectShort, initialTopicId: null });
           }}
         />
       ) : (
@@ -428,7 +420,7 @@ export default function SyllabusScreen() {
           <Pressable
             onPress={() => {
               setShowMoreMenu(false);
-              setShowImport(true);
+              openImport();
             }}
             style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
@@ -601,17 +593,6 @@ export default function SyllabusScreen() {
         </View>
       </Sheet>
 
-      <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
-      <MicroTargetSearchModal
-        visible={showMicroTarget}
-        initialSubject={planPreset.subject}
-        initialTopicId={planPreset.topicId}
-        onClose={() => {
-          setShowMicroTarget(false);
-          setPlanPreset({ subject: null, topicId: null });
-        }}
-      />
-      <ProfileCockpitModal visible={showCockpit} onClose={() => setShowCockpit(false)} />
       <UnitReaderModal
         visible={activePaperUnit !== null}
         topic={

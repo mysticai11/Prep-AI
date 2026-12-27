@@ -4,6 +4,7 @@ import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import * as SplashScreen from 'expo-splash-screen';
 import {
   AnekLatin_400Regular,
   AnekLatin_500Medium,
@@ -23,6 +24,8 @@ import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
 import { ThemeProvider, useTokens } from '../theme/ThemeProvider';
 import { FONTS, GRID, MIDNIGHT_SWISS, MOTION, RADIUS } from '../theme/tokens';
+
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 class StartupErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -178,6 +181,12 @@ export default function RootLayout() {
     hydrate();
     hydrateSakuga();
   }, [hydrate, hydrateSakuga]);
+
+  useEffect(() => {
+    if (fontsLoaded && hydrated) {
+      SplashScreen.hideAsync().catch(() => undefined);
+    }
+  }, [fontsLoaded, hydrated]);
 
   if (!fontsLoaded || !hydrated) {
     // Matches Android native splash background (#0B0F2A) to eliminate cold-start flash

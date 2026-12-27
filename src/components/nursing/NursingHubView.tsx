@@ -7,7 +7,7 @@ import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { ClinicalLogbookView } from './ClinicalLogbookView';
 import { InternalsSgpaView } from './InternalsSgpaView';
 import { Sem3PyqVaultView } from './Sem3PyqVaultView';
-import { MicroTargetSearchModal } from '../syllabus/MicroTargetSearchModal';
+import { useModalHostStore } from '../../stores/useModalHostStore';
 import {
   computeMilestoneProgress,
   MILESTONE_KIND_LABELS,
@@ -59,7 +59,7 @@ export function NursingHubView() {
   }, [showTests, showPyqs, showInternals, showLogbook]);
 
   const [activeTab, setActiveTab] = useState<HubTab>('TESTS');
-  const [showSlicer, setShowSlicer] = useState(false);
+  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
   const [showModulesSheet, setShowModulesSheet] = useState(false);
 
   const effectiveTab = tabOptions.some((o) => o.value === activeTab)
@@ -150,7 +150,7 @@ export function NursingHubView() {
               <PrimaryButton
                 label="Plan Study / New Test"
                 icon={<CalendarPlus size={16} strokeWidth={2.2} color={t.onFill} />}
-                onPress={() => setShowSlicer(true)}
+                onPress={() => openAddStudy()}
               />
             </View>
             {milestones.length === 0 ? (
@@ -219,11 +219,6 @@ export function NursingHubView() {
           <ClinicalLogbookView semester={semester} />
         )}
       </ScrollView>
-
-      <MicroTargetSearchModal
-        visible={showSlicer}
-        onClose={() => setShowSlicer(false)}
-      />
 
       <Sheet
         visible={showModulesSheet}

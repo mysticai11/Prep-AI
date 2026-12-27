@@ -37,14 +37,9 @@ import {
   type SegmentState,
 } from '../../components/primitives';
 import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeBlock';
-import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
-import { TypingLabModal } from '../../components/engines/TypingLabModal';
-import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
-import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
-import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
 import { UserAvatar } from '../../components/profile/AvatarArtwork';
-import { ProfileCockpitModal } from '../../components/profile/ProfileCockpitModal';
+import { useModalHostStore } from '../../stores/useModalHostStore';
 import { previewSfxBurst } from '../../core/native/sfxAndPdf';
 import {
   previewBackupPayload,
@@ -156,11 +151,12 @@ export default function TodayScreen() {
   const [showSettings, setShowSettings] = useState(false);
   const [showOverdueSheet, setShowOverdueSheet] = useState(false);
   const [showPickFromSyllabus, setShowPickFromSyllabus] = useState(false);
-  const [showImport, setShowImport] = useState(false);
-  const [showTypingLog, setShowTypingLog] = useState(false);
-  const [showExamSheet, setShowExamSheet] = useState(false);
-  const [showProfileCockpit, setShowProfileCockpit] = useState(false);
-  const [showMicroTarget, setShowMicroTarget] = useState(false);
+  const openFocus = useModalHostStore((s) => s.openFocus);
+  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
+  const openExamSheet = useModalHostStore((s) => s.openExamSheet);
+  const openProfile = useModalHostStore((s) => s.openProfile);
+  const openImport = useModalHostStore((s) => s.openImport);
+  const openTypingLog = useModalHostStore((s) => s.openTypingLog);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
@@ -189,11 +185,6 @@ export default function TodayScreen() {
       timers.clear();
     };
   }, []);
-
-  const [focusState, setFocusState] = useState<{
-    visible: boolean;
-    block: DbStudyBlockRow | null;
-  }>({ visible: false, block: null });
 
   const [blockEditor, setBlockEditor] = useState<{
     visible: boolean;
@@ -334,7 +325,19 @@ export default function TodayScreen() {
   };
 
   const handleStartFocus = (block: DbStudyBlockRow) => {
-    setFocusState({ visible: true, block });
+    openFocus({
+      block,
+      onFinishedBlock: (_id, allDayDone, dayIndex) => {
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+        if (allDayDone) {
+          triggerSakuga({
+            kind: 'DAY_CLEARED',
+            nonce: Date.now(),
+            dayNumber: dayIndex,
+          });
+        }
+      },
+    });
   };
 
   const handleCreateBlank = () => {
@@ -443,7 +446,7 @@ export default function TodayScreen() {
       {/* Clean 2-Line Top Bar (zero workspace name truncation) */}
       <View style={[styles.masthead, { borderBottomColor: t.hairline }]}>
         <Pressable
-          onPress={() => setShowProfileCockpit(true)}
+          onPress={() => openProfile()}
           accessibilityRole="button"
           accessibilityLabel="Open profile and progress"
           hitSlop={6}
@@ -633,7 +636,11 @@ export default function TodayScreen() {
               <View style={styles.emptyBtns}>
                 <PrimaryButton
                   label="+ Add study"
-                  onPress={() => setShowMicroTarget(true)}
+                  onPress={() =>
+                    openAddStudy({
+                      onWriteOwn: () => setBlockEditor({ visible: true, mode: 'CREATE', block: null }),
+                    })
+                  }
                 />
               </View>
             </View>
@@ -653,7 +660,7 @@ export default function TodayScreen() {
                 <OutlineButton
                   label="Import file"
                   height={GRID.ctaHeight}
-                  onPress={() => setShowImport(true)}
+                  onPress={() => openImport()}
                 />
               </View>
             </View>
@@ -760,7 +767,11 @@ export default function TodayScreen() {
       >
         {isNursingWorkspaceProfile(parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm)) ? (
           <Pressable
-            onPress={() => setShowMicroTarget(true)}
+            onPress={() =>
+              openAddStudy({
+                onWriteOwn: () => setBlockEditor({ visible: true, mode: 'CREATE', block: null }),
+              })
+            }
             accessibilityRole="button"
             accessibilityLabel="Add study"
             style={styles.utilBtn}
@@ -771,7 +782,11 @@ export default function TodayScreen() {
         ) : (
           <>
             <Pressable
-              onPress={() => setShowMicroTarget(true)}
+              onPress={() =>
+                openAddStudy({
+                  onWriteOwn: () => setBlockEditor({ visible: true, mode: 'CREATE', block: null }),
+                })
+              }
               accessibilityRole="button"
               accessibilityLabel="Plan from syllabus"
               style={styles.utilBtn}
@@ -845,7 +860,7 @@ export default function TodayScreen() {
             icon={<Upload size={16} strokeWidth={2} color={t.onFill} />}
             onPress={() => {
               setShowSwitcher(false);
-              setShowImport(true);
+              openImport();
             }}
           />
 
@@ -1101,7 +1116,7 @@ export default function TodayScreen() {
             label="Typing score log"
             onPress={() => {
               setShowSettings(false);
-              setShowTypingLog(true);
+              openTypingLog();
             }}
           />
 
@@ -1109,7 +1124,7 @@ export default function TodayScreen() {
             label="Exam sheet poster"
             onPress={() => {
               setShowSettings(false);
-              setShowExamSheet(true);
+              openExamSheet();
             }}
           />
 
@@ -1362,30 +1377,6 @@ export default function TodayScreen() {
         subjects={wsSubjects}
         block={blockEditor.block}
         onClose={() => setBlockEditor((prev) => ({ ...prev, visible: false }))}
-      />
-      <FocusEngineModal
-        visible={focusState.visible}
-        block={focusState.block}
-        onFinishedBlock={(_id, allDayDone, dayIndex) => {
-          scrollRef.current?.scrollTo({ y: 0, animated: true });
-          if (allDayDone) {
-            triggerSakuga({
-              kind: 'DAY_CLEARED',
-              nonce: Date.now(),
-              dayNumber: dayIndex,
-            });
-          }
-        }}
-        onClose={() => setFocusState((prev) => ({ ...prev, visible: false }))}
-      />
-      <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
-      <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
-      <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
-      <ProfileCockpitModal visible={showProfileCockpit} onClose={() => setShowProfileCockpit(false)} />
-      <MicroTargetSearchModal
-        visible={showMicroTarget}
-        onWriteOwn={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
-        onClose={() => setShowMicroTarget(false)}
       />
     </SafeAreaView>
   );

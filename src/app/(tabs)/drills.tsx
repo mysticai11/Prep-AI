@@ -18,15 +18,17 @@ import {
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
 import { NursingHubView } from '../../components/nursing/NursingHubView';
-import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
-import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
+import { CbtPyqMockModal } from '../../components/engines/CbtPyqMockModal';
+import { OmrEngineModal } from '../../components/engines/OmrEngineModal';
+import { FsrsRecallModal } from '../../components/engines/FsrsRecallModal';
+import { GlobalSearchModal } from '../../components/GlobalSearchModal';
 import {
   MicroDrillsModal,
   type DrillInputMode,
 } from '../../components/engines/MicroDrillsModal';
-import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { getLogicalStudyDate } from '../../core/time/studyDate';
 import { useExamStore } from '../../stores/useExamStore';
+import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { GRID, TYPE } from '../../theme/tokens';
 
@@ -45,9 +47,13 @@ export default function DrillsScreen() {
 
   const [inputMode, setInputMode] = useState<DrillInputMode>('MCQ');
   const [modalDeck, setModalDeck] = useState<DrillDeckId | null>(null);
-  const [showTypingLog, setShowTypingLog] = useState(false);
-  const [showExamSheet, setShowExamSheet] = useState(false);
-  const [showFreeTimer, setShowFreeTimer] = useState(false);
+  const [showCbt, setShowCbt] = useState(false);
+  const [showOmr, setShowOmr] = useState(false);
+  const [showRecall, setShowRecall] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const openTypingLog = useModalHostStore((s) => s.openTypingLog);
+  const openExamSheet = useModalHostStore((s) => s.openExamSheet);
+  const openFocus = useModalHostStore((s) => s.openFocus);
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const profile = useMemo(
@@ -110,11 +116,11 @@ export default function DrillsScreen() {
               <PrimaryButton
                 label="Start 25m focus timer"
                 icon={<Play size={16} strokeWidth={2.2} color={t.onFill} fill={t.onFill} />}
-                onPress={() => setShowFreeTimer(true)}
+                onPress={() => openFocus({ block: null })}
               />
               <OutlineButton
                 label="Open exam sheet poster"
-                onPress={() => setShowExamSheet(true)}
+                onPress={() => openExamSheet()}
               />
               <OutlineButton
                 label="Enable speed drills for this plan"
@@ -243,7 +249,7 @@ export default function DrillsScreen() {
           <>
             <SectionRule label="TYPING LOG" topSpacing={20} />
             <Pressable
-              onPress={() => setShowTypingLog(true)}
+              onPress={() => openTypingLog()}
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.deckRow,
@@ -265,6 +271,36 @@ export default function DrillsScreen() {
             </Pressable>
           </>
         ) : null}
+        <SectionRule label="EXAM TOOLS" topSpacing={20} />
+        {(
+          [
+            ['CBT PYQ Mock', 'Timed mock with elimination & EV', () => setShowCbt(true)],
+            ['OMR Sheet', '2-pass offline sheet & percentile log', () => setShowOmr(true)],
+            ['Mistake Recall', 'FSRS spaced repetition & safe cram', () => setShowRecall(true)],
+            ['Vault Search', 'Search topics, notes & PYQs offline', () => setShowSearch(true)],
+          ] as const
+        ).map(([title, sub, onPress]) => (
+          <Pressable
+            key={title}
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            style={({ pressed }) => [
+              styles.deckRow,
+              {
+                borderBottomColor: t.hairline,
+                backgroundColor: pressed ? t.plane : t.bg,
+              },
+            ]}
+          >
+            <View style={styles.flex1}>
+              <Text style={[TYPE.body, { color: t.fg }]}>{title}</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>{sub}</Text>
+            </View>
+            <ChevronRight size={18} strokeWidth={2} color={t.actionText} />
+          </Pressable>
+        ))}
+
           </>
         )}
       </ScrollView>
@@ -275,13 +311,10 @@ export default function DrillsScreen() {
         initialInputMode={inputMode}
         onClose={() => setModalDeck(null)}
       />
-      <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
-      <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
-      <FocusEngineModal
-        visible={showFreeTimer}
-        block={null}
-        onClose={() => setShowFreeTimer(false)}
-      />
+      <CbtPyqMockModal visible={showCbt} onClose={() => setShowCbt(false)} />
+      <OmrEngineModal visible={showOmr} onClose={() => setShowOmr(false)} />
+      <FsrsRecallModal visible={showRecall} onClose={() => setShowRecall(false)} />
+      <GlobalSearchModal visible={showSearch} onClose={() => setShowSearch(false)} />
     </SafeAreaView>
   );
 }

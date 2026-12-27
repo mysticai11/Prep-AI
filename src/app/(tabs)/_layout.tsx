@@ -19,9 +19,15 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
+import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
+import { TypingLabModal } from '../../components/engines/TypingLabModal';
+import { ProfileCockpitModal } from '../../components/profile/ProfileCockpitModal';
+import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
+import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
 import { LegacyPointsPromptModal } from '../../components/syllabus/LegacyPointsPromptModal';
 import { OverstatedProgressReviewSheet } from '../../components/syllabus/OverstatedProgressReviewSheet';
 import { NursingFreshPlanOfferSheet } from '../../components/nursing/NursingFreshPlanOfferSheet';
+import { useModalHostStore } from '../../stores/useModalHostStore';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -221,7 +227,21 @@ export default function TabsLayout() {
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const prevIdx = useRef(0);
-  const [showResumeModal, setShowResumeModal] = useState(false);
+  const focusVisible = useModalHostStore((s) => s.focusVisible);
+  const focusParams = useModalHostStore((s) => s.focusParams);
+  const openFocus = useModalHostStore((s) => s.openFocus);
+  const closeFocus = useModalHostStore((s) => s.closeFocus);
+  const addStudyVisible = useModalHostStore((s) => s.addStudyVisible);
+  const addStudyParams = useModalHostStore((s) => s.addStudyParams);
+  const closeAddStudy = useModalHostStore((s) => s.closeAddStudy);
+  const examSheetVisible = useModalHostStore((s) => s.examSheetVisible);
+  const closeExamSheet = useModalHostStore((s) => s.closeExamSheet);
+  const profileVisible = useModalHostStore((s) => s.profileVisible);
+  const closeProfile = useModalHostStore((s) => s.closeProfile);
+  const importVisible = useModalHostStore((s) => s.importVisible);
+  const closeImport = useModalHostStore((s) => s.closeImport);
+  const typingLogVisible = useModalHostStore((s) => s.typingLogVisible);
+  const closeTypingLog = useModalHostStore((s) => s.closeTypingLog);
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const profile = useMemo(
@@ -285,20 +305,32 @@ export default function TabsLayout() {
             listeners={{ focus: () => onTabFocus('drills') }}
             options={{ title: tab4Label }}
           />
-          <Tabs.Screen name="scores" options={{ href: null }} />
         </Tabs>
       </View>
 
       <RunningTimerBar
         bottomOffset={62 + insets.bottom}
-        onOpen={() => setShowResumeModal(true)}
+        onOpen={() => openFocus({ block: resumedBlock })}
       />
 
       <FocusEngineModal
-        visible={showResumeModal}
-        block={resumedBlock}
-        onClose={() => setShowResumeModal(false)}
+        visible={focusVisible}
+        block={focusParams.block}
+        onFinishedBlock={focusParams.onFinishedBlock}
+        onClose={closeFocus}
       />
+      <MicroTargetSearchModal
+        visible={addStudyVisible}
+        initialSubject={addStudyParams.initialSubject ?? null}
+        initialTopicId={addStudyParams.initialTopicId ?? null}
+        initialTargetDateIso={addStudyParams.initialTargetDateIso ?? null}
+        onWriteOwn={addStudyParams.onWriteOwn}
+        onClose={closeAddStudy}
+      />
+      <ExamSheetModal visible={examSheetVisible} onClose={closeExamSheet} />
+      <ProfileCockpitModal visible={profileVisible} onClose={closeProfile} />
+      <SyllabusImportModal visible={importVisible} onClose={closeImport} />
+      <TypingLabModal visible={typingLogVisible} onClose={closeTypingLog} />
 
       <LegacyPointsPromptModal />
       <OverstatedProgressReviewSheet />
