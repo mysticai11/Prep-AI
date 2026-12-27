@@ -6,13 +6,16 @@ export interface SqliteExecDriver {
 
 /**
  * Resets progress for a single workspace using strictly verified schema columns.
- * Never touches study_blocks/study_plans belonging to other workspaces.
+ * Never touches study_blocks/study_plans/daily_notes belonging to other workspaces.
+ * By default (`preserveSharedStats: true`), preserves cross-workspace drills/typing/telemetry/FSRS/vocab.
  */
 export function runResetWorkspaceProgressQueries(
   db: SqliteExecDriver,
   workspaceId: string,
   topicIds: readonly string[],
+  options: { preserveSharedStats?: boolean } = {},
 ): void {
+  const preserveSharedStats = options.preserveSharedStats ?? true;
   db.withTransactionSync(() => {
     for (const id of topicIds) {
       db.runSync(
@@ -51,11 +54,13 @@ export function runResetWorkspaceProgressQueries(
        WHERE workspace_id = ?;`,
       [workspaceId],
     );
-    db.runSync('DELETE FROM telemetry_sessions;', []);
-    db.runSync('DELETE FROM drill_sessions;', []);
-    db.runSync('DELETE FROM typing_sessions;', []);
-    db.runSync('DELETE FROM vocab_daily;', []);
-    db.runSync('DELETE FROM fsrs_cards;', []);
+    if (!preserveSharedStats) {
+      db.runSync('DELETE FROM telemetry_sessions;', []);
+      db.runSync('DELETE FROM drill_sessions;', []);
+      db.runSync('DELETE FROM typing_sessions;', []);
+      db.runSync('DELETE FROM vocab_daily;', []);
+      db.runSync('DELETE FROM fsrs_cards;', []);
+    }
   });
 }
 

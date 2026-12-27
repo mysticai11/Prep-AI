@@ -1409,6 +1409,7 @@ export function loadFullBackupData() {
       target_subtopics_json: b.target_subtopics_json ?? b.points_json ?? null,
       points_json: b.points_json ?? b.target_subtopics_json ?? null,
       plan_id: b.plan_id ?? null,
+      sort_order: b.sort_order ?? null,
     })),
     vocabDaily: snap.vocabDaily,
     cheatSheets: snap.cheatSheets,
@@ -1443,7 +1444,11 @@ export function loadFullBackupData() {
     examMilestones: snap.examMilestones ?? [],
     nursingInternals: snap.nursingInternals ?? [],
     nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
-    studyPlans: snap.studyPlans ?? [],
+    studyPlans: (snap.studyPlans ?? []).map((sp) => ({
+      ...sp,
+      start_date: sp.start_date ?? null,
+    })),
+    dailyNotes: snap.dailyNotes ?? [],
     pyqPacks: snap.pyqPacks ?? [],
     pyqPassages: snap.pyqPassages ?? [],
     pyqQuestions: (snap.pyqQuestions ?? []).map((q) => ({

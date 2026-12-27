@@ -57,7 +57,13 @@ describe('resetQueries against real migrated SQLite schema (v13)', () => {
        VALUES ('n1', 'ws_1', 3, 'proc_1', 'Core', 'IV Line', 1, 1, 'INDEPENDENT', 'Done in ward', 999);`,
     );
 
+    db.runSync(
+      `INSERT INTO drill_sessions (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode)
+       VALUES ('d1', '2026-12-27', 'MENTAL_MATHS', 100, 9, 10, 25, 2.5, 'MCQ');`,
+    );
+
     runResetWorkspaceProgressQueries(db, 'ws_1', ['t1']);
+    expect(db.getAllSync(`SELECT id FROM drill_sessions;`)).toHaveLength(1);
 
     const topic = db.getFirstSync<{ mastery_status: string; subtopics_done_json: string; diagnostic_band: string | null }>(
       `SELECT mastery_status, subtopics_done_json, diagnostic_band FROM canonical_topics WHERE id = 't1';`,

@@ -194,10 +194,10 @@ export function FsrsRecallModal({
                         onPress={() => handleGrade(g.k)}
                         style={[styles.gradeBtn, { backgroundColor: g.bg }]}
                       >
-                        <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 14, color: '#FFFFFF' }}>
+                        <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 14, color: t.onFill }}>
                           {g.label}
                         </Text>
-                        <Text style={{ fontFamily: ANEK_FONTS.medium, fontSize: 12, color: '#FFFFFF' }}>
+                        <Text style={{ fontFamily: ANEK_FONTS.medium, fontSize: 12, color: t.onFill }}>
                           {g.sub}
                         </Text>
                       </Pressable>

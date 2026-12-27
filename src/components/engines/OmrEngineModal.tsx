@@ -286,7 +286,7 @@ export function OmrEngineModal({
                 pass === 1 && { backgroundColor: t.ink },
               ]}
             >
-              <Text numberOfLines={1} style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: pass === 1 ? '#FFFFFF' : t.text }}>
+              <Text numberOfLines={1} style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: pass === 1 ? t.onFill : t.text }}>
                 Pass 1
               </Text>
             </Pressable>
@@ -297,7 +297,7 @@ export function OmrEngineModal({
                 pass === 2 && { backgroundColor: t.rose },
               ]}
             >
-              <Text numberOfLines={1} style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: pass === 2 ? '#FFFFFF' : t.text }}>
+              <Text numberOfLines={1} style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: pass === 2 ? t.onFill : t.text }}>
                 Pass 2
               </Text>
             </Pressable>
@@ -408,7 +408,7 @@ export function OmrEngineModal({
                             style={{
                               fontFamily: ANEK_FONTS.bold,
                               fontSize: 12,
-                              color: active ? '#FFFFFF' : t.text,
+                              color: active ? t.onFill : t.text,
                             }}
                           >
                             {opt}
@@ -439,7 +439,7 @@ export function OmrEngineModal({
                       style={{
                         fontFamily: ANEK_FONTS.semibold,
                         fontSize: 11,
-                        color: item.markedPass2 ? '#FFFFFF' : t.soft,
+                        color: item.markedPass2 ? t.onFill : t.soft,
                       }}
                     >
                       P2
@@ -460,7 +460,7 @@ export function OmrEngineModal({
                       { backgroundColor: item.isWrongInGrade ? t.rose : t.donebg },
                     ]}
                   >
-                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: '#FFFFFF' }}>
+                    <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 12, color: t.onFill }}>
                       {item.isWrongInGrade ? 'WRONG' : 'RIGHT'}
                     </Text>
                   </View>
@@ -476,14 +476,14 @@ export function OmrEngineModal({
               onPress={() => setPhase('GRADE')}
               style={[styles.primaryBtn, { backgroundColor: t.ink }]}
             >
-              <Text style={styles.primaryText}>Check Answers</Text>
+              <Text style={[styles.primaryText, { color: t.onFill }]}>Check Answers</Text>
             </Pressable>
           ) : (
             <Pressable
               onPress={handleSaveResult}
               style={[styles.primaryBtn, { backgroundColor: t.donebg }]}
             >
-              <Text style={styles.primaryText}>Save Score</Text>
+              <Text style={[styles.primaryText, { color: t.onFill }]}>Save Score</Text>
             </Pressable>
           )}
         </View>
@@ -581,5 +581,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 15, color: '#FFFFFF' },
+  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 15 },
 });

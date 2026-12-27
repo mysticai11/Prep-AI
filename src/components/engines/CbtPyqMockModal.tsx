@@ -403,7 +403,7 @@ export function CbtPyqMockModal({
                 onPress={() => startTest(Math.min(30, availableQuestions.length))}
                 style={[styles.primaryBtn, { backgroundColor: t.nextBg }]}
               >
-                <Text style={styles.primaryText}>
+                <Text style={[styles.primaryText, { color: t.onFill }]}>
                   Quick Test ({Math.min(30, availableQuestions.length)} Qs)
                 </Text>
               </Pressable>
@@ -411,7 +411,7 @@ export function CbtPyqMockModal({
                 onPress={() => startTest(availableQuestions.length)}
                 style={[styles.primaryBtn, { backgroundColor: t.ink }]}
               >
-                <Text style={styles.primaryText}>
+                <Text style={[styles.primaryText, { color: t.onFill }]}>
                   Full Test ({availableQuestions.length} Qs)
                 </Text>
               </Pressable>
@@ -419,7 +419,7 @@ export function CbtPyqMockModal({
                 onPress={startCktGate}
                 style={[styles.primaryBtn, { backgroundColor: t.text }]}
               >
-                <Text style={styles.primaryText}>
+                <Text style={[styles.primaryText, { color: t.onFill }]}>
                   Computer Gate Test (20 Qs · 15m)
                 </Text>
               </Pressable>
@@ -469,7 +469,7 @@ export function CbtPyqMockModal({
                   const mk = Boolean(markedSet[q.id]);
                   const locked = Boolean(lockedSubjects[q.subject]);
                   const bg = mk ? t.rose : ans ? t.donebg : 'transparent';
-                  const fg = mk || ans ? '#FFFFFF' : t.text;
+                  const fg = mk || ans ? t.onFill : t.text;
                   return (
                     <Pressable
                       key={q.id}
@@ -565,7 +565,7 @@ export function CbtPyqMockModal({
                             fontFamily: ANEK_FONTS.semibold,
                             fontSize: 16,
                             lineHeight: 23,
-                            color: selected ? '#FFFFFF' : t.text,
+                            color: selected ? t.onFill : t.text,
                             textDecorationLine: struck && !selected ? 'line-through' : 'none',
                           }}
                         >
@@ -587,13 +587,13 @@ export function CbtPyqMockModal({
                           minWidth: 44,
                           minHeight: 44,
                           borderWidth: RULE_WIDTH,
-                          borderColor: selected ? '#FFFFFF' : t.rule,
+                          borderColor: selected ? t.onFill : t.rule,
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
                         hitSlop={6}
                       >
-                        <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: selected ? '#FFFFFF' : t.soft }}>
+                        <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: selected ? t.onFill : t.soft }}>
                           ×
                         </Text>
                       </Pressable>
@@ -676,7 +676,7 @@ export function CbtPyqMockModal({
                   onPress={handleSubmit}
                   style={[styles.navBtn, { backgroundColor: t.donebg, borderColor: t.donebg }]}
                 >
-                  <Text style={[styles.btnText, { color: '#FFFFFF' }]}>Submit Mock</Text>
+                  <Text style={[styles.btnText, { color: t.onFill }]}>Submit Mock</Text>
                 </Pressable>
               )}
             </View>
@@ -791,7 +791,7 @@ export function CbtPyqMockModal({
               onPress={() => applyDiagnosticAutoRebalance(report.topicDiagnostics)}
               style={[styles.primaryBtn, { backgroundColor: t.ink }]}
             >
-              <Text style={styles.primaryText}>Add weak topics to plan</Text>
+              <Text style={[styles.primaryText, { color: t.onFill }]}>Add weak topics to plan</Text>
             </Pressable>
 
             {report.wrongQuestions.length > 0 && !enqueuedFsrs ? (
@@ -813,7 +813,7 @@ export function CbtPyqMockModal({
                 }}
                 style={[styles.primaryBtn, { backgroundColor: t.nextBg }]}
               >
-                <Text style={styles.primaryText}>
+                <Text style={[styles.primaryText, { color: t.onFill }]}>
                   Save {report.wrongQuestions.length} wrong Qs to review
                 </Text>
               </Pressable>
@@ -897,7 +897,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 14, color: '#FFFFFF' },
+  primaryText: { fontFamily: ANEK_FONTS.bold, fontSize: 14 },
   quadGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quadCell: { flexBasis: '47%', flexGrow: 1, borderWidth: RULE_WIDTH, padding: 10 },
   quadVal: { fontFamily: ANEK_FONTS.bold, fontSize: 20, fontVariant: ['tabular-nums'], marginTop: 2 },

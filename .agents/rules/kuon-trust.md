@@ -33,8 +33,12 @@ trigger: always_on
 1. Files changed  2. Commands run + output  3. Screenshots if UI changed
 4. Not verified  5. Risks  6. Questions for the owner
 
-## Nursing & Device Guardrails (learned)
+## Learned Guardrails
 - In B.Sc. Nursing, progress counts **points** (subtopics), never whole units. Partial units appear in both Covered (showing only done points) and Remaining (showing only undone points).
 - Never assume default marks or attendance (e.g., 85%) on unsaved Internals rows; show `No marks yet` and `—` with neutral ink.
 - On Windows PowerShell 5.1, double-quote paths containing `(tabs)` (e.g., `"src/app/(tabs)/index.tsx"`).
 - Report the `kuon_phone` SwiftShader/D3D11 crash honestly instead of looping retries.
+- Every SQLite migration that adds a table, column, or user pref MUST update `src/core/backup/sqliteBackup.ts` (schema, export, restore, `USER_PREF_KEYS`), `src/db/resetQueries.ts`, and include a round-trip test running real `runMigrations` in `node:sqlite`.
+- Never write raw SQL referencing columns outside a shared tested query module executed against a real migrated `node:sqlite` database.
+- Fit condensed numeric readouts (`MM:SS`, `HH:MM:SS`) dynamically against measured container width via `computeFittedClockMetrics` — never assume 5-char widths.
+- Never hardcode `todayIso` as an uneditable plan start date, and never force binary `PENDING`/`DONE` on multi-concept tasks; always support editable start dates and partial completion ("Finished part" → carry remaining forward).

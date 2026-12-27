@@ -421,4 +421,68 @@ describe('Phase 1 — Atomic SQLite Backup Integrity (node:sqlite)', () => {
     const wrongShape = previewBackupPayload('{"hello":"world"}');
     expect(wrongShape.ok).toBe(false);
   });
+
+  it('round-trips v14 daily_notes, study_plans.start_date, study_blocks.sort_order, and tri-exam prefs identically', () => {
+    const db = createMemoryKuonDb();
+    seedRichUserDb(db);
+    db.runSync(
+      `INSERT INTO study_plans (id, workspace_id, name, start_date, target_date, study_weekdays, created_at)
+       VALUES ('sp_v14', 'jkssb', 'Sprint', '2026-12-20', '2027-01-10', '[1,2,3,4,5]', 1798000000000);`,
+      [],
+    );
+    db.runSync(
+      `INSERT INTO study_blocks (id, workspace_id, day_index, topic_id, title, subject, mins, status, sort_order)
+       VALUES ('blk_sort', 'jkssb', 1, 't_excel', 'Sorted First', 'Computers', 45, 'PENDING', -3);`,
+      [],
+    );
+    db.runSync(
+      `INSERT INTO daily_notes (id, workspace_id, day_index, date_iso, body, applied_summary, updated_at)
+       VALUES ('dn_1', 'jkssb', 1, '2026-12-27', 'did syllogism 45m', '1 logged', 1798000002000);`,
+      [],
+    );
+    db.runSync(`INSERT INTO app_prefs (key, value) VALUES ('tri_exam_expanded_json', '{"t_math_di":true}');`, []);
+    db.runSync(`INSERT INTO app_prefs (key, value) VALUES ('tri_exam_pst_pet_json', '{"pst_m_ht":true}');`, []);
+    db.runSync(`INSERT INTO app_prefs (key, value) VALUES ('plan_dismissed_carry_week', '1');`, []);
+
+    const data = readAllUserData(db) as Record<string, unknown>;
+    data.studyPlans = db.getAllSync('SELECT * FROM study_plans;');
+    data.dailyNotes = db.getAllSync('SELECT * FROM daily_notes;');
+    const json = buildSqliteBackupJson(data as Parameters<typeof buildSqliteBackupJson>[0]);
+    expect(JSON.parse(json).version).toBe(6);
+
+    const parsed = parseSqliteBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const freshDb = createMemoryKuonDb();
+    executeAtomicRestore(freshDb, parsed.data);
+
+    expect(
+      freshDb.getFirstSync<{ start_date: string | null }>(
+        `SELECT start_date FROM study_plans WHERE id = 'sp_v14';`,
+      )?.start_date,
+    ).toBe('2026-12-20');
+    expect(
+      freshDb.getFirstSync<{ sort_order: number | null }>(
+        `SELECT sort_order FROM study_blocks WHERE id = 'blk_sort';`,
+      )?.sort_order,
+    ).toBe(-3);
+    expect(
+      freshDb.getFirstSync<{ body: string; applied_summary: string | null }>(
+        `SELECT body, applied_summary FROM daily_notes WHERE id = 'dn_1';`,
+      ),
+    ).toEqual({ body: 'did syllogism 45m', applied_summary: '1 logged' });
+    expect(
+      freshDb.getFirstSync<{ value: string }>(
+        `SELECT value FROM app_prefs WHERE key = 'tri_exam_pst_pet_json';`,
+      )?.value,
+    ).toBe('{"pst_m_ht":true}');
+    expect(
+      freshDb.getFirstSync<{ value: string }>(
+        `SELECT value FROM app_prefs WHERE key = 'plan_dismissed_carry_week';`,
+      )?.value,
+    ).toBe('1');
+    db.raw.close();
+    freshDb.raw.close();
+  });
 });

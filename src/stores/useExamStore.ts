@@ -229,6 +229,11 @@ interface ExamStoreState {
     | { kind: 'REMOVE_PLAN'; plan: DbStudyPlanRow; removedBlocks: DbStudyBlockRow[] }
     | { kind: 'RESPREAD_PLAN'; workspaceId: string; prevBlocks: DbStudyBlockRow[] }
     | { kind: 'CLEAR_UPCOMING'; workspaceId: string; removedBlocks: DbStudyBlockRow[] }
+    | {
+        kind: 'UNDO_DAILY_NOTE';
+        backupJson: string;
+        noteId: string;
+      }
     | null;
   toastMessage: string | null;
 
@@ -2019,6 +2024,12 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         ],
         toastUndo: null,
         toastMessage: 'Upcoming sessions restored.',
+      });
+    } else if (action.kind === 'UNDO_DAILY_NOTE') {
+      const res = s.importBackupJson(action.backupJson);
+      set({
+        toastUndo: null,
+        toastMessage: res.ok ? 'Daily note changes undone.' : res.message,
       });
     }
   },
@@ -4230,6 +4241,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   saveAndApplyDailyNote: ({ dayIndex, dateIso, body, actions }) => {
     const s = get();
+    const preNoteBackupJson = actions.length > 0 ? get().exportBackupJson() : null;
     const now = Date.now();
     const safeDay = Math.max(1, dayIndex);
     const noteId = `note_${s.activeWorkspaceId}_d${safeDay}`;
@@ -4378,6 +4390,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     upsertDailyNoteRow(noteRow);
     set((st) => ({
       dailyNotes: [noteRow, ...st.dailyNotes.filter((n) => n.id !== noteId)],
+      toastUndo: preNoteBackupJson
+        ? { kind: 'UNDO_DAILY_NOTE', backupJson: preNoteBackupJson, noteId }
+        : null,
       toastMessage: parts.length > 0 ? `Note synced: ${summary}.` : 'Note saved.',
     }));
     return { summary, note: noteRow };

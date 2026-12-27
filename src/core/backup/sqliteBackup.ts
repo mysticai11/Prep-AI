@@ -12,6 +12,9 @@ export const USER_PREF_KEYS = [
   'onboarding_completed',
   'timer_instrument',
   'user_profile_json',
+  'tri_exam_expanded_json',
+  'tri_exam_pst_pet_json',
+  'plan_dismissed_carry_week',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
@@ -109,15 +112,27 @@ const StudyBlockSchema = z.object({
   target_subtopics_json: z.string().nullable().optional().default(null),
   points_json: z.string().nullable().optional().default(null),
   plan_id: z.string().nullable().optional().default(null),
+  sort_order: NullableNumber,
 });
 
 const StudyPlanSchema = z.object({
   id: z.string().min(1),
   workspace_id: z.string().min(1),
   name: z.string().min(1),
+  start_date: NullableString,
   target_date: z.string().min(1),
   study_weekdays: z.string().optional().default('[1,2,3,4,5,6,0]'),
   created_at: z.number().finite(),
+});
+
+const DailyNoteSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  day_index: z.number().int().min(1),
+  date_iso: z.string().min(1),
+  body: z.string(),
+  applied_summary: NullableString,
+  updated_at: z.number().finite(),
 });
 
 const VocabDailySchema = z.object({
@@ -358,6 +373,7 @@ const BackupSnapshotSchema = z.object({
   nursingInternals: z.array(NursingInternalSchema).optional().default([]),
   nursingClinicalLogs: z.array(NursingClinicalLogSchema).optional().default([]),
   studyPlans: z.array(StudyPlanSchema).optional().default([]),
+  dailyNotes: z.array(DailyNoteSchema).optional().default([]),
   pyqPacks: z.array(PyqPackSchema).optional(),
   pyqPassages: z.array(PyqPassageSchema).optional(),
   pyqQuestions: z.array(PyqQuestionSchema).optional(),
@@ -367,14 +383,14 @@ const BackupSnapshotSchema = z.object({
 });
 
 const BackupEnvelopeSchema = z.object({
-  version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional().default(2),
+  version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).optional().default(2),
   appName: z.string().optional(),
   exportedAt: z.number().finite().optional(),
   snapshot: BackupSnapshotSchema,
 });
 
 export interface NormalizedBackupData {
-  sourceVersion: 2 | 3 | 4 | 5;
+  sourceVersion: 2 | 3 | 4 | 5 | 6;
   workspaces: Array<z.infer<typeof WorkspaceSchema>>;
   canonicalTopics: Array<z.infer<typeof CanonicalTopicSchema>>;
   workspaceTopics: Array<z.infer<typeof WorkspaceTopicSchema>>;
@@ -392,6 +408,7 @@ export interface NormalizedBackupData {
   nursingInternals: Array<z.infer<typeof NursingInternalSchema>>;
   nursingClinicalLogs: Array<z.infer<typeof NursingClinicalLogSchema>>;
   studyPlans: Array<z.infer<typeof StudyPlanSchema>>;
+  dailyNotes: Array<z.infer<typeof DailyNoteSchema>>;
   hasPyqTables: boolean;
   pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
   pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
@@ -431,6 +448,7 @@ export function buildSqliteBackupJson(snapshot: {
   nursingInternals?: NormalizedBackupData['nursingInternals'];
   nursingClinicalLogs?: NormalizedBackupData['nursingClinicalLogs'];
   studyPlans?: NormalizedBackupData['studyPlans'];
+  dailyNotes?: NormalizedBackupData['dailyNotes'];
   pyqPacks: NormalizedBackupData['pyqPacks'];
   pyqPassages: NormalizedBackupData['pyqPassages'];
   pyqQuestions: NormalizedBackupData['pyqQuestions'];
@@ -440,7 +458,7 @@ export function buildSqliteBackupJson(snapshot: {
 }): string {
   return JSON.stringify(
     {
-      version: 5,
+      version: 6,
       appName: 'Kuon',
       exportedAt: Date.now(),
       snapshot: {
@@ -450,6 +468,7 @@ export function buildSqliteBackupJson(snapshot: {
         nursingInternals: snapshot.nursingInternals ?? [],
         nursingClinicalLogs: snapshot.nursingClinicalLogs ?? [],
         studyPlans: snapshot.studyPlans ?? [],
+        dailyNotes: snapshot.dailyNotes ?? [],
         userPrefs: filterUserPrefs(snapshot.userPrefs),
       },
     },
@@ -509,6 +528,7 @@ export function parseSqliteBackupJson(raw: string):
       nursingInternals: snapshot.nursingInternals,
       nursingClinicalLogs: snapshot.nursingClinicalLogs,
       studyPlans: snapshot.studyPlans,
+      dailyNotes: snapshot.dailyNotes,
       hasPyqTables,
       pyqPacks: snapshot.pyqPacks ?? [],
       pyqPassages: snapshot.pyqPassages ?? [],
@@ -556,6 +576,7 @@ export function executeAtomicRestore(
       DELETE FROM nursing_internals;
       DELETE FROM nursing_clinical_logs;
       DELETE FROM study_plans;
+      DELETE FROM daily_notes;
     `);
 
     if (data.hasPyqTables) {
@@ -650,8 +671,8 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO study_blocks
          (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
-          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -671,6 +692,7 @@ export function executeAtomicRestore(
           b.target_subtopics_json ?? b.points_json ?? null,
           b.points_json ?? b.target_subtopics_json ?? null,
           b.plan_id ?? null,
+          b.sort_order ?? null,
         ],
       );
     }
@@ -935,9 +957,18 @@ export function executeAtomicRestore(
     for (const sp of data.studyPlans ?? []) {
       db.runSync(
         `INSERT INTO study_plans
-         (id, workspace_id, name, target_date, study_weekdays, created_at)
-         VALUES (?, ?, ?, ?, ?, ?);`,
-        [sp.id, sp.workspace_id, sp.name, sp.target_date, sp.study_weekdays, sp.created_at],
+         (id, workspace_id, name, start_date, target_date, study_weekdays, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?);`,
+        [sp.id, sp.workspace_id, sp.name, sp.start_date ?? null, sp.target_date, sp.study_weekdays, sp.created_at],
+      );
+    }
+
+    for (const dn of data.dailyNotes ?? []) {
+      db.runSync(
+        `INSERT INTO daily_notes
+         (id, workspace_id, day_index, date_iso, body, applied_summary, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?);`,
+        [dn.id, dn.workspace_id, dn.day_index, dn.date_iso, dn.body, dn.applied_summary ?? null, dn.updated_at],
       );
     }
 
