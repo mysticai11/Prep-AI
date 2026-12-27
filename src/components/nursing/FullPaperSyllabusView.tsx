@@ -9,6 +9,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { CalendarPlus, Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import {
+  buildNursingUnitTopicId,
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../../seeds/nursing/incBscNursingCurriculum';
@@ -27,11 +28,13 @@ import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 export function FullPaperSyllabusView({
   semester,
   linkedTopics,
+  isReadOnlyPreview = false,
   onOpenUnitReader,
   onScheduleUnit,
 }: {
   semester: NursingSemesterNumber;
   linkedTopics: readonly DbCanonicalTopicRow[];
+  isReadOnlyPreview?: boolean;
   onOpenUnitReader: (topic: DbCanonicalTopicRow) => void;
   onScheduleUnit: (topic: DbCanonicalTopicRow) => void;
 }) {
@@ -48,9 +51,32 @@ export function FullPaperSyllabusView({
 
   const sections = useMemo(() => {
     return semSeed.courses.map((course) => {
-      const units = linkedTopics
+      const dbUnits = linkedTopics
         .filter((tp) => tp.subject === course.shortLabel && tp.skipped !== 1)
         .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
+      const units: DbCanonicalTopicRow[] =
+        isReadOnlyPreview && dbUnits.length === 0
+          ? course.units.map((u, idx) => ({
+              id: buildNursingUnitTopicId(semester, course.courseCode, u.unitNumber),
+              title: `Unit ${u.unitNumber} — ${u.title}`,
+              subject: course.shortLabel,
+              yield_marks: Math.max(2, Math.round(u.hours / 2)),
+              est_hours: Math.max(1, Math.round((u.hours / 4) * 10) / 10),
+              mastery_status: 'TODO',
+              skipped: 0,
+              pdf_uri: null,
+              pdf_page: null,
+              subtopics_json: JSON.stringify(u.topics),
+              subtopics_done_json: '[]',
+              pyq_frequency_label: `${u.hours}h INC · ${course.courseCode}`,
+              trap_2026_note: null,
+              course_guidance: course.paperBlueprintLabel,
+              is_custom: 1,
+              is_customized: 0,
+              is_high_yield: 0,
+              priority_order: idx,
+            }))
+          : dbUnits;
       let totalTopics = 0;
       let doneTopics = 0;
       let doneUnits = 0;
@@ -237,23 +263,25 @@ export function FullPaperSyllabusView({
                           ) : null}
                         </Pressable>
 
-                        <Pressable
-                          onPress={() => {
-                            Haptics.selectionAsync().catch(() => undefined);
-                            onScheduleUnit(unit);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Schedule ${unit.title}`}
-                          style={[
-                            styles.scheduleBtn,
-                            { borderColor: t.actionFill, backgroundColor: t.bg },
-                          ]}
-                        >
-                          <CalendarPlus size={13} strokeWidth={2.3} color={t.actionText} />
-                          <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
-                            SCHEDULE
-                          </Text>
-                        </Pressable>
+                        {!isReadOnlyPreview ? (
+                          <Pressable
+                            onPress={() => {
+                              Haptics.selectionAsync().catch(() => undefined);
+                              onScheduleUnit(unit);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Schedule ${unit.title}`}
+                            style={[
+                              styles.scheduleBtn,
+                              { borderColor: t.actionFill, backgroundColor: t.bg },
+                            ]}
+                          >
+                            <CalendarPlus size={13} strokeWidth={2.3} color={t.actionText} />
+                            <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
+                              SCHEDULE
+                            </Text>
+                          </Pressable>
+                        ) : null}
                       </View>
 
                       {/* Unit Title */}
@@ -309,12 +337,14 @@ export function FullPaperSyllabusView({
                             return (
                               <Pressable
                                 key={`${unit.id}_${idx}`}
+                                disabled={isReadOnlyPreview}
                                 onPress={() => {
+                                  if (isReadOnlyPreview) return;
                                   Haptics.selectionAsync().catch(() => undefined);
                                   toggleTopicSubtopicDone(unit.id, sub);
                                 }}
-                                accessibilityRole="checkbox"
-                                accessibilityState={{ checked }}
+                                accessibilityRole={isReadOnlyPreview ? 'text' : 'checkbox'}
+                                accessibilityState={isReadOnlyPreview ? undefined : { checked }}
                                 style={styles.topicRow}
                               >
                                 <View

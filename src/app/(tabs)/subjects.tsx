@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import {
   Pressable,
@@ -90,6 +90,11 @@ export default function SyllabusScreen() {
   );
   const isNursing = isNursingWorkspaceProfile(wsProfile);
   const activeNursingSem = (wsProfile.nursingSemester ?? 3) as NursingSemesterNumber;
+  const [viewingSemester, setViewingSemester] = useState<NursingSemesterNumber>(activeNursingSem);
+
+  useEffect(() => {
+    setViewingSemester(activeNursingSem);
+  }, [activeNursingSem]);
 
   const subjects: string[] = useMemo(() => {
     try {
@@ -268,16 +273,16 @@ export default function SyllabusScreen() {
           ]}
         >
           {INC_BSC_NURSING_SEMESTERS.map((sem) => {
-            const active = sem.semester === activeNursingSem;
+            const active = sem.semester === viewingSemester;
             return (
               <Pressable
                 key={sem.semester}
                 onPress={() => {
-                  if (!active) {
-                    Haptics.selectionAsync().catch(() => undefined);
-                    switchNursingSemester(sem.semester);
-                  }
+                  Haptics.selectionAsync().catch(() => undefined);
+                  setViewingSemester(sem.semester);
                 }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
                 style={[
                   styles.semChip,
                   {
@@ -288,6 +293,7 @@ export default function SyllabusScreen() {
               >
                 <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
                   {sem.shortLabel}
+                  {sem.semester === activeNursingSem ? ' •' : ''}
                 </Text>
               </Pressable>
             );
@@ -295,12 +301,52 @@ export default function SyllabusScreen() {
         </ScrollView>
       ) : null}
 
+      {isNursing && viewingSemester !== activeNursingSem ? (
+        <View
+          style={[
+            styles.previewSemBar,
+            { backgroundColor: t.plane, borderBottomColor: t.hairline },
+          ]}
+        >
+          <Text style={[TYPE.meta, { color: t.inkMuted, flex: 1 }]}>
+            Previewing Sem {viewingSemester} (my semester: Sem {activeNursingSem})
+          </Text>
+          <Pressable
+            onPress={() => {
+              showKuonAlert(
+                'Switch active semester?',
+                `Make Semester ${viewingSemester} your active semester? Your progress in Semester ${activeNursingSem} stays saved.`,
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Switch',
+                    onPress: () => switchNursingSemester(viewingSemester),
+                  },
+                ],
+              );
+            }}
+            style={[styles.makeActiveBtn, { borderColor: t.actionFill }]}
+          >
+            <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
+              MAKE THIS MY SEMESTER
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {isNursing ? (
         <FullPaperSyllabusView
-          semester={activeNursingSem}
+          semester={viewingSemester}
           linkedTopics={linkedTopics}
-          onOpenUnitReader={(topic) => setActivePaperUnit({ topic, planMode: false })}
-          onScheduleUnit={(topic) => setActivePaperUnit({ topic, planMode: true })}
+          isReadOnlyPreview={viewingSemester !== activeNursingSem}
+          onOpenUnitReader={(topic) => {
+            if (viewingSemester !== activeNursingSem) return;
+            setActivePaperUnit({ topic, planMode: false });
+          }}
+          onScheduleUnit={(topic) => {
+            if (viewingSemester !== activeNursingSem) return;
+            setActivePaperUnit({ topic, planMode: true });
+          }}
         />
       ) : (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
@@ -559,6 +605,22 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   minW0: { minWidth: 0 },
   semRibbonScroll: { flexGrow: 0, flexShrink: 0 },
+  previewSemBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  makeActiveBtn: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 10,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
