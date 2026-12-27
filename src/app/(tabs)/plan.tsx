@@ -650,9 +650,22 @@ export default function PlanScreen() {
                             ]}
                           >
                             {isRev ? 'Review: ' : ''}
-                            {blk.title
-                              .replace(/^Review:\s*/i, '')
-                              .replace(/\s*\+\s*typing\s*$/i, '')}
+                            {(() => {
+                              const rawPts = blk.points_json ?? blk.target_subtopics_json;
+                              if (rawPts && /\(\s*2 points\s*\)$/i.test(blk.title)) {
+                                try {
+                                  const arr = JSON.parse(rawPts);
+                                  if (Array.isArray(arr) && arr.length === 2) {
+                                    return `${arr[0]} · ${arr[1]}`;
+                                  }
+                                } catch {
+                                  // fallback to title
+                                }
+                              }
+                              return blk.title
+                                .replace(/^Review:\s*/i, '')
+                                .replace(/\s*\+\s*typing\s*$/i, '');
+                            })()}
                           </Text>
                         </View>
                       );

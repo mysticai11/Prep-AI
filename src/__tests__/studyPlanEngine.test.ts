@@ -121,4 +121,20 @@ describe('P2 studyPlanEngine — point-level weekday spreader', () => {
     });
     expect(prog).toEqual({ donePoints: 2, totalPoints: 4, pct: 50 });
   });
+
+  it('lists both actual point names when a session has exactly two points', () => {
+    const res = buildPointStudyPlan({
+      items: [
+        { topicId: 'u1', subject: 'Pharm-I', unitTitle: 'Unit 1 — Intro', point: 'Routes' },
+        { topicId: 'u1', subject: 'Pharm-I', unitTitle: 'Unit 1 — Intro', point: 'Dosage' },
+      ],
+      startDateIso: '2027-01-01',
+      targetDateIso: '2027-01-01',
+      startDayIndex: 1,
+      studyWeekdays: [0, 1, 2, 3, 4, 5, 6],
+      minsPerPoint: 15,
+    });
+    expect(res.sessions).toHaveLength(1);
+    expect(res.sessions[0].title).toBe('Routes · Dosage');
+  });
 });

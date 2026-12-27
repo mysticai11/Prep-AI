@@ -185,7 +185,9 @@ export function buildPointStudyPlan(input: {
       const title =
         g.points.length === 1
           ? g.points[0]
-          : `${g.unitTitle} (${g.points.length} points)`;
+          : g.points.length === 2
+            ? `${g.points[0]} · ${g.points[1]}`
+            : `${g.unitTitle} (${g.points.length} points)`;
       sessions.push({
         dateIso,
         dayIndex,
