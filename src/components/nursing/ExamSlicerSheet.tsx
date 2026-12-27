@@ -108,7 +108,7 @@ export function ExamSlicerSheet({
   const isDirty = title.trim().length > 0 || selectedIds.length > 0;
 
   return (
-    <Sheet visible={visible} title="New Test / Pre-Sem Slicer" dirty={isDirty} onClose={onClose}>
+    <Sheet visible={visible} title="New Test / Pre-Sem Slicer" dirty={isDirty} contentPadding onClose={onClose}>
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>EXAM TYPE</Text>
         <View style={styles.chipWrap}>

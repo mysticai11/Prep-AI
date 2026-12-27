@@ -411,6 +411,7 @@ export interface SheetProps {
   subtitle?: string;
   maxHeightPct?: `${number}%`;
   dirty?: boolean;
+  contentPadding?: boolean;
   children: React.ReactNode;
 }
 
@@ -421,6 +422,7 @@ export function Sheet({
   subtitle,
   maxHeightPct = '88%',
   dirty = false,
+  contentPadding = false,
   children,
 }: SheetProps) {
   const t = useTokens();
@@ -504,7 +506,11 @@ export function Sheet({
               <Text style={[styles.toastText, { color: t.bg }]}>{toastMessage}</Text>
             </Pressable>
           ) : null}
-          {children}
+          {contentPadding ? (
+            <View style={styles.sheetPaddedBody}>{children}</View>
+          ) : (
+            children
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -783,6 +789,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
     borderBottomWidth: GRID.ruleThick,
+  },
+  sheetPaddedBody: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
   toast: {
     position: 'absolute',

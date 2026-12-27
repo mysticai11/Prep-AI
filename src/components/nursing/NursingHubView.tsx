@@ -240,6 +240,7 @@ export function NursingHubView() {
       <Sheet
         visible={showModulesSheet}
         title="Nursing Modules"
+        contentPadding
         onClose={() => setShowModulesSheet(false)}
       >
         <Text style={[TYPE.meta, { color: t.inkMuted, marginBottom: 12 }]}>
