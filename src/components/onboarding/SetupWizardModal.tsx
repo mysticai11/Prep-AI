@@ -624,7 +624,7 @@ export function SetupWizardModal({
                     }}
                   />
                 </View>
-                <ScrollView horizontal style={{ flexGrow: 0, flexShrink: 0 }} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 4 }}>
                   {AVATAR_PRESETS.map((p) => {
                     const selected =
                       userProfile.avatarKind === 'PRESET' && userProfile.avatarPresetId === p.id;
@@ -635,6 +635,9 @@ export function SetupWizardModal({
                           Haptics.selectionAsync().catch(() => undefined);
                           updateUserProfile({ avatarKind: 'PRESET', avatarPresetId: p.id });
                         }}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`Avatar ${p.label ?? p.id}`}
                         style={{
                           padding: 2,
                           borderWidth: 2,
@@ -646,18 +649,25 @@ export function SetupWizardModal({
                       </Pressable>
                     );
                   })}
-                </ScrollView>
+                </View>
 
-                <TextInput
-                  value={goalName}
-                  onChangeText={setGoalName}
-                  placeholder="e.g. Semester 5, GATE CS, SSC CGL, DSA..."
-                  placeholderTextColor={t.inkMuted}
-                  style={[
-                    styles.input,
-                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-                  ]}
-                />
+                <View style={{ gap: 4 }}>
+                  <TextInput
+                    value={goalName}
+                    onChangeText={setGoalName}
+                    placeholder="Your target name"
+                    placeholderTextColor={t.inkMuted}
+                    accessibilityLabel="Target name"
+                    returnKeyType="next"
+                    style={[
+                      styles.input,
+                      { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                    ]}
+                  />
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                    Examples: Semester 5, GATE CS, SSC CGL, DSA
+                  </Text>
+                </View>
 
                 <Segmented
                   options={GOAL_CAT_OPTIONS}
@@ -690,23 +700,30 @@ export function SetupWizardModal({
                   })}
                 </View>
 
-                <View style={styles.rowGap}>
-                  <TextInput
-                    value={customSideInput}
-                    onChangeText={setCustomSideInput}
-                    placeholder="Or custom side track (e.g. Typing, SQL, German)"
-                    placeholderTextColor={t.inkMuted}
-                    style={[
-                      styles.inputSmall,
-                      styles.flex1,
-                      { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-                    ]}
-                  />
-                  <OutlineButton
-                    label="Add"
-                    height={46}
-                    onPress={handleAddCustomSideTrack}
-                  />
+                <View style={{ gap: 4 }}>
+                  <View style={styles.rowGap}>
+                    <TextInput
+                      value={customSideInput}
+                      onChangeText={setCustomSideInput}
+                      placeholder="Side track name"
+                      placeholderTextColor={t.inkMuted}
+                      accessibilityLabel="Custom side track name"
+                      returnKeyType="done"
+                      style={[
+                        styles.inputSmall,
+                        styles.flex1,
+                        { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                      ]}
+                    />
+                    <OutlineButton
+                      label="Add"
+                      height={48}
+                      onPress={handleAddCustomSideTrack}
+                    />
+                  </View>
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                    Examples: Typing, SQL, German
+                  </Text>
                 </View>
 
                 <Pressable
@@ -759,6 +776,13 @@ export function SetupWizardModal({
                       </View>
                     ))}
                   </View>
+                ) : null}
+
+                {selectedTemplateId && subjects.length > 0 ? (
+                  <PrimaryButton
+                    label="Quick start with template"
+                    onPress={() => setStep(5)}
+                  />
                 ) : null}
               </View>
             ) : null}
