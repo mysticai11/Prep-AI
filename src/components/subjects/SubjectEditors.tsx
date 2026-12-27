@@ -462,7 +462,9 @@ export function StudyBlockEditorSheet({
             value={title}
             onChangeText={setTitle}
             placeholder="e.g. Revision: Excel Formulas + 20 PYQs"
-            placeholderTextColor={t.soft}
+            placeholderTextColor={t.inkMuted}
+            accessibilityLabel="Block title"
+            returnKeyType="next"
             style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
           />
         </View>
@@ -497,6 +499,8 @@ export function StudyBlockEditorSheet({
               value={mins}
               onChangeText={setMins}
               keyboardType="number-pad"
+              accessibilityLabel="Minutes"
+              returnKeyType="next"
               style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
             />
           </View>
@@ -506,6 +510,8 @@ export function StudyBlockEditorSheet({
               value={dayIndex}
               onChangeText={setDayIndex}
               keyboardType="number-pad"
+              accessibilityLabel="Day number"
+              returnKeyType="done"
               style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash, fontVariant: ['tabular-nums'] }]}
             />
           </View>

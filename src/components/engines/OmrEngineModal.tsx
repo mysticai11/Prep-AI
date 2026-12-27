@@ -70,6 +70,7 @@ export function OmrEngineModal({
   const [calmSecLeft, setCalmSecLeft] = useState(0);
   const [shiftDiff, setShiftDiff] = useState<'EASY' | 'MODERATE' | 'HARD'>('MODERATE');
   const [percentileText, setPercentileText] = useState('');
+  const [percentileError, setPercentileError] = useState<string | null>(null);
   const [pass1Sec, setPass1Sec] = useState(0);
   const [pass2Sec, setPass2Sec] = useState(0);
   const [phase, setPhase] = useState<'ATTEMPT' | 'GRADE'>('ATTEMPT');
@@ -202,6 +203,18 @@ export function OmrEngineModal({
       negMark: ws?.neg_mark ?? 0.25,
     });
 
+    let parsedPercentile: number | null = null;
+    const rawPct = percentileText.trim();
+    if (rawPct.length > 0) {
+      const val = Number(rawPct);
+      if (!Number.isFinite(val) || val < 0 || val > 100) {
+        setPercentileError('Enter a percentile between 0 and 100.');
+        return;
+      }
+      parsedPercentile = val;
+    }
+    setPercentileError(null);
+
     logMockAttempt({
       id: `omr_${Date.now()}`,
       workspace_id: ws?.id ?? 'jkssb',
@@ -219,7 +232,7 @@ export function OmrEngineModal({
       autopsy_json: JSON.stringify(evaluated.autopsy),
       sectional_json: JSON.stringify(evaluated.sectional),
       shift_difficulty: shiftDiff,
-      platform_percentile: percentileText.trim() ? Number(percentileText.trim()) || null : null,
+      platform_percentile: parsedPercentile,
     });
 
     // Route wrong answers straight into FSRS Mistake Vault
@@ -329,23 +342,35 @@ export function OmrEngineModal({
                   </Text>
                 </Pressable>
               ))}
-              <TextInput
-                value={percentileText}
-                onChangeText={setPercentileText}
-                placeholder="%ile"
-                placeholderTextColor={t.soft}
-                keyboardType="numeric"
-                style={{
-                  borderWidth: RULE_WIDTH,
-                  borderColor: t.rule,
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
-                  minWidth: 66,
-                  color: t.text,
-                  fontFamily: ANEK_FONTS.bold,
-                  fontSize: 12,
-                }}
-              />
+              <View>
+                <TextInput
+                  value={percentileText}
+                  onChangeText={(val) => {
+                    setPercentileText(val);
+                    if (percentileError) setPercentileError(null);
+                  }}
+                  placeholder="%ile"
+                  placeholderTextColor={t.inkMuted}
+                  accessibilityLabel="Percentile between 0 and 100"
+                  returnKeyType="done"
+                  keyboardType="numeric"
+                  style={{
+                    borderWidth: RULE_WIDTH,
+                    borderColor: percentileError ? t.nowFill : t.rule,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    minWidth: 66,
+                    color: t.text,
+                    fontFamily: ANEK_FONTS.bold,
+                    fontSize: 12,
+                  }}
+                />
+                {percentileError ? (
+                  <Text style={{ fontFamily: ANEK_FONTS.semibold, fontSize: 11, color: t.nowText, marginTop: 2 }}>
+                    {percentileError}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </View>
         )}

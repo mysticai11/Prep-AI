@@ -111,7 +111,9 @@ export function GlobalSearchModal({
               setQuery(val);
             }}
             placeholder="Search topics, notes, or words..."
-            placeholderTextColor={t.soft}
+            placeholderTextColor={t.inkMuted}
+            accessibilityLabel="Search topics, notes, or words"
+            returnKeyType="search"
             autoFocus
             style={[styles.input, { color: t.text, borderColor: t.rule, backgroundColor: t.wash }]}
           />
@@ -169,7 +171,26 @@ export function GlobalSearchModal({
             </View>
           ) : hits.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Text style={[SWISS_TYPE.body, { color: t.soft }]}>No offline matches for “{query}”.</Text>
+              <Text style={[SWISS_TYPE.body, { color: t.inkMuted }]}>No offline matches for “{query}”.</Text>
+              <Pressable
+                onPress={() => setQuery('')}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                style={{
+                  marginTop: 12,
+                  borderWidth: 1.5,
+                  borderColor: t.controlOutline,
+                  minHeight: 48,
+                  paddingHorizontal: 16,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  alignSelf: 'flex-start',
+                }}
+              >
+                <Text style={{ fontFamily: ANEK_FONTS.bold, fontSize: 13, color: t.fg }}>
+                  CLEAR SEARCH
+                </Text>
+              </Pressable>
             </View>
           ) : (
             hits.map((hit, idx) => (

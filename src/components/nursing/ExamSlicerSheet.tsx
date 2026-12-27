@@ -10,6 +10,10 @@ import {
 import { Check } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet } from '../primitives';
 import {
+  formatFriendlyDate,
+  SimpleCalendarPicker,
+} from '../primitives/SimpleCalendarPicker';
+import {
   MILESTONE_KIND_LABELS,
   type ExamMilestoneKind,
 } from '../../core/nursing/examSlicer';
@@ -50,6 +54,7 @@ export function ExamSlicerSheet({
   const [kind, setKind] = useState<ExamMilestoneKind>('SESSIONAL_1');
   const [title, setTitle] = useState('');
   const [examDate, setExamDate] = useState<string>(defaultDate);
+  const [dateError, setDateError] = useState<string | null>(null);
   const [dailyMins, setDailyMins] = useState('120');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -72,10 +77,12 @@ export function ExamSlicerSheet({
   };
 
   const handleSave = (spreadNow: boolean) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(examDate.trim())) {
-      showKuonAlert('Invalid date', 'Use YYYY-MM-DD format (example: 2027-01-15).');
+    const cleanDate = examDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || cleanDate < todayIso) {
+      setDateError('Choose today or a future date.');
       return;
     }
+    setDateError(null);
     if (selectedIds.length === 0) {
       showKuonAlert('Select units', 'Tick at least one unit included in this test.');
       return;
@@ -84,25 +91,24 @@ export function ExamSlicerSheet({
     const row = createExamMilestone({
       title: label,
       kind,
-      examDate: examDate.trim(),
+      examDate: cleanDate,
       unitTopicIds: selectedIds,
       dailyMins: Math.max(30, Number(dailyMins) || 120),
       semester,
     });
     if (spreadNow) {
-      const res = spreadMilestoneToPlan(row.id);
-      showKuonAlert(
-        'Test plan scheduled',
-        `Scheduled ${res.addedBlocks} focused blocks across ${res.daysRemaining} day${res.daysRemaining === 1 ? '' : 's'} (${res.paceStatus.replace('_', ' ')}).`,
-      );
+      spreadMilestoneToPlan(row.id);
     }
     setTitle('');
     setSelectedIds([]);
+    setDateError(null);
     onClose();
   };
 
+  const isDirty = title.trim().length > 0 || selectedIds.length > 0;
+
   return (
-    <Sheet visible={visible} title="New Test / Pre-Sem Slicer" onClose={onClose}>
+    <Sheet visible={visible} title="New Test / Pre-Sem Slicer" dirty={isDirty} onClose={onClose}>
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>EXAM TYPE</Text>
         <View style={styles.chipWrap}>
@@ -136,42 +142,46 @@ export function ExamSlicerSheet({
           onChangeText={setTitle}
           placeholder={`e.g. ${MILESTONE_KIND_LABELS[kind]} — AHN-I`}
           placeholderTextColor={t.inkMuted}
+          accessibilityLabel="Test title"
+          returnKeyType="next"
           style={[
             styles.input,
             { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.plane },
           ]}
         />
 
-        <View style={styles.twoCol}>
-          <View style={styles.flex1}>
-            <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>
-              EXAM DATE
-            </Text>
-            <TextInput
-              value={examDate}
-              onChangeText={setExamDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={t.inkMuted}
-              style={[
-                styles.input,
-                { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.plane },
-              ]}
-            />
-          </View>
-          <View style={{ width: 110 }}>
-            <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>
-              MINS / DAY
-            </Text>
-            <TextInput
-              value={dailyMins}
-              onChangeText={setDailyMins}
-              keyboardType="numeric"
-              style={[
-                styles.input,
-                { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.plane },
-              ]}
-            />
-          </View>
+        <View style={{ marginTop: 14, gap: 6 }}>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>
+            EXAM DATE · {formatFriendlyDate(examDate)}
+          </Text>
+          <SimpleCalendarPicker
+            selectedDate={examDate}
+            minDate={todayIso}
+            onSelectDate={(iso) => {
+              setExamDate(iso);
+              setDateError(null);
+            }}
+          />
+          {dateError ? (
+            <Text style={[TYPE.meta, { color: t.nowText }]}>{dateError}</Text>
+          ) : null}
+        </View>
+
+        <View style={{ marginTop: 14, width: 140 }}>
+          <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>
+            MINS / DAY
+          </Text>
+          <TextInput
+            value={dailyMins}
+            onChangeText={setDailyMins}
+            keyboardType="numeric"
+            returnKeyType="done"
+            accessibilityLabel="Minutes per day"
+            style={[
+              styles.input,
+              { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.plane },
+            ]}
+          />
         </View>
 
         <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 14, marginBottom: 6 }]}>
