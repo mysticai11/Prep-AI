@@ -308,6 +308,7 @@ export default function TodayScreen() {
       const timerId = setTimeout(() => {
         pendingCutTimersRef.current.delete(blockId);
         const res = toggleBlockDone(blockId);
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
         if (res.allDayDone) {
           triggerSakuga({
             kind: 'DAY_CLEARED',
@@ -319,12 +320,15 @@ export default function TodayScreen() {
       pendingCutTimersRef.current.set(blockId, timerId);
     } else {
       const res = toggleBlockDone(blockId);
-      if (blk.status === 'PENDING' && res.allDayDone) {
-        triggerSakuga({
-          kind: 'DAY_CLEARED',
-          nonce: Date.now(),
-          dayNumber: res.dayIndex,
-        });
+      if (blk.status === 'PENDING') {
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+        if (res.allDayDone) {
+          triggerSakuga({
+            kind: 'DAY_CLEARED',
+            nonce: Date.now(),
+            dayNumber: res.dayIndex,
+          });
+        }
       }
     }
   };
@@ -1363,6 +1367,7 @@ export default function TodayScreen() {
         visible={focusState.visible}
         block={focusState.block}
         onFinishedBlock={(_id, allDayDone, dayIndex) => {
+          scrollRef.current?.scrollTo({ y: 0, animated: true });
           if (allDayDone) {
             triggerSakuga({
               kind: 'DAY_CLEARED',
