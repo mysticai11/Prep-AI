@@ -31,7 +31,12 @@ import {
   parseStringList,
   type OverdueRecoveryMode,
 } from '../core/trustAudit';
-import { addDays, getLogicalStudyDate } from '../core/time/studyDate';
+import type { StudyDate } from '../types/schema';
+import { addDays, diffDays, getLogicalStudyDate } from '../core/time/studyDate';
+import {
+  buildPartialBlockSplit,
+  shiftPendingBlocksByDays,
+} from '../core/partialCompletion';
 import { findAffectedWorkspacesForTopicReset } from '../core/resetSafety';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
@@ -274,6 +279,7 @@ interface ExamStoreState {
   }) => number;
   createStudyPlan: (payload: {
     name: string;
+    startDateIso?: string;
     targetDateIso: string;
     studyWeekdays: number[];
     minsPerPoint: number;
@@ -285,6 +291,21 @@ interface ExamStoreState {
     newTargetDateIso: string,
     studyWeekdays?: number[],
   ) => void;
+  changeStudyPlanDates: (
+    planId: string,
+    newStartDateIso: string,
+    newTargetDateIso: string,
+    studyWeekdays?: number[],
+  ) => void;
+  completePartialBlock: (payload: {
+    blockId: string;
+    finishedPoints: string[];
+    stoppedAtNote?: string | null;
+    doneMinsOverride?: number | null;
+    targetDayIndex: number;
+  }) => { doneBlock: DbStudyBlockRow; continuationBlock: DbStudyBlockRow | null } | null;
+  makeBlockNext: (blockId: string) => void;
+  takeRestDay: (fromDayIndex?: number) => number;
   removeStudyPlan: (planId: string) => void;
   clearUpcomingAutoSessionsWithBackup: () => number;
   clearUpcomingPlan: () => number;
@@ -359,6 +380,7 @@ interface ExamStoreState {
     dailyMinutes: number;
     studyDaysPerWeek: 5 | 6 | 7;
     totalDays: number;
+    startDateIso?: string | null;
     selectedTopicIds?: string[] | null;
   }) => {
     workspaceId: string;
@@ -1268,12 +1290,16 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       enabledModules: payload.enabledModules,
     };
 
+    const chosenStartIso =
+      payload.startDateIso && /^\d{4}-\d{2}-\d{2}$/.test(payload.startDateIso)
+        ? payload.startDateIso
+        : existingWs?.start_date ?? todayIso;
     const primaryBp = TRI_EXAM_BLUEPRINTS[lockedExamIds[0] ?? 'jkbank_ba'];
     const nextWs: DbWorkspaceRow = {
       id: workspaceId,
       name: workspaceName,
       is_dated: 1,
-      start_date: existingWs?.start_date ?? todayIso,
+      start_date: chosenStartIso,
       exam_date: examDate,
       pace_weeks: Math.max(1, Math.ceil(safeDays / 7)),
       emergency_mode: 0,
@@ -1388,8 +1414,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     // Preserve ALL existing DONE blocks on re-edit (Guardrail #1)
     const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === workspaceId);
     const preservedDoneCount = existingWsBlocks.filter((b) => b.status === 'DONE').length;
+    const computedDayInfo = computeTodayDayIndex(chosenStartIso, todayIso);
     const computedDayIdx = existingWs
-      ? Math.max(1, computeTodayDayIndex(existingWs.start_date, todayIso).todayDay)
+      ? Math.max(1, computedDayInfo.todayDay)
       : 1;
 
     const compiled = compileHybridTriExamPlan({
@@ -1397,7 +1424,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       lockedExamIds,
       examDates: payload.examDates,
       manualExamOrder: payload.manualExamOrder,
-      todayIso,
+      todayIso: chosenStartIso,
       topics: TRI_EXAM_TOPICS,
       selectedTopicIds: payload.selectedTopicIds ?? null,
       existingBlocks: existingWsBlocks,
@@ -3716,12 +3743,23 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   createStudyPlan: (payload) => {
     const s = get();
     const todayIso = getLogicalStudyDate(Date.now());
+    const startDateIso =
+      payload.startDateIso && /^\d{4}-\d{2}-\d{2}$/.test(payload.startDateIso)
+        ? payload.startDateIso
+        : todayIso;
+    const activeWs = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    const wsStart =
+      activeWs?.start_date && /^\d{4}-\d{2}-\d{2}$/.test(activeWs.start_date)
+        ? activeWs.start_date
+        : todayIso;
+    const startDayIndex = Math.max(1, diffDays(wsStart as StudyDate, startDateIso as StudyDate) + 1);
     const now = Date.now();
     const planId = `plan_${now}_${Math.random().toString(36).slice(2, 6)}`;
     const planRow: DbStudyPlanRow = {
       id: planId,
       workspace_id: s.activeWorkspaceId,
       name: payload.name.trim() || 'Study Plan',
+      start_date: startDateIso,
       target_date: payload.targetDateIso,
       study_weekdays: JSON.stringify(payload.studyWeekdays),
       created_at: now,
@@ -3729,9 +3767,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     const built = buildPointStudyPlan({
       items: payload.points,
-      startDateIso: todayIso,
+      startDateIso,
       targetDateIso: payload.targetDateIso,
-      startDayIndex: s.todayDayIndex,
+      startDayIndex,
       studyWeekdays: payload.studyWeekdays,
       minsPerPoint: payload.minsPerPoint,
       subjectOrder: payload.subjectOrder ?? 'MIX',
@@ -3773,6 +3811,17 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   changeStudyPlanDate: (planId, newTargetDateIso, studyWeekdaysOverride) => {
     const s = get();
     const plan = s.studyPlans.find((p) => p.id === planId);
+    const todayIso = getLogicalStudyDate(Date.now());
+    const startIso =
+      plan?.start_date && /^\d{4}-\d{2}-\d{2}$/.test(plan.start_date) && plan.start_date <= newTargetDateIso
+        ? plan.start_date
+        : todayIso;
+    s.changeStudyPlanDates(planId, startIso, newTargetDateIso, studyWeekdaysOverride);
+  },
+
+  changeStudyPlanDates: (planId, newStartDateIso, newTargetDateIso, studyWeekdaysOverride) => {
+    const s = get();
+    const plan = s.studyPlans.find((p) => p.id === planId);
     if (!plan) return;
     let weekdays: number[] = [0, 1, 2, 3, 4, 5, 6];
     if (studyWeekdaysOverride && studyWeekdaysOverride.length > 0) {
@@ -3811,13 +3860,24 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       }
     }
     const avgMinsPerPoint = totalPts > 0 ? Math.max(5, Math.round(totalMins / totalPts)) : 15;
-    const todayIso = getLogicalStudyDate(Date.now());
+    const activeWs = s.workspaces.find((w) => w.id === plan.workspace_id);
+    const wsStart =
+      activeWs?.start_date && /^\d{4}-\d{2}-\d{2}$/.test(activeWs.start_date)
+        ? activeWs.start_date
+        : getLogicalStudyDate(Date.now());
+    const safeStart =
+      /^\d{4}-\d{2}-\d{2}$/.test(newStartDateIso) ? newStartDateIso : wsStart;
+    const safeTarget =
+      /^\d{4}-\d{2}-\d{2}$/.test(newTargetDateIso) && newTargetDateIso >= safeStart
+        ? newTargetDateIso
+        : safeStart;
+    const startDayIndex = Math.max(1, diffDays(wsStart as StudyDate, safeStart as StudyDate) + 1);
     const now = Date.now();
     const built = buildPointStudyPlan({
       items,
-      startDateIso: todayIso,
-      targetDateIso: newTargetDateIso,
-      startDayIndex: s.todayDayIndex,
+      startDateIso: safeStart,
+      targetDateIso: safeTarget,
+      startDayIndex,
       studyWeekdays: weekdays,
       minsPerPoint: avgMinsPerPoint,
     });
@@ -3846,7 +3906,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     const updatedPlan: DbStudyPlanRow = {
       ...plan,
-      target_date: newTargetDateIso,
+      start_date: safeStart,
+      target_date: safeTarget,
       study_weekdays: JSON.stringify(weekdays),
     };
     updateStudyPlanRow(updatedPlan);
@@ -3857,8 +3918,124 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set({
       studyPlans: s.studyPlans.map((p) => (p.id === planId ? updatedPlan : p)),
       studyBlocks: [...s.studyBlocks.filter((b) => !oldIds.has(b.id)), ...newBlocks],
-      toastMessage: `Updated "${plan.name}" to finish by ${newTargetDateIso}.`,
+      toastMessage: `Updated "${plan.name}" (${safeStart} to ${safeTarget}).`,
     });
+  },
+
+  completePartialBlock: ({
+    blockId,
+    finishedPoints,
+    stoppedAtNote,
+    doneMinsOverride,
+    targetDayIndex,
+  }) => {
+    const s = get();
+    const block = s.studyBlocks.find((b) => b.id === blockId);
+    if (!block) return null;
+    const topic = block.topic_id
+      ? s.canonicalTopics.find((ct) => ct.id === block.topic_id)
+      : undefined;
+    const allTopicSubs = topic ? parseStringList(topic.subtopics_json) : [];
+    const scopedPts = getBlockPoints(block) ?? [];
+    const blockPoints = scopedPts.length > 0 ? scopedPts : allTopicSubs;
+
+    const split = buildPartialBlockSplit({
+      block,
+      blockPoints,
+      finishedPoints,
+      stoppedAtNote,
+      doneMinsOverride,
+      targetDayIndex,
+      nowStamp: Date.now(),
+    });
+
+    updateStudyBlockRow(split.doneBlock);
+    if (split.continuationBlock) {
+      insertStudyBlockRow(split.continuationBlock);
+    }
+
+    let nextTopics = s.canonicalTopics;
+    if (topic && split.finishedPoints.length > 0) {
+      const prevDone = parseStringList(topic.subtopics_done_json);
+      const sync = computeTickSessionSync({
+        allPoints: allTopicSubs,
+        prevDonePoints: prevDone,
+        sessionPoints: split.finishedPoints,
+      });
+      const updatedTopic: DbCanonicalTopicRow = {
+        ...topic,
+        subtopics_done_json: JSON.stringify(sync.nextDonePoints),
+        mastery_status: sync.nextMastery,
+      };
+      updateCanonicalTopicSubtopicsDone(topic.id, sync.nextDonePoints);
+      updateCanonicalTopicRow(updatedTopic);
+      nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
+    }
+
+    const nextBlocks = s.studyBlocks.map((b) => (b.id === blockId ? split.doneBlock : b));
+    if (split.continuationBlock) nextBlocks.push(split.continuationBlock);
+
+    set({
+      canonicalTopics: nextTopics,
+      studyBlocks: nextBlocks,
+      toastMessage: split.continuationBlock
+        ? `Saved part done. Remaining moved to Day ${split.continuationBlock.day_index}.`
+        : 'All concepts finished and marked done.',
+    });
+    return { doneBlock: split.doneBlock, continuationBlock: split.continuationBlock };
+  },
+
+  makeBlockNext: (blockId) => {
+    const s = get();
+    const target = s.studyBlocks.find((b) => b.id === blockId);
+    if (!target || target.status !== 'PENDING') return;
+    const sameDayPending = s.studyBlocks.filter(
+      (b) =>
+        b.workspace_id === target.workspace_id &&
+        b.day_index === target.day_index &&
+        b.status === 'PENDING',
+    );
+    const minOrder = sameDayPending.reduce(
+      (min, b) => Math.min(min, b.sort_order ?? 0),
+      0,
+    );
+    const updated: DbStudyBlockRow = { ...target, sort_order: minOrder - 1 };
+    updateStudyBlockRow(updated);
+    set({
+      studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? updated : b)),
+      toastMessage: `Moved "${target.title.slice(0, 32)}" to Next up.`,
+    });
+  },
+
+  takeRestDay: (fromDayIndex) => {
+    const s = get();
+    const startFrom = Math.max(1, fromDayIndex ?? s.todayDayIndex);
+    const prevWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId);
+    const shifted = shiftPendingBlocksByDays(
+      s.studyBlocks,
+      s.activeWorkspaceId,
+      startFrom,
+      1,
+    );
+    const changedWsBlocks = shifted.filter((b) => b.workspace_id === s.activeWorkspaceId);
+    const movedCount = prevWsBlocks.filter(
+      (b) => b.status === 'PENDING' && b.day_index >= startFrom,
+    ).length;
+    if (movedCount === 0) {
+      set({ toastMessage: 'No upcoming tasks to shift.' });
+      return 0;
+    }
+    upsertStudyBlocksForWorkspace(s.activeWorkspaceId, changedWsBlocks);
+    set({
+      studyBlocks: shifted,
+      toastUndo: {
+        kind: 'RESPREAD_PLAN',
+        workspaceId: s.activeWorkspaceId,
+        prevBlocks: prevWsBlocks,
+      },
+      toastMessage: `Rest day taken — pushed ${movedCount} pending task${movedCount === 1 ? '' : 's'} forward 1 day.`,
+    });
+    return movedCount;
   },
 
   removeStudyPlan: (planId) => {

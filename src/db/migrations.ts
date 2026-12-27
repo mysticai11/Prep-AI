@@ -537,4 +537,15 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 12;
   }
+  if (current < 13) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'study_plans', 'start_date', 'TEXT');
+      addColumnIfMissing(db, 'study_blocks', 'sort_order', 'INTEGER');
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        13,
+        Date.now(),
+      ]);
+    });
+    current = 13;
+  }
 }

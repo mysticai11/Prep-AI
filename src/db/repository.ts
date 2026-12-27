@@ -165,12 +165,14 @@ export interface DbStudyBlockRow {
   target_subtopics_json?: string | null;
   points_json?: string | null;
   plan_id?: string | null;
+  sort_order?: number | null;
 }
 
 export interface DbStudyPlanRow {
   id: string;
   workspace_id: string;
   name: string;
+  start_date?: string | null;
   target_date: string;
   study_weekdays: string; // JSON array of 0..6 (0=Sun..6=Sat)
   created_at: number;
@@ -659,8 +661,8 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
     for (const b of blocks) {
       db.runSync(
         `INSERT INTO study_blocks
-         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -680,6 +682,7 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
           b.target_subtopics_json ?? b.points_json ?? null,
           b.points_json ?? b.target_subtopics_json ?? null,
           b.plan_id ?? null,
+          b.sort_order ?? null,
         ],
       );
     }
@@ -690,7 +693,7 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `UPDATE study_blocks
-     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?, target_subtopics_json = ?, points_json = ?, plan_id = ?
+     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?, target_subtopics_json = ?, points_json = ?, plan_id = ?, sort_order = ?
      WHERE id = ?;`,
     [
       b.day_index,
@@ -708,6 +711,7 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
       b.target_subtopics_json ?? b.points_json ?? null,
       b.points_json ?? b.target_subtopics_json ?? null,
       b.plan_id ?? null,
+      b.sort_order ?? null,
       b.id,
     ],
   );
@@ -717,8 +721,8 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `INSERT OR REPLACE INTO study_blocks
-     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       b.id,
       b.workspace_id,
@@ -738,6 +742,7 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
       b.target_subtopics_json ?? b.points_json ?? null,
       b.points_json ?? b.target_subtopics_json ?? null,
       b.plan_id ?? null,
+      b.sort_order ?? null,
     ],
   );
 }
@@ -745,17 +750,17 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
 export function insertStudyPlanRow(p: DbStudyPlanRow): void {
   const db = getDatabase();
   db.runSync(
-    `INSERT OR REPLACE INTO study_plans (id, workspace_id, name, target_date, study_weekdays, created_at)
-     VALUES (?, ?, ?, ?, ?, ?);`,
-    [p.id, p.workspace_id, p.name, p.target_date, p.study_weekdays, p.created_at],
+    `INSERT OR REPLACE INTO study_plans (id, workspace_id, name, start_date, target_date, study_weekdays, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?);`,
+    [p.id, p.workspace_id, p.name, p.start_date ?? null, p.target_date, p.study_weekdays, p.created_at],
   );
 }
 
 export function updateStudyPlanRow(p: DbStudyPlanRow): void {
   const db = getDatabase();
   db.runSync(
-    `UPDATE study_plans SET name = ?, target_date = ?, study_weekdays = ? WHERE id = ?;`,
-    [p.name, p.target_date, p.study_weekdays, p.id],
+    `UPDATE study_plans SET name = ?, start_date = ?, target_date = ?, study_weekdays = ? WHERE id = ?;`,
+    [p.name, p.start_date ?? null, p.target_date, p.study_weekdays, p.id],
   );
 }
 
