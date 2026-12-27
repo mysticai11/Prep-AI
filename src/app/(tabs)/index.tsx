@@ -40,6 +40,8 @@ import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeB
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { LogStudiedSheet } from '../../components/subjects/LogStudiedSheet';
 import { DailyNotesSheet } from '../../components/subjects/DailyNotesSheet';
+import { OverdueRecoverySheet } from '../../components/today/OverdueRecoverySheet';
+import { WorkspaceSwitcherSheet } from '../../components/today/WorkspaceSwitcherSheet';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -879,244 +881,31 @@ export default function TodayScreen() {
       </View>
 
       {/* Overdue Recovery Sheet */}
-      <Sheet
+      <OverdueRecoverySheet
         visible={showOverdueSheet}
-        title={`${audit.overdueBlocks.length} overdue`}
-        subtitle="Pick where to move them"
+        todayDayIndex={todayDayIndex}
+        overdueBlocks={audit.overdueBlocks}
+        onRecover={(mode) => recoverOverdueBlocks(mode)}
         onClose={() => setShowOverdueSheet(false)}
-      >
-        <ScrollView contentContainerStyle={styles.sheetBody}>
-          <PrimaryButton
-            label={`Move all to Day ${todayDayIndex} (Today)`}
-            onPress={() => {
-              recoverOverdueBlocks('MOVE_TO_TODAY');
-              setShowOverdueSheet(false);
-            }}
-          />
-          <OutlineButton
-            label="Spread over next 3 days"
-            onPress={() => {
-              recoverOverdueBlocks('SPREAD_3_DAYS');
-              setShowOverdueSheet(false);
-            }}
-          />
-          <OutlineButton
-            label="Shift schedule forward"
-            onPress={() => {
-              recoverOverdueBlocks('SHIFT_SCHEDULE_1_DAY');
-              setShowOverdueSheet(false);
-            }}
-          />
-          <View style={[styles.ovList, { borderTopColor: t.fg }]}>
-            {audit.overdueBlocks.map((b) => (
-              <View key={b.id} style={[styles.ovItem, { borderBottomColor: t.hairline }]}>
-                <Text style={[TYPE.label, { color: t.nowText, width: 52 }]}>D{b.day_index}</Text>
-                <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>{b.title}</Text>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      </Sheet>
+      />
 
       {/* Syllabus Switcher Sheet */}
-      <Sheet
+      <WorkspaceSwitcherSheet
         visible={showSwitcher}
-        title="SYLLABUSES"
+        isProfileLocked={isProfileLocked}
+        activeWorkspaceId={activeWorkspaceId}
+        customWorkspaces={customWorkspaces}
+        starterWorkspaces={starterWorkspaces}
+        onSelectWorkspace={setActiveWorkspace}
+        onActivateNursing={() => useExamStore.getState().activateNursingWorkspace(3)}
+        onDeleteWorkspace={deleteCustomWorkspace}
+        onOpenImport={() => openImport()}
+        onOpenSetupWizard={() => openSetupWizard()}
+        onCreateBlank={(name) => {
+          createCustomWorkspace(name);
+        }}
         onClose={() => setShowSwitcher(false)}
-      >
-        <ScrollView contentContainerStyle={styles.sheetBody}>
-          {isProfileLocked ? (
-            <View
-              style={{
-                borderWidth: GRID.ruleHair,
-                borderColor: t.controlOutline,
-                backgroundColor: t.plane,
-                padding: 12,
-                gap: 6,
-              }}
-            >
-              <Text style={[TYPE.label, { color: t.actionText }]}>
-                PROFILE LOCKED
-              </Text>
-              <Text style={[TYPE.meta, { color: t.fg }]}>
-                Only your selected exam(s) are shown here. To change exams or modules, use Settings → Edit My Exam Profile.
-              </Text>
-              <OutlineButton
-                label="Edit My Exam Profile"
-                variant="action"
-                onPress={() => {
-                  setShowSwitcher(false);
-                  openSetupWizard();
-                }}
-              />
-            </View>
-          ) : (
-            <>
-              <PrimaryButton
-                label="Import Word or text file"
-                icon={<Upload size={16} strokeWidth={2} color={t.onFill} />}
-                onPress={() => {
-                  setShowSwitcher(false);
-                  openImport();
-                }}
-              />
-
-              <PrimaryButton
-                label="New study plan (wizard)"
-                icon={<Plus size={16} strokeWidth={2.4} color={t.onFill} />}
-                onPress={() => {
-                  setShowSwitcher(false);
-                  openSetupWizard();
-                }}
-              />
-
-              <View style={styles.inlineCreate}>
-                <TextInput
-                  value={newBlankName}
-                  onChangeText={setNewBlankName}
-                  placeholder="New blank syllabus name"
-                  placeholderTextColor={t.inkMuted}
-                  accessibilityLabel="New blank syllabus name"
-                  returnKeyType="done"
-                  style={[
-                    styles.input,
-                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-                  ]}
-                />
-                <OutlineButton label="Add" height={48} onPress={handleCreateBlank} />
-              </View>
-            </>
-          )}
-
-          {customWorkspaces.length > 0 ? (
-            <View>
-              <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>CUSTOM</Text>
-              {customWorkspaces.map((w) => {
-                const active = w.id === activeWorkspaceId;
-                return (
-                  <View
-                    key={w.id}
-                    style={[
-                      styles.wsRow,
-                      {
-                        borderBottomColor: t.hairline,
-                        backgroundColor: active ? t.plane : t.bg,
-                      },
-                    ]}
-                  >
-                    <Pressable
-                      onPress={() => {
-                        setActiveWorkspace(w.id);
-                        setShowSwitcher(false);
-                      }}
-                      style={styles.wsRowMain}
-                    >
-                      <ShieldCheck size={16} strokeWidth={2} color={t.actionText} />
-                      <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>{w.name}</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        showKuonAlert(
-                          'Delete syllabus',
-                          `Remove "${w.name}" and its scheduled blocks?`,
-                          [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: 'Delete',
-                              style: 'destructive',
-                              onPress: () => deleteCustomWorkspace(w.id),
-                            },
-                          ],
-                        )
-                      }
-                      hitSlop={8}
-                      style={styles.iconHit}
-                    >
-                      <Trash2 size={18} strokeWidth={1.8} color={t.nowText} />
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
-
-          {!isProfileLocked ? (
-            <Pressable
-              onPress={() => {
-                useExamStore.getState().activateNursingWorkspace(3);
-                setShowSwitcher(false);
-              }}
-              style={[
-                styles.wsRow,
-                {
-                  borderBottomColor: t.hairline,
-                  backgroundColor: activeWorkspaceId === 'bsc_nursing_inc' ? t.plane : t.bg,
-                },
-              ]}
-            >
-              <ShieldCheck size={15} strokeWidth={2} color={t.nowText} />
-              <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>
-                B.Sc. Nursing (INC / JU · Sem III)
-              </Text>
-              <Text style={[TYPE.label, { color: t.nowText }]}>
-                ALL 8 SEMS
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {!isProfileLocked ? (
-            <Pressable
-              onPress={() => setShowTemplates((v) => !v)}
-              style={styles.templatesToggle}
-            >
-              <Text style={[TYPE.label, { color: t.inkMuted }]}>
-                STARTER TEMPLATES ({starterWorkspaces.length})
-              </Text>
-              {showTemplates ? (
-                <ChevronUp size={16} strokeWidth={2} color={t.inkMuted} />
-              ) : (
-                <ChevronDown size={16} strokeWidth={2} color={t.inkMuted} />
-              )}
-            </Pressable>
-          ) : null}
-
-          {showTemplates
-            ? starterWorkspaces.map((w) => {
-                const active = w.id === activeWorkspaceId;
-                const verified = Boolean(w.verified_at);
-                return (
-                  <Pressable
-                    key={w.id}
-                    onPress={() => {
-                      setActiveWorkspace(w.id);
-                      setShowSwitcher(false);
-                    }}
-                    style={[
-                      styles.wsRow,
-                      {
-                        borderBottomColor: t.hairline,
-                        backgroundColor: active ? t.plane : t.bg,
-                      },
-                    ]}
-                  >
-                    {verified ? (
-                      <ShieldCheck size={15} strokeWidth={2} color={t.actionText} />
-                    ) : null}
-                    <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>{w.name}</Text>
-                    <Text
-                      style={[
-                        TYPE.label,
-                        { color: verified ? t.actionText : t.inkMuted },
-                      ]}
-                    >
-                      {verified ? 'VERIFIED' : 'DRAFT'}
-                    </Text>
-                  </Pressable>
-                );
-              })
-            : null}
-        </ScrollView>
-      </Sheet>
+      />
 
       {/* Pick Topic From Active Syllabus */}
       <Sheet
