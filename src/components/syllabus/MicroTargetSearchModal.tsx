@@ -386,6 +386,35 @@ export function MicroTargetSearchModal({
         {/* STEP 1: Which subjects? */}
         {step === 1 ? (
           <ScrollView contentContainerStyle={styles.body}>
+            {subjectSummaries.length > 0 ? (
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => undefined);
+                  const allSelected = subjectSummaries.every((s) => Boolean(selectedSubjects[s.subject]));
+                  if (allSelected) {
+                    setSelectedSubjects({});
+                  } else {
+                    const next: Record<string, boolean> = {};
+                    for (const s of subjectSummaries) next[s.subject] = true;
+                    setSelectedSubjects(next);
+                  }
+                }}
+                accessibilityRole="button"
+                style={{
+                  alignSelf: 'flex-start',
+                  paddingVertical: 10,
+                  marginBottom: 4,
+                  minHeight: GRID.touchMin,
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={[TYPE.label, { color: t.actionText }]}>
+                  {subjectSummaries.every((s) => Boolean(selectedSubjects[s.subject]))
+                    ? 'CLEAR ALL'
+                    : 'SELECT ALL'}
+                </Text>
+              </Pressable>
+            ) : null}
             {subjectSummaries.map((s) => {
               const on = Boolean(selectedSubjects[s.subject]);
               return (
@@ -806,11 +835,15 @@ export function MicroTargetSearchModal({
             <PrimaryButton
               label={
                 chosenSubjectsList.length === 0
-                  ? 'Continue with all subjects'
+                  ? 'Pick at least 1 subject'
                   : `Next (${chosenSubjectsList.length} subject${chosenSubjectsList.length === 1 ? '' : 's'})`
               }
+              disabled={chosenSubjectsList.length === 0}
               icon={<ArrowRight size={17} strokeWidth={2.2} color={t.onFill} />}
-              onPress={() => setStep(2)}
+              onPress={() => {
+                if (chosenSubjectsList.length === 0) return;
+                setStep(2);
+              }}
             />
           ) : step === 2 ? (
             <PrimaryButton
