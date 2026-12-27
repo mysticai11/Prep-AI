@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { showKuonAlert } from './useDialogStore';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
 import {
@@ -4127,35 +4128,45 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   resetWorkspaceProgress: () => {
     const s = get();
-    const backup = get().exportBackupJson();
-    setPref('p3_pre_reset_backup_json', backup);
-    const affected = findAffectedWorkspacesForTopicReset({
-      activeWorkspaceId: s.activeWorkspaceId,
-      workspaces: s.workspaces,
-      workspaceTopics: s.workspaceTopics,
-    });
-    resetWorkspaceProgressInDb(s.activeWorkspaceId, affected.topicIds);
-    set({ hydrated: false });
-    get().hydrate();
-    set({
-      toastUndo: null,
-      lastUndoPush: null,
-      toastMessage: 'Backup saved. Progress reset.',
-    });
+    try {
+      const backup = get().exportBackupJson();
+      setPref('p3_pre_reset_backup_json', backup);
+      const affected = findAffectedWorkspacesForTopicReset({
+        activeWorkspaceId: s.activeWorkspaceId,
+        workspaces: s.workspaces,
+        workspaceTopics: s.workspaceTopics,
+      });
+      resetWorkspaceProgressInDb(s.activeWorkspaceId, affected.topicIds);
+      set({ hydrated: false });
+      get().hydrate();
+      set({
+        toastUndo: null,
+        lastUndoPush: null,
+        toastMessage: 'Backup saved. Progress reset.',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showKuonAlert('Could not reset progress', `Your data is safe. Error: ${msg}`);
+    }
   },
 
   eraseAllUserData: () => {
-    const backup = get().exportBackupJson();
-    eraseAllUserDataInDb(backup);
-    set({ hydrated: false });
-    get().hydrate();
-    set({
-      showSetupWizard: true,
-      onboardingCompleted: false,
-      toastUndo: null,
-      lastUndoPush: null,
-      toastMessage: 'Backup saved. All user data erased.',
-    });
+    try {
+      const backup = get().exportBackupJson();
+      eraseAllUserDataInDb(backup);
+      set({ hydrated: false });
+      get().hydrate();
+      set({
+        showSetupWizard: true,
+        onboardingCompleted: false,
+        toastUndo: null,
+        lastUndoPush: null,
+        toastMessage: 'Backup saved. All user data erased.',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showKuonAlert('Could not erase data', `Your data is safe. Error: ${msg}`);
+    }
   },
 
   activateNursingWorkspace: (initialSemester = 3, toggles) => {

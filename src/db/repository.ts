@@ -1,5 +1,9 @@
 import { getDatabase } from './database';
 import {
+  runEraseAllUserDataQueries,
+  runResetWorkspaceProgressQueries,
+} from './resetQueries';
+import {
   executeAtomicRestore,
   filterUserPrefs,
   type BlackbookProgressRow,
@@ -1764,86 +1768,9 @@ export function deleteStudyBlocksBatch(blockIds: string[]): void {
 }
 
 export function resetWorkspaceProgressInDb(workspaceId: string, topicIds: string[]): void {
-  const db = getDatabase();
-  db.withTransactionSync(() => {
-    for (const id of topicIds) {
-      db.runSync(
-        `UPDATE canonical_topics
-         SET subtopics_done_json = '[]',
-             mastery_status = 'TODO',
-             diagnostic_band = NULL,
-             last_studied_at = NULL
-         WHERE id = ?;`,
-        [id],
-      );
-    }
-    db.runSync('DELETE FROM study_blocks WHERE workspace_id = ?;', [workspaceId]);
-    db.runSync('DELETE FROM study_plans WHERE workspace_id = ?;', [workspaceId]);
-    db.runSync(
-      `UPDATE course_classes
-       SET status = 'PENDING',
-           revised = 0,
-           completed_at = NULL
-       WHERE workspace_id = ?;`,
-      [workspaceId],
-    );
-    db.runSync(
-      `DELETE FROM pyq_attempt_items
-       WHERE attempt_id IN (SELECT id FROM mock_attempts WHERE workspace_id = ?);`,
-      [workspaceId],
-    );
-    db.runSync('DELETE FROM mock_attempts WHERE workspace_id = ?;', [workspaceId]);
-    db.runSync('DELETE FROM nursing_internals WHERE workspace_id = ?;', [workspaceId]);
-    db.runSync(
-      `UPDATE nursing_clinical_logs
-       SET completed_count = 0,
-           notes = ''
-       WHERE workspace_id = ?;`,
-      [workspaceId],
-    );
-    db.runSync('DELETE FROM telemetry_sessions;');
-    db.runSync('DELETE FROM drill_sessions;');
-    db.runSync('DELETE FROM typing_sessions;');
-    db.runSync('DELETE FROM vocab_daily;');
-    db.runSync('DELETE FROM fsrs_cards;');
-  });
+  runResetWorkspaceProgressQueries(getDatabase(), workspaceId, topicIds);
 }
 
 export function eraseAllUserDataInDb(safetyBackupJson: string): void {
-  const db = getDatabase();
-  db.withTransactionSync(() => {
-    db.runSync('DELETE FROM study_blocks;');
-    db.runSync('DELETE FROM study_plans;');
-    db.runSync('DELETE FROM pyq_attempt_items;');
-    db.runSync('DELETE FROM mock_attempts;');
-    db.runSync('DELETE FROM telemetry_sessions;');
-    db.runSync('DELETE FROM drill_sessions;');
-    db.runSync('DELETE FROM typing_sessions;');
-    db.runSync('DELETE FROM vocab_daily;');
-    db.runSync('DELETE FROM fsrs_cards;');
-    db.runSync('DELETE FROM cheat_sheets;');
-    db.runSync('DELETE FROM exam_milestones;');
-    db.runSync('DELETE FROM nursing_internals;');
-    db.runSync('DELETE FROM nursing_clinical_logs;');
-    db.runSync('DELETE FROM course_classes;');
-    db.runSync('DELETE FROM subject_configs;');
-    db.runSync('DELETE FROM workspace_topics;');
-    db.runSync('DELETE FROM canonical_topics;');
-    db.runSync('DELETE FROM workspaces;');
-    db.runSync('DELETE FROM blackbook_items;');
-    db.runSync('DELETE FROM atlas_chapters;');
-    db.runSync('DELETE FROM pyq_questions;');
-    db.runSync('DELETE FROM pyq_passages;');
-    db.runSync('DELETE FROM pyq_packs;');
-    db.runSync('DELETE FROM search_documents;');
-    db.runSync('DELETE FROM app_prefs;');
-    db.runSync(
-      'INSERT OR REPLACE INTO app_prefs (key, value) VALUES (?, ?);',
-      ['p3_pre_erase_backup_json', safetyBackupJson],
-    );
-    db.runSync(
-      'INSERT OR REPLACE INTO app_prefs (key, value) VALUES (?, ?);',
-      ['onboarding_completed', '0'],
-    );
-  });
+  runEraseAllUserDataQueries(getDatabase(), safetyBackupJson);
 }
