@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
@@ -314,7 +315,7 @@ export function OutlineButton({
         styles.outlineBtn,
         {
           borderColor,
-          height,
+          height: Math.max(height, GRID.touchMin),
           backgroundColor: pressed ? t.plane : 'transparent',
           opacity: disabled ? 0.4 : 1,
         },
@@ -373,6 +374,8 @@ export function Segmented<T extends string>({
                 backgroundColor: active ? t.actionFill : pressed ? t.plane : t.bg,
                 borderLeftWidth: idx > 0 ? GRID.ruleThick : 0,
                 borderLeftColor: t.controlOutline,
+                borderBottomWidth: active ? 2.5 : 0,
+                borderBottomColor: t.onFill,
               },
             ]}
           >
@@ -387,9 +390,7 @@ export function Segmented<T extends string>({
                   textAlign: 'center',
                 },
               ]}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {opt.label}
             </Text>
@@ -409,6 +410,7 @@ export interface SheetProps {
   title: string;
   subtitle?: string;
   maxHeightPct?: `${number}%`;
+  dirty?: boolean;
   children: React.ReactNode;
 }
 
@@ -418,6 +420,7 @@ export function Sheet({
   title,
   subtitle,
   maxHeightPct = '88%',
+  dirty = false,
   children,
 }: SheetProps) {
   const t = useTokens();
@@ -425,13 +428,28 @@ export function Sheet({
   const toastMessage = useExamStore((s) => s.toastMessage);
   const clearToast = useExamStore((s) => s.clearToast);
 
+  const handleRequestClose = () => {
+    if (dirty) {
+      showKuonAlert(
+        'Discard changes?',
+        'You have unsaved changes.',
+        [
+          { text: 'Keep editing', style: 'cancel' },
+          { text: 'Discard', style: 'destructive', onPress: onClose },
+        ],
+      );
+      return;
+    }
+    onClose();
+  };
+
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={handleRequestClose}
     >
       <KeyboardAvoidingView
         style={styles.sheetRoot}
@@ -439,7 +457,7 @@ export function Sheet({
       >
         <Pressable
           style={[styles.sheetScrim, { backgroundColor: t.scrim }]}
-          onPress={onClose}
+          onPress={handleRequestClose}
           accessibilityLabel="Close sheet"
         />
         <View
@@ -465,7 +483,7 @@ export function Sheet({
               ) : null}
             </View>
             <Pressable
-              onPress={onClose}
+              onPress={handleRequestClose}
               accessibilityRole="button"
               accessibilityLabel="Close"
               hitSlop={8}
@@ -547,8 +565,14 @@ export interface ProgressSegmentsProps {
 export function ProgressSegments({ states, height = 6, style }: ProgressSegmentsProps) {
   const t = useTokens();
   if (states.length === 0) return null;
+  const doneCount = states.filter((st) => st === 'done').length;
+  const activeCount = states.filter((st) => st === 'now' || st === 'overdue').length;
   return (
-    <View style={[styles.progressSegs, style]}>
+    <View
+      style={[styles.progressSegs, style]}
+      accessibilityRole="progressbar"
+      accessibilityLabel={`${doneCount} of ${states.length} done${activeCount > 0 ? `, ${activeCount} current` : ''}`}
+    >
       {states.map((st, idx) => {
         const bg =
           st === 'done'
@@ -556,12 +580,13 @@ export function ProgressSegments({ states, height = 6, style }: ProgressSegments
             : st === 'now' || st === 'overdue'
               ? t.nowFill
               : t.hairline;
+        const segHeight = st === 'now' || st === 'overdue' ? height + 2 : height;
         return (
           <View
             key={idx}
             style={[
               styles.progressSeg,
-              { height, backgroundColor: bg },
+              { height: segHeight, backgroundColor: bg },
             ]}
           />
         );
@@ -714,10 +739,11 @@ const styles = StyleSheet.create({
   },
   segItem: {
     flex: 1,
-    minHeight: 44,
+    minHeight: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,
+    paddingVertical: 6,
   },
   sheetRoot: {
     flex: 1,
@@ -760,7 +786,7 @@ const styles = StyleSheet.create({
   },
   toast: {
     position: 'absolute',
-    bottom: 124,
+    bottom: 80,
     left: GRID.outerMargin,
     right: GRID.outerMargin,
     borderWidth: GRID.ruleThick,

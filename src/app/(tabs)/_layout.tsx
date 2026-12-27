@@ -147,7 +147,7 @@ function KuonGlidingTabBar({
           backgroundColor: t.bg,
           borderTopColor: t.fg,
           paddingBottom: Math.max(8, insets.bottom),
-          height: 62 + insets.bottom,
+          minHeight: 62 + insets.bottom,
         },
       ]}
     >
@@ -156,7 +156,7 @@ function KuonGlidingTabBar({
         pointerEvents="none"
         style={[
           styles.glideBar,
-          { backgroundColor: t.actionFill },
+          { backgroundColor: t.railAccent },
           indicatorStyle,
         ]}
       />
@@ -203,7 +203,7 @@ function KuonGlidingTabBar({
             style={styles.tabItem}
           >
             {renderIcon()}
-            <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
+            <Text style={[styles.tabLabel, { color, textAlign: 'center' }]} numberOfLines={2}>
               {label}
             </Text>
           </Pressable>

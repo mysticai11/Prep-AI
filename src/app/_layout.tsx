@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import {
   AnekLatin_400Regular,
   AnekLatin_500Medium,
@@ -36,15 +38,48 @@ class StartupErrorBoundary extends React.Component<
   render() {
     if (this.state.error) {
       const t = MIDNIGHT_SWISS;
+      const handleEmergencyExport = async () => {
+        try {
+          const raw = useExamStore.getState().exportBackupJson();
+          const file = new FileSystem.File(
+            FileSystem.Paths.cache,
+            `kuon-emergency-backup-${Date.now()}.json`,
+          );
+          file.write(raw);
+          if (await Sharing.isAvailableAsync()) {
+            await Sharing.shareAsync(file.uri, {
+              mimeType: 'application/json',
+              dialogTitle: 'Export Kuon backup',
+            });
+          }
+        } catch {
+          // Safe fallback: keep recovery screen intact
+        }
+      };
       return (
         <View style={[errStyles.wrap, { backgroundColor: t.bg }]}>
-          <Text style={[errStyles.title, { color: t.nowText }]}>KUON HIT A STARTUP ERROR</Text>
-          <Text style={[errStyles.msg, { color: t.fg }]}>{this.state.error.message}</Text>
+          <Text style={[errStyles.title, { color: t.nowText }]}>KUON COULD NOT OPEN</Text>
+          <Text style={[errStyles.msg, { color: t.fg }]}>
+            Something went wrong while opening Kuon. Your data is still saved on this device.
+          </Text>
+          <Text style={[errStyles.tech, { color: t.inkMuted }]}>
+            {this.state.error.message}
+          </Text>
           <Pressable
             onPress={() => this.setState({ error: null })}
+            accessibilityRole="button"
             style={[errStyles.btn, { backgroundColor: t.actionFill }]}
           >
             <Text style={[errStyles.btnText, { color: t.onFill }]}>TRY AGAIN</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              void handleEmergencyExport();
+            }}
+            accessibilityRole="button"
+            style={[errStyles.outlineBtn, { borderColor: t.controlOutline }]}
+          >
+            <Text style={[errStyles.btnText, { color: t.fg }]}>EXPORT BACKUP</Text>
           </Pressable>
         </View>
       );
@@ -57,9 +92,17 @@ const errStyles = StyleSheet.create({
   wrap: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 },
   title: { fontSize: 22, fontWeight: '800', letterSpacing: 0.4 },
   msg: { fontSize: 15, lineHeight: 22 },
+  tech: { fontSize: 12, lineHeight: 18 },
   btn: {
     height: GRID.ctaHeight,
     borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  outlineBtn: {
+    height: GRID.ctaHeight,
+    borderRadius: RADIUS.control,
+    borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
   },
