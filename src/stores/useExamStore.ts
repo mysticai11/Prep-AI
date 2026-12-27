@@ -3565,11 +3565,18 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   },
 
   deleteExamMilestone: (id) => {
+    const s = get();
+    const cleaned = removePendingMilestoneBlocks(s.studyBlocks, id);
+    for (const blkId of cleaned.removedIds) deleteStudyBlockRow(blkId);
     deleteExamMilestoneRow(id);
-    set((s) => ({
+    set({
       examMilestones: s.examMilestones.filter((m) => m.id !== id),
-      toastMessage: 'Test milestone removed.',
-    }));
+      studyBlocks: cleaned.remaining,
+      toastMessage:
+        cleaned.removedIds.length > 0
+          ? `Test removed along with ${cleaned.removedIds.length} unfinished session${cleaned.removedIds.length === 1 ? '' : 's'}.`
+          : 'Test milestone removed.',
+    });
   },
 
   spreadMilestoneToPlan: (milestoneId) => {
