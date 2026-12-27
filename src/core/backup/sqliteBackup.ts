@@ -16,6 +16,9 @@ export const USER_PREF_KEYS = [
   'tri_exam_pst_pet_json',
   'plan_dismissed_carry_week',
   'study_reminders_enabled',
+  'mastery_thresholds_json',
+  'locked_study_days_json',
+  'drill_topic_links_json',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
@@ -114,6 +117,23 @@ const StudyBlockSchema = z.object({
   points_json: z.string().nullable().optional().default(null),
   plan_id: z.string().nullable().optional().default(null),
   sort_order: NullableNumber,
+  subtopic_id: NullableString,
+  concept_id: NullableString,
+  task_type: z
+    .enum([
+      'CONCEPT_LEARNING',
+      'EXAMPLE_SOLVING',
+      'QUESTION_PRACTICE',
+      'REVISION',
+      'ASSESSMENT',
+      'CUSTOM_STUDY',
+    ])
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  actual_mins: NullableNumber,
+  is_locked: z.number().int().min(0).max(1).optional().default(0),
+  is_manual_edit: z.number().int().min(0).max(1).optional().default(0),
 });
 
 const StudyPlanSchema = z.object({
@@ -301,6 +321,66 @@ const DrillSessionSchema = z.object({
   elapsed_sec: z.number().int().min(0),
   avg_sec: z.number().finite().min(0),
   input_mode: z.enum(['MCQ', 'KEYPAD']).optional().default('MCQ'),
+  syllabus_point_id: NullableString,
+  subtopic_id: NullableString,
+});
+
+const LearningSubtopicSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  syllabus_point_id: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional().default(''),
+  difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).optional().default('MEDIUM'),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional().default('MEDIUM'),
+  est_mins: z.number().int().min(1).optional().default(30),
+  order_index: z.number().int().min(0).optional().default(0),
+  source_type: z.enum(['IMPORTED', 'GENERATED', 'MANUAL', 'MODIFIED']).optional().default('MANUAL'),
+  original_title: NullableString,
+  learning_status: z
+    .enum(['NOT_STARTED', 'LEARNING', 'NEEDS_PRACTICE', 'MASTERED'])
+    .optional()
+    .default('NOT_STARTED'),
+  completion_pct: z.number().int().min(0).max(100).optional().default(0),
+  mastery_pct: NullableNumber,
+  practice_target: z.number().int().min(0).optional().default(0),
+  last_studied_at: NullableNumber,
+  notes: z.string().optional().default(''),
+  created_at: z.number().finite(),
+  updated_at: z.number().finite(),
+});
+
+const LearningConceptSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  subtopic_id: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string().optional().default(''),
+  est_mins: z.number().int().min(1).optional().default(15),
+  order_index: z.number().int().min(0).optional().default(0),
+  source_type: z.enum(['IMPORTED', 'GENERATED', 'MANUAL', 'MODIFIED']).optional().default('MANUAL'),
+  original_title: NullableString,
+  is_done: z.number().int().min(0).max(1).optional().default(0),
+  practice_target: z.number().int().min(0).optional().default(0),
+  accuracy_pct: NullableNumber,
+  notes: z.string().optional().default(''),
+  created_at: z.number().finite(),
+  updated_at: z.number().finite(),
+});
+
+const PracticeRecordSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  syllabus_point_id: NullableString,
+  subtopic_id: NullableString,
+  concept_id: NullableString,
+  source_kind: z.enum(['DRILL', 'MOCK', 'MANUAL', 'PRACTICE_TASK']).optional().default('MANUAL'),
+  deck_id: NullableString,
+  questions_attempted: z.number().int().min(0),
+  correct_answers: z.number().int().min(0),
+  incorrect_answers: z.number().int().min(0),
+  time_spent_sec: z.number().int().min(0).optional().default(0),
+  attempted_at: z.number().finite(),
 });
 
 const BlackbookProgressSchema = z.object({
@@ -375,6 +455,9 @@ const BackupSnapshotSchema = z.object({
   nursingClinicalLogs: z.array(NursingClinicalLogSchema).optional().default([]),
   studyPlans: z.array(StudyPlanSchema).optional().default([]),
   dailyNotes: z.array(DailyNoteSchema).optional().default([]),
+  learningSubtopics: z.array(LearningSubtopicSchema).optional().default([]),
+  learningConcepts: z.array(LearningConceptSchema).optional().default([]),
+  practiceRecords: z.array(PracticeRecordSchema).optional().default([]),
   pyqPacks: z.array(PyqPackSchema).optional(),
   pyqPassages: z.array(PyqPassageSchema).optional(),
   pyqQuestions: z.array(PyqQuestionSchema).optional(),
@@ -384,14 +467,24 @@ const BackupSnapshotSchema = z.object({
 });
 
 const BackupEnvelopeSchema = z.object({
-  version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).optional().default(2),
+  version: z
+    .union([
+      z.literal(2),
+      z.literal(3),
+      z.literal(4),
+      z.literal(5),
+      z.literal(6),
+      z.literal(7),
+    ])
+    .optional()
+    .default(2),
   appName: z.string().optional(),
   exportedAt: z.number().finite().optional(),
   snapshot: BackupSnapshotSchema,
 });
 
 export interface NormalizedBackupData {
-  sourceVersion: 2 | 3 | 4 | 5 | 6;
+  sourceVersion: 2 | 3 | 4 | 5 | 6 | 7;
   workspaces: Array<z.infer<typeof WorkspaceSchema>>;
   canonicalTopics: Array<z.infer<typeof CanonicalTopicSchema>>;
   workspaceTopics: Array<z.infer<typeof WorkspaceTopicSchema>>;
@@ -410,6 +503,9 @@ export interface NormalizedBackupData {
   nursingClinicalLogs: Array<z.infer<typeof NursingClinicalLogSchema>>;
   studyPlans: Array<z.infer<typeof StudyPlanSchema>>;
   dailyNotes: Array<z.infer<typeof DailyNoteSchema>>;
+  learningSubtopics: Array<z.infer<typeof LearningSubtopicSchema>>;
+  learningConcepts: Array<z.infer<typeof LearningConceptSchema>>;
+  practiceRecords: Array<z.infer<typeof PracticeRecordSchema>>;
   hasPyqTables: boolean;
   pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
   pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
@@ -450,6 +546,9 @@ export function buildSqliteBackupJson(snapshot: {
   nursingClinicalLogs?: NormalizedBackupData['nursingClinicalLogs'];
   studyPlans?: NormalizedBackupData['studyPlans'];
   dailyNotes?: NormalizedBackupData['dailyNotes'];
+  learningSubtopics?: NormalizedBackupData['learningSubtopics'];
+  learningConcepts?: NormalizedBackupData['learningConcepts'];
+  practiceRecords?: NormalizedBackupData['practiceRecords'];
   pyqPacks: NormalizedBackupData['pyqPacks'];
   pyqPassages: NormalizedBackupData['pyqPassages'];
   pyqQuestions: NormalizedBackupData['pyqQuestions'];
@@ -459,7 +558,7 @@ export function buildSqliteBackupJson(snapshot: {
 }): string {
   return JSON.stringify(
     {
-      version: 6,
+      version: 7,
       appName: 'Kuon',
       exportedAt: Date.now(),
       snapshot: {
@@ -470,6 +569,9 @@ export function buildSqliteBackupJson(snapshot: {
         nursingClinicalLogs: snapshot.nursingClinicalLogs ?? [],
         studyPlans: snapshot.studyPlans ?? [],
         dailyNotes: snapshot.dailyNotes ?? [],
+        learningSubtopics: snapshot.learningSubtopics ?? [],
+        learningConcepts: snapshot.learningConcepts ?? [],
+        practiceRecords: snapshot.practiceRecords ?? [],
         userPrefs: filterUserPrefs(snapshot.userPrefs),
       },
     },
@@ -530,6 +632,9 @@ export function parseSqliteBackupJson(raw: string):
       nursingClinicalLogs: snapshot.nursingClinicalLogs,
       studyPlans: snapshot.studyPlans,
       dailyNotes: snapshot.dailyNotes,
+      learningSubtopics: snapshot.learningSubtopics,
+      learningConcepts: snapshot.learningConcepts,
+      practiceRecords: snapshot.practiceRecords,
       hasPyqTables,
       pyqPacks: snapshot.pyqPacks ?? [],
       pyqPassages: snapshot.pyqPassages ?? [],
@@ -578,6 +683,9 @@ export function executeAtomicRestore(
       DELETE FROM nursing_clinical_logs;
       DELETE FROM study_plans;
       DELETE FROM daily_notes;
+      DELETE FROM practice_records;
+      DELETE FROM learning_concepts;
+      DELETE FROM learning_subtopics;
     `);
 
     if (data.hasPyqTables) {
@@ -672,8 +780,9 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO study_blocks
          (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
-          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order,
+          subtopic_id, concept_id, task_type, actual_mins, is_locked, is_manual_edit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -694,6 +803,12 @@ export function executeAtomicRestore(
           b.points_json ?? b.target_subtopics_json ?? null,
           b.plan_id ?? null,
           b.sort_order ?? null,
+          b.subtopic_id ?? null,
+          b.concept_id ?? null,
+          b.task_type ?? null,
+          b.actual_mins ?? null,
+          b.is_locked ?? 0,
+          b.is_manual_edit ?? 0,
         ],
       );
     }
@@ -846,8 +961,8 @@ export function executeAtomicRestore(
     for (const ds of data.drillSessions) {
       db.runSync(
         `INSERT INTO drill_sessions
-         (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode, syllabus_point_id, subtopic_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           ds.id,
           ds.date_iso,
@@ -858,6 +973,8 @@ export function executeAtomicRestore(
           ds.elapsed_sec,
           ds.avg_sec,
           ds.input_mode,
+          ds.syllabus_point_id ?? null,
+          ds.subtopic_id ?? null,
         ],
       );
     }
@@ -970,6 +1087,87 @@ export function executeAtomicRestore(
          (id, workspace_id, day_index, date_iso, body, applied_summary, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?);`,
         [dn.id, dn.workspace_id, dn.day_index, dn.date_iso, dn.body, dn.applied_summary ?? null, dn.updated_at],
+      );
+    }
+
+    for (const ls of data.learningSubtopics ?? []) {
+      db.runSync(
+        `INSERT INTO learning_subtopics
+         (id, workspace_id, syllabus_point_id, title, description, difficulty, priority, est_mins,
+          order_index, source_type, original_title, learning_status, completion_pct, mastery_pct,
+          practice_target, last_studied_at, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          ls.id,
+          ls.workspace_id,
+          ls.syllabus_point_id,
+          ls.title,
+          ls.description,
+          ls.difficulty,
+          ls.priority,
+          ls.est_mins,
+          ls.order_index,
+          ls.source_type,
+          ls.original_title ?? null,
+          ls.learning_status,
+          ls.completion_pct,
+          ls.mastery_pct ?? null,
+          ls.practice_target,
+          ls.last_studied_at ?? null,
+          ls.notes,
+          ls.created_at,
+          ls.updated_at,
+        ],
+      );
+    }
+
+    for (const lc of data.learningConcepts ?? []) {
+      db.runSync(
+        `INSERT INTO learning_concepts
+         (id, workspace_id, subtopic_id, title, description, est_mins, order_index,
+          source_type, original_title, is_done, practice_target, accuracy_pct, notes,
+          created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          lc.id,
+          lc.workspace_id,
+          lc.subtopic_id,
+          lc.title,
+          lc.description,
+          lc.est_mins,
+          lc.order_index,
+          lc.source_type,
+          lc.original_title ?? null,
+          lc.is_done,
+          lc.practice_target,
+          lc.accuracy_pct ?? null,
+          lc.notes,
+          lc.created_at,
+          lc.updated_at,
+        ],
+      );
+    }
+
+    for (const pr of data.practiceRecords ?? []) {
+      db.runSync(
+        `INSERT INTO practice_records
+         (id, workspace_id, syllabus_point_id, subtopic_id, concept_id, source_kind, deck_id,
+          questions_attempted, correct_answers, incorrect_answers, time_spent_sec, attempted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          pr.id,
+          pr.workspace_id,
+          pr.syllabus_point_id ?? null,
+          pr.subtopic_id ?? null,
+          pr.concept_id ?? null,
+          pr.source_kind,
+          pr.deck_id ?? null,
+          pr.questions_attempted,
+          pr.correct_answers,
+          pr.incorrect_answers,
+          pr.time_spent_sec,
+          pr.attempted_at,
+        ],
       );
     }
 

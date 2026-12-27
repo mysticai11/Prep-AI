@@ -30,6 +30,9 @@ export function runResetWorkspaceProgressQueries(
     db.runSync('DELETE FROM study_blocks WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM study_plans WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM daily_notes WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM practice_records WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM learning_concepts WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM learning_subtopics WHERE workspace_id = ?;', [workspaceId]);
     db.runSync(
       `UPDATE course_classes
        SET status = 'PENDING',
@@ -75,6 +78,9 @@ export function runEraseAllUserDataQueries(
     db.runSync('DELETE FROM study_blocks;', []);
     db.runSync('DELETE FROM study_plans;', []);
     db.runSync('DELETE FROM daily_notes;', []);
+    db.runSync('DELETE FROM practice_records;', []);
+    db.runSync('DELETE FROM learning_concepts;', []);
+    db.runSync('DELETE FROM learning_subtopics;', []);
     db.runSync('DELETE FROM pyq_attempt_items;', []);
     db.runSync('DELETE FROM mock_attempts;', []);
     db.runSync('DELETE FROM telemetry_sessions;', []);

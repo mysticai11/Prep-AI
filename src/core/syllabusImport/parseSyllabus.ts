@@ -144,6 +144,16 @@ function looksLikeSubjectHeading(rawLine: string, nextLine?: string): boolean {
   if (/:$/.test(line) && line.length <= 54 && nextLine && /^\s*(?:[-*•\d]|[a-z]\))/i.test(nextLine)) {
     return true;
   }
+  // Bare subject heading (e.g., "Reasoning") followed directly by bullet items ("- Inequality")
+  if (
+    line.length <= 42 &&
+    !/[.:;?!,()\-–—]/.test(line) &&
+    !/^\s*(?:[-*•]|\d+[.)])/.test(line) &&
+    nextLine &&
+    /^\s*[-*•]\s+/.test(nextLine)
+  ) {
+    return true;
+  }
   return false;
 }
 

@@ -1,5 +1,16 @@
 import { getDatabase } from './database';
 import {
+  loadLearningConcepts,
+  loadLearningSubtopics,
+  loadPracticeRecords,
+} from './learningRepository';
+import type {
+  DbLearningConceptRow,
+  DbLearningSubtopicRow,
+  DbPracticeRecordRow,
+  LearningTaskType,
+} from '../core/syllabusIntelligence/types';
+import {
   runEraseAllUserDataQueries,
   runResetWorkspaceProgressQueries,
 } from './resetQueries';
@@ -51,6 +62,8 @@ export interface DbDrillSessionRow {
   elapsed_sec: number;
   avg_sec: number;
   input_mode: 'MCQ' | 'KEYPAD';
+  syllabus_point_id?: string | null;
+  subtopic_id?: string | null;
 }
 
 export interface DbExamMilestoneRow {
@@ -170,6 +183,12 @@ export interface DbStudyBlockRow {
   points_json?: string | null;
   plan_id?: string | null;
   sort_order?: number | null;
+  subtopic_id?: string | null;
+  concept_id?: string | null;
+  task_type?: LearningTaskType | null;
+  actual_mins?: number | null;
+  is_locked?: number;
+  is_manual_edit?: number;
 }
 
 export interface DbStudyPlanRow {
@@ -369,6 +388,9 @@ export interface FullSqliteSnapshot {
   nursingClinicalLogs?: DbNursingClinicalLogRow[];
   studyPlans?: DbStudyPlanRow[];
   dailyNotes?: DbDailyNoteRow[];
+  learningSubtopics?: DbLearningSubtopicRow[];
+  learningConcepts?: DbLearningConceptRow[];
+  practiceRecords?: DbPracticeRecordRow[];
 }
 
 export function isDatabaseSeeded(): boolean {
@@ -650,6 +672,9 @@ export function loadFullSnapshot(): FullSqliteSnapshot {
     nursingClinicalLogs: db.getAllSync<DbNursingClinicalLogRow>('SELECT * FROM nursing_clinical_logs ORDER BY semester ASC, category ASC, procedure_id ASC;'),
     studyPlans: db.getAllSync<DbStudyPlanRow>('SELECT * FROM study_plans ORDER BY created_at DESC;'),
     dailyNotes: db.getAllSync<DbDailyNoteRow>('SELECT * FROM daily_notes ORDER BY day_index DESC, updated_at DESC;'),
+    learningSubtopics: loadLearningSubtopics(db),
+    learningConcepts: loadLearningConcepts(db),
+    practiceRecords: loadPracticeRecords(db),
   };
 }
 
@@ -677,8 +702,8 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
     for (const b of blocks) {
       db.runSync(
         `INSERT INTO study_blocks
-         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order, subtopic_id, concept_id, task_type, actual_mins, is_locked, is_manual_edit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -699,6 +724,12 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
           b.points_json ?? b.target_subtopics_json ?? null,
           b.plan_id ?? null,
           b.sort_order ?? null,
+          b.subtopic_id ?? null,
+          b.concept_id ?? null,
+          b.task_type ?? null,
+          b.actual_mins ?? null,
+          b.is_locked ?? 0,
+          b.is_manual_edit ?? 0,
         ],
       );
     }
@@ -709,7 +740,7 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `UPDATE study_blocks
-     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?, target_subtopics_json = ?, points_json = ?, plan_id = ?, sort_order = ?
+     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?, target_subtopics_json = ?, points_json = ?, plan_id = ?, sort_order = ?, subtopic_id = ?, concept_id = ?, task_type = ?, actual_mins = ?, is_locked = ?, is_manual_edit = ?
      WHERE id = ?;`,
     [
       b.day_index,
@@ -728,6 +759,12 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
       b.points_json ?? b.target_subtopics_json ?? null,
       b.plan_id ?? null,
       b.sort_order ?? null,
+      b.subtopic_id ?? null,
+      b.concept_id ?? null,
+      b.task_type ?? null,
+      b.actual_mins ?? null,
+      b.is_locked ?? 0,
+      b.is_manual_edit ?? 0,
       b.id,
     ],
   );
@@ -737,8 +774,8 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `INSERT OR REPLACE INTO study_blocks
-     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id, sort_order, subtopic_id, concept_id, task_type, actual_mins, is_locked, is_manual_edit)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       b.id,
       b.workspace_id,
@@ -759,6 +796,12 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
       b.points_json ?? b.target_subtopics_json ?? null,
       b.plan_id ?? null,
       b.sort_order ?? null,
+      b.subtopic_id ?? null,
+      b.concept_id ?? null,
+      b.task_type ?? null,
+      b.actual_mins ?? null,
+      b.is_locked ?? 0,
+      b.is_manual_edit ?? 0,
     ],
   );
 }
@@ -1410,6 +1453,12 @@ export function loadFullBackupData() {
       points_json: b.points_json ?? b.target_subtopics_json ?? null,
       plan_id: b.plan_id ?? null,
       sort_order: b.sort_order ?? null,
+      subtopic_id: b.subtopic_id ?? null,
+      concept_id: b.concept_id ?? null,
+      task_type: b.task_type ?? null,
+      actual_mins: b.actual_mins ?? null,
+      is_locked: b.is_locked ?? 0,
+      is_manual_edit: b.is_manual_edit ?? 0,
     })),
     vocabDaily: snap.vocabDaily,
     cheatSheets: snap.cheatSheets,
@@ -1440,7 +1489,11 @@ export function loadFullBackupData() {
     telemetrySessions: snap.telemetrySessions,
     subjectConfigs: snap.subjectConfigs ?? [],
     courseClasses: snap.courseClasses ?? [],
-    drillSessions: snap.drillSessions ?? [],
+    drillSessions: (snap.drillSessions ?? []).map((ds) => ({
+      ...ds,
+      syllabus_point_id: ds.syllabus_point_id ?? null,
+      subtopic_id: ds.subtopic_id ?? null,
+    })),
     examMilestones: snap.examMilestones ?? [],
     nursingInternals: snap.nursingInternals ?? [],
     nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
@@ -1449,6 +1502,9 @@ export function loadFullBackupData() {
       start_date: sp.start_date ?? null,
     })),
     dailyNotes: snap.dailyNotes ?? [],
+    learningSubtopics: snap.learningSubtopics ?? [],
+    learningConcepts: snap.learningConcepts ?? [],
+    practiceRecords: snap.practiceRecords ?? [],
     pyqPacks: snap.pyqPacks ?? [],
     pyqPassages: snap.pyqPassages ?? [],
     pyqQuestions: (snap.pyqQuestions ?? []).map((q) => ({
@@ -1557,6 +1613,9 @@ export function deleteCustomWorkspaceCascade(workspaceId: string): void {
     db.runSync('DELETE FROM exam_milestones WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM nursing_internals WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM nursing_clinical_logs WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM practice_records WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM learning_concepts WHERE workspace_id = ?;', [workspaceId]);
+    db.runSync('DELETE FROM learning_subtopics WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM workspaces WHERE id = ? AND COALESCE(is_custom, 0) = 1;', [workspaceId]);
   });
 }
@@ -1565,8 +1624,8 @@ export function insertDrillSessionRow(ds: DbDrillSessionRow): void {
   const db = getDatabase();
   db.runSync(
     `INSERT OR REPLACE INTO drill_sessions
-     (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, date_iso, deck_id, taken_at, correct_count, total_count, elapsed_sec, avg_sec, input_mode, syllabus_point_id, subtopic_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       ds.id,
       ds.date_iso,
@@ -1577,6 +1636,8 @@ export function insertDrillSessionRow(ds: DbDrillSessionRow): void {
       ds.elapsed_sec,
       ds.avg_sec,
       ds.input_mode,
+      ds.syllabus_point_id ?? null,
+      ds.subtopic_id ?? null,
     ],
   );
 }

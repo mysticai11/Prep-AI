@@ -448,7 +448,7 @@ describe('Phase 1 — Atomic SQLite Backup Integrity (node:sqlite)', () => {
     data.studyPlans = db.getAllSync('SELECT * FROM study_plans;');
     data.dailyNotes = db.getAllSync('SELECT * FROM daily_notes;');
     const json = buildSqliteBackupJson(data as Parameters<typeof buildSqliteBackupJson>[0]);
-    expect(JSON.parse(json).version).toBe(6);
+    expect(JSON.parse(json).version).toBe(7);
 
     const parsed = parseSqliteBackupJson(json);
     expect(parsed.ok).toBe(true);

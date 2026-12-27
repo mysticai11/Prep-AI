@@ -569,4 +569,81 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 14;
   }
+  if (current < 15) {
+    db.withTransactionSync(() => {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS learning_subtopics (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          syllabus_point_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          difficulty TEXT NOT NULL DEFAULT 'MEDIUM',
+          priority TEXT NOT NULL DEFAULT 'MEDIUM',
+          est_mins INTEGER NOT NULL DEFAULT 30,
+          order_index INTEGER NOT NULL DEFAULT 0,
+          source_type TEXT NOT NULL DEFAULT 'MANUAL',
+          original_title TEXT,
+          learning_status TEXT NOT NULL DEFAULT 'NOT_STARTED',
+          completion_pct INTEGER NOT NULL DEFAULT 0,
+          mastery_pct REAL,
+          practice_target INTEGER NOT NULL DEFAULT 0,
+          last_studied_at INTEGER,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_learn_sub_ws_topic ON learning_subtopics (workspace_id, syllabus_point_id, order_index);
+
+        CREATE TABLE IF NOT EXISTS learning_concepts (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          subtopic_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          est_mins INTEGER NOT NULL DEFAULT 15,
+          order_index INTEGER NOT NULL DEFAULT 0,
+          source_type TEXT NOT NULL DEFAULT 'MANUAL',
+          original_title TEXT,
+          is_done INTEGER NOT NULL DEFAULT 0,
+          practice_target INTEGER NOT NULL DEFAULT 0,
+          accuracy_pct REAL,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_learn_concept_sub ON learning_concepts (subtopic_id, order_index);
+
+        CREATE TABLE IF NOT EXISTS practice_records (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          syllabus_point_id TEXT,
+          subtopic_id TEXT,
+          concept_id TEXT,
+          source_kind TEXT NOT NULL DEFAULT 'MANUAL',
+          deck_id TEXT,
+          questions_attempted INTEGER NOT NULL,
+          correct_answers INTEGER NOT NULL,
+          incorrect_answers INTEGER NOT NULL,
+          time_spent_sec INTEGER NOT NULL DEFAULT 0,
+          attempted_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_practice_ws_topic ON practice_records (workspace_id, syllabus_point_id, attempted_at);
+        CREATE INDEX IF NOT EXISTS idx_practice_sub ON practice_records (subtopic_id, attempted_at);
+      `);
+      addColumnIfMissing(db, 'study_blocks', 'subtopic_id', 'TEXT');
+      addColumnIfMissing(db, 'study_blocks', 'concept_id', 'TEXT');
+      addColumnIfMissing(db, 'study_blocks', 'task_type', 'TEXT');
+      addColumnIfMissing(db, 'study_blocks', 'actual_mins', 'INTEGER');
+      addColumnIfMissing(db, 'study_blocks', 'is_locked', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'study_blocks', 'is_manual_edit', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'drill_sessions', 'syllabus_point_id', 'TEXT');
+      addColumnIfMissing(db, 'drill_sessions', 'subtopic_id', 'TEXT');
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        15,
+        Date.now(),
+      ]);
+    });
+    current = 15;
+  }
 }
