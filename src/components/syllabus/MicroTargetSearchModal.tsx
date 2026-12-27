@@ -65,12 +65,14 @@ export function MicroTargetSearchModal({
   visible,
   initialSubject = null,
   initialTopicId = null,
+  initialTargetDateIso = null,
   onWriteOwn,
   onClose,
 }: {
   visible: boolean;
   initialSubject?: string | null;
   initialTopicId?: string | null;
+  initialTargetDateIso?: string | null;
   onWriteOwn?: () => void;
   onClose: () => void;
 }) {
@@ -128,7 +130,11 @@ export function MicroTargetSearchModal({
     setQuery('');
     setShowCalendar(false);
     setIncludeDoneAsRevision(false);
-    setTargetDateIso(addDays(todayIso, 6));
+    setTargetDateIso(
+      initialTargetDateIso && initialTargetDateIso >= todayIso
+        ? initialTargetDateIso
+        : addDays(todayIso, 6),
+    );
     setStudyWeekdays([1, 2, 3, 4, 5, 6, 0]);
     setMinsPerPoint(15);
 

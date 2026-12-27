@@ -36,6 +36,7 @@ import {
   type MatrixCellItem,
 } from '../../components/manga/MangaPrimitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
+import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
 import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
 import {
   formatFriendlyDate,
@@ -132,6 +133,8 @@ export default function PlanScreen() {
   const [examDateError, setExamDateError] = useState<string | null>(null);
   const [respreadDaysDraft, setRespreadDaysDraft] = useState('30');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
+  const [showAddStudy, setShowAddStudy] = useState(false);
+  const [addStudyDateIso, setAddStudyDateIso] = useState<string | null>(null);
   const [changeDatePlanId, setChangeDatePlanId] = useState<string | null>(null);
   const [changeDateDraft, setChangeDateDraft] = useState<string>('');
   const [activePlanMenu, setActivePlanMenu] = useState<
@@ -672,19 +675,20 @@ export default function PlanScreen() {
                     })}
                   </View>
                 ) : null}
-
-                <Pressable
-                  onPress={() => setBlockEditorDay(day)}
-                  hitSlop={6}
-                  style={styles.addDayLink}
-                >
-                  <Plus size={14} strokeWidth={2.2} color={t.actionText} />
-                  <Text style={[TYPE.label, { color: t.actionText }]}>ADD TASK</Text>
-                </Pressable>
               </View>
             </View>
           );
         })}
+      </View>
+      <View style={{ paddingHorizontal: GRID.outerMargin, paddingTop: 14, paddingBottom: 8 }}>
+        <PrimaryButton
+          label="+ Add study"
+          icon={<Plus size={16} strokeWidth={2.2} color={t.onFill} />}
+          onPress={() => {
+            setAddStudyDateIso(null);
+            setShowAddStudy(true);
+          }}
+        />
       </View>
       </ScrollView>
 
@@ -979,6 +983,16 @@ export default function PlanScreen() {
       <ExamSheetModal
         visible={showExamSheet}
         onClose={() => setShowExamSheet(false)}
+      />
+
+      <MicroTargetSearchModal
+        visible={showAddStudy}
+        initialTargetDateIso={addStudyDateIso}
+        onWriteOwn={() => setBlockEditorDay(selectedDayIndex)}
+        onClose={() => {
+          setShowAddStudy(false);
+          setAddStudyDateIso(null);
+        }}
       />
     </SafeAreaView>
   );
