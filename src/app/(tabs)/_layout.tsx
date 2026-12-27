@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
 import { LegacyPointsPromptModal } from '../../components/syllabus/LegacyPointsPromptModal';
 import { OverstatedProgressReviewSheet } from '../../components/syllabus/OverstatedProgressReviewSheet';
+import { NursingFreshPlanOfferSheet } from '../../components/nursing/NursingFreshPlanOfferSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -301,6 +302,7 @@ export default function TabsLayout() {
 
       <LegacyPointsPromptModal />
       <OverstatedProgressReviewSheet />
+      <NursingFreshPlanOfferSheet />
     </View>
   );
 }
