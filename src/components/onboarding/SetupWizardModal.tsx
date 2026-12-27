@@ -1042,6 +1042,67 @@ export function SetupWizardModal({
                   })}
                 </View>
 
+                {/* Live Plan Trust Report (Zero Silent Drops) */}
+                <View
+                  style={[
+                    styles.priorityBox,
+                    {
+                      backgroundColor: t.plane,
+                      borderColor: previewPlan.trustReport.isZeroDrop
+                        ? t.actionFill
+                        : t.nowFill,
+                      borderWidth: GRID.ruleThick,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      TYPE.label,
+                      {
+                        color: previewPlan.trustReport.isZeroDrop
+                          ? t.actionText
+                          : t.nowText,
+                      },
+                    ]}
+                  >
+                    {previewPlan.trustReport.isZeroDrop
+                      ? `ZERO-DROP VERIFIED · ${previewPlan.trustReport.scheduledTopicsCount}/${previewPlan.trustReport.totalEligibleTopics} TOPICS FIT`
+                      : `${previewPlan.trustReport.unscheduledTopicIds.length + previewPlan.trustReport.partiallyScheduledTopicIds.length} TOPIC${previewPlan.trustReport.unscheduledTopicIds.length + previewPlan.trustReport.partiallyScheduledTopicIds.length === 1 ? '' : 'S'} WON'T FIT`}
+                  </Text>
+                  <Text style={[TYPE.meta, { color: t.fg, marginTop: 4 }]}>
+                    {previewPlan.trustReport.totalChunksCreated} focused sessions (40–60m) ·{' '}
+                    {previewPlan.trustReport.revisionsQueued} spaced revisions
+                    {previewPlan.trustReport.revisionsRolledOver > 0
+                      ? ` (${previewPlan.trustReport.revisionsRolledOver} rolled forward cleanly)`
+                      : ''}
+                    .
+                  </Text>
+                  {!previewPlan.trustReport.isZeroDrop ? (
+                    <View style={{ marginTop: 8, gap: 8 }}>
+                      <Text style={[TYPE.meta, { color: t.nowText }]}>
+                        Needs ~{previewPlan.trustReport.requiredDailyMins}m/day over {totalDays} days (current: {dailyMinutes}m/day).
+                      </Text>
+                      <View style={styles.chipWrap}>
+                        <OutlineButton
+                          label={`Use ${Math.min(480, previewPlan.trustReport.requiredDailyMins)}m/day`}
+                          height={40}
+                          variant="action"
+                          onPress={() =>
+                            setDailyMinutes(
+                              Math.min(480, Math.max(120, previewPlan.trustReport.requiredDailyMins)),
+                            )
+                          }
+                        />
+                        <OutlineButton
+                          label={`Extend to ${Math.min(365, totalDays + 30)} days`}
+                          height={40}
+                          onPress={() => setTotalDays((d) => Math.min(365, d + 30))}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+
                 {/* Neuroscience Preview */}
                 <SectionRule label="NEUROSCIENCE PLAN PREVIEW" topSpacing={4} />
                 <View style={[styles.priorityBox, { backgroundColor: t.plane, borderColor: t.hairline }]}>

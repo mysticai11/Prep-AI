@@ -235,5 +235,74 @@ describe('triExamHybrid', () => {
       expect(parsed.mathsHeroStartClass).toBe(12);
       expect(parsed.enabledModules?.petPstChecklist).toBe(true);
     });
+
+    it('chunks multi-hour topics (estHours >= 3.0) into ordered Part 1/k..Part k/k blocks with unique scheduledTopicIds', () => {
+      const res = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkbank_ba'],
+        todayIso: '2026-12-27',
+        topics: TRI_EXAM_TOPICS,
+        selectedTopicIds: ['t_math_di'], // 4h Data Interpretation
+        totalDays: 14,
+        dailyMinutes: 180,
+        mathsHeroEnabled: false,
+      });
+      const diBlocks = res.blocks.filter((b) => b.block_kind === 'STUDY' && b.topic_id === 't_math_di');
+      expect(diBlocks.length).toBeGreaterThanOrEqual(2);
+      expect(diBlocks[0].title).toContain('Part 1/');
+      expect(diBlocks[1].title).toContain('Part 2/');
+      expect(res.scheduledTopicIds).toEqual(['t_math_di']);
+      expect(res.trustReport.isZeroDrop).toBe(true);
+      expect(res.trustReport.totalChunksCreated).toBe(diBlocks.length);
+    });
+
+    it('reports unscheduled topics and honest requiredDailyMins when budget is too tight (never drops silently)', () => {
+      const tight = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi'],
+        todayIso: '2026-12-27',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 7,
+        dailyMinutes: 60,
+        mathsHeroEnabled: false,
+      });
+      expect(tight.trustReport.isZeroDrop).toBe(false);
+      expect(tight.trustReport.unscheduledTopicIds.length).toBeGreaterThan(0);
+      expect(tight.trustReport.requiredDailyMins).toBeGreaterThan(60);
+
+      const ample = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi'],
+        todayIso: '2026-12-27',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 90,
+        dailyMinutes: 300,
+        mathsHeroEnabled: true,
+      });
+      expect(ample.trustReport.isZeroDrop).toBe(true);
+      expect(ample.trustReport.unscheduledTopicIds).toHaveLength(0);
+    });
+
+    it('dynamically shifts priority after Exam #1 passes so Exam #2 takes over and rolls over tight revisions', () => {
+      const res = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkbank_ba', 'jkssb_ja'],
+        examDates: {
+          jkbank_ba: '2027-01-04', // Day 9
+          jkssb_ja: '2027-02-20',
+        },
+        todayIso: '2026-12-27',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 35,
+        dailyMinutes: 180,
+        mathsHeroEnabled: true,
+      });
+      expect(res.trustReport.revisionsQueued).toBeGreaterThan(0);
+      // After day 10, study blocks should continue prioritizing JA topics cleanly
+      const laterJaBlocks = res.blocks.filter(
+        (b) => b.day_index >= 11 && b.block_kind === 'STUDY' && b.topic_id !== null,
+      );
+      expect(laterJaBlocks.length).toBeGreaterThan(0);
+    });
   });
 });

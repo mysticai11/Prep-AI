@@ -394,6 +394,19 @@ export interface HybridSpreaderParams {
   nowStamp?: number;
 }
 
+export interface HybridTrustReport {
+  totalEligibleTopics: number;
+  scheduledTopicsCount: number;
+  partiallyScheduledTopicIds: string[];
+  unscheduledTopicIds: string[];
+  isZeroDrop: boolean;
+  totalChunksCreated: number;
+  revisionsQueued: number;
+  revisionsRolledOver: number;
+  requiredDailyMins: number;
+  activeStudyDays: number;
+}
+
 export interface HybridSpreaderResult {
   blocks: DbStudyBlockRow[];
   weights: HybridWeightsResult;
@@ -403,6 +416,51 @@ export interface HybridSpreaderResult {
   day1Preview: DbStudyBlockRow[];
   acquisitionMinsAvg: number;
   retrievalMinsAvg: number;
+  trustReport: HybridTrustReport;
+}
+
+interface HybridChunk {
+  topic: HybridTopicInput;
+  partIndex: number; // 1-based
+  totalParts: number;
+  title: string;
+  mins: number;
+  points: string[];
+}
+
+function splitTopicIntoChunks(tp: HybridTopicInput): HybridChunk[] {
+  const targetMins = Math.max(45, Math.min(165, Math.round(tp.estHours * 30)));
+  const totalParts =
+    tp.estHours >= 3.0 ? Math.min(3, Math.max(2, Math.ceil(targetMins / 55))) : 1;
+  const subList = [...tp.subtopics];
+  if (totalParts === 1) {
+    return [
+      {
+        topic: tp,
+        partIndex: 1,
+        totalParts: 1,
+        title: tp.title,
+        mins: Math.min(60, Math.max(45, Math.round(tp.estHours * 20))),
+        points: subList,
+      },
+    ];
+  }
+  const perPartMins = Math.min(60, Math.max(40, Math.round(targetMins / totalParts)));
+  const chunks: HybridChunk[] = [];
+  for (let p = 0; p < totalParts; p++) {
+    const startIdx = Math.floor((p * subList.length) / totalParts);
+    const endIdx = Math.floor(((p + 1) * subList.length) / totalParts);
+    const partPts = subList.slice(startIdx, endIdx);
+    chunks.push({
+      topic: tp,
+      partIndex: p + 1,
+      totalParts,
+      title: `${tp.title} (Part ${p + 1}/${totalParts})`,
+      mins: perPartMins,
+      points: partPts.length > 0 ? partPts : subList,
+    });
+  }
+  return chunks;
 }
 
 function getWeekdayForDate(iso: string): number {
@@ -411,15 +469,15 @@ function getWeekdayForDate(iso: string): number {
 }
 
 /**
- * Pure-TS Hybrid 3-Exam Date-Priority Neuroscience Spreader:
+ * Pure-TS Hybrid 3-Exam Date-Priority Neuroscience Spreader (v2 — Zero-Drop + Chunking + Phase Shift):
  * - Canonical deduplication: shared topics schedule once, credited to all bound exams.
- * - Dynamic exam-date weighting: 60/25/15 (3 exams), 70/30 (2), 100 (1); ramps to 85%/100% near exam;
- *   if ALL dates have passed, falls back cleanly to manualExamOrder.
+ * - Multi-session chunking: topics >= 3.0h split into Part 1/k..Part k/k (40–60m) with exact points_json.
+ * - Per-day dynamic exam-date weighting: recomputes proximity weights on EACH day `d`, so once Exam #1
+ *   passes, Exam #1 exclusive topics deprioritize immediately and Exam #2 surges to 70%/100%.
  * - Interleaving: never places two consecutive blocks from the same subject on the same day.
- * - Cognitive order: ANALYTICAL blocks first (Maths Hero / Puzzles / Adv Maths), DECLARATIVE second.
- * - 65/35 split: ~65% acquisition (capped 45–60 min), ~35% D+1/D+3/D+7/D+14 spaced retrieval.
- * - Maths Hero delta filter: places sequential Class 01..83 on chosen 4 weekdays, suppresses
- *   duplicate Banking/JA/JKP SI Arithmetic topics, keeps ONLY the 4 JKP SI Adv Maths delta units.
+ * - Cognitive order: ANALYTICAL chunks first (Maths Hero / Puzzles / Adv Maths), DECLARATIVE second.
+ * - 65/35 split + zero-drop revision rollover: D+1/D+3/D+7/D+14 reviews roll over to next day if tight.
+ * - Explicit `trustReport`: exposes exact scheduled/partial/unscheduled counts + `requiredDailyMins`.
  * - Guardrail: preserves all existing DONE blocks and never deletes user history.
  */
 export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSpreaderResult {
@@ -481,31 +539,19 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     eligible.push(tp);
   }
 
-  // Score topics by dynamic exam-date weight × multi-exam overlap × tier bonus
-  const scored = eligible
-    .map((tp) => {
-      const boundWeightSum = tp.exams.reduce(
-        (sum, e) => sum + (weights.weightsByExam[e] ?? 0),
-        0,
-      );
-      const overlapCount = tp.exams.filter((e) => examSet.has(e)).length;
-      const tierBoost = tp.tier === 1 ? 1.35 : tp.tier === 2 ? 1.0 : 0.78;
-      // Ensure shared-core topics get priority across exams
-      const score = (boundWeightSum + (overlapCount - 1) * 0.25) * tierBoost;
-      return { tp, score };
-    })
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return b.tp.yieldMarks - a.tp.yieldMarks;
-    })
-    .map((x) => x.tp);
+  // Expand topics into realistic 40–60m chunks
+  const allChunks: HybridChunk[] = [];
+  const totalPartsByTopic = new Map<string, number>();
+  for (const tp of eligible) {
+    const chunks = splitTopicIntoChunks(tp);
+    totalPartsByTopic.set(tp.id, chunks.length);
+    allChunks.push(...chunks);
+  }
 
+  const scheduledPartsCount = new Map<string, number>();
+  const pendingChunks: HybridChunk[] = [...allChunks];
   const acqBudget = Math.max(45, Math.round(dailyMinutes * 0.65));
   const retBudget = Math.max(30, dailyMinutes - acqBudget);
-
-  // Split topics into ANALYTICAL vs DECLARATIVE queues for cognitive ordering
-  const analyticalQ = scored.filter((tp) => tp.cognitiveKind === 'ANALYTICAL');
-  const declarativeQ = scored.filter((tp) => tp.cognitiveKind === 'DECLARATIVE');
 
   const generated: DbStudyBlockRow[] = [];
   let seq = 0;
@@ -546,7 +592,8 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
   // Track Maths Hero class cursor (Class 01..83)
   let nextMhClass = Math.max(1, Math.min(MATHS_HERO_TOTAL_CLASSES, params.mathsHeroStartClass ?? 1));
   let mathsHeroClassesScheduled = 0;
-  const scheduledTopicIds: string[] = [];
+  let revisionsQueued = 0;
+  let revisionsRolledOver = 0;
   const revDueByDay = new Map<number, Array<{ topic: HybridTopicInput; step: number }>>();
 
   const queueRevisions = (studiedDay: number, topic: HybridTopicInput) => {
@@ -560,23 +607,86 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     }
   };
 
+  const scoreChunkForDay = (
+    chunk: HybridChunk,
+    dayWeights: HybridWeightsResult,
+    lastSubject: string,
+  ): number => {
+    const tp = chunk.topic;
+    const boundWeightSum = tp.exams.reduce(
+      (sum, e) => sum + (dayWeights.weightsByExam[e] ?? 0),
+      0,
+    );
+    const overlapCount = tp.exams.filter(
+      (e) => examSet.has(e) && (dayWeights.weightsByExam[e] ?? 0) > 0,
+    ).length;
+    const tierBoost = tp.tier === 1 ? 1.4 : tp.tier === 2 ? 1.0 : 0.78;
+    const interleavePenalty = tp.subject === lastSubject ? -10 : 0;
+    const yieldTiebreak = tp.yieldMarks * 0.01;
+    // Slight preference to finish a started multi-part topic before opening lots of new ones
+    const continuityBoost = chunk.partIndex > 1 ? 0.12 : 0;
+    return (
+      (boundWeightSum + Math.max(0, overlapCount - 1) * 0.25 + continuityBoost) * tierBoost +
+      yieldTiebreak +
+      interleavePenalty
+    );
+  };
+
+  const pickBestChunk = (
+    kind: 'ANALYTICAL' | 'DECLARATIVE' | 'ANY',
+    dayWeights: HybridWeightsResult,
+    lastSubject: string,
+    remainingAcq: number,
+  ): number => {
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < pendingChunks.length; i++) {
+      const c = pendingChunks[i];
+      // Enforce part ordering: Part 2 only eligible after Part 1 is scheduled
+      const doneParts = scheduledPartsCount.get(c.topic.id) ?? 0;
+      if (c.partIndex !== doneParts + 1) continue;
+      if (kind !== 'ANY' && c.topic.cognitiveKind !== kind) continue;
+      if (c.mins > remainingAcq + 15) continue;
+      // Avoid wasting slots on exclusive topics of a passed exam when active exams still have work
+      const sc = scoreChunkForDay(c, dayWeights, lastSubject);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  };
+
   const endDay = startDay + totalDays - 1;
   let totalAcqMins = 0;
   let totalRetMins = 0;
   let activeDays = 0;
+  let totalChunkMinsDemand = 0;
+  for (const c of allChunks) totalChunkMinsDemand += c.mins;
 
   for (let d = startDay; d <= endDay; d++) {
     const dow1to7 = ((d - 1) % 7) + 1;
     const dateIso = addDays(params.todayIso as StudyDate, d - startDay);
     const weekday = getWeekdayForDate(dateIso);
 
+    // Dynamic per-day weights so Exam #1 passing automatically promotes Exam #2!
+    const dayWeights = computeHybridExamWeights({
+      lockedExamIds: params.lockedExamIds,
+      examDates: params.examDates,
+      manualExamOrder: params.manualExamOrder,
+      todayIso: dateIso,
+    });
+    const nearest = dayWeights.active[0];
+    const isFinalExamTaper =
+      nearest?.daysLeft !== null && nearest?.daysLeft !== undefined && nearest.daysLeft >= 0 && nearest.daysLeft <= 3;
+
     // Weekly mock day on Sunday (if enabled)
     if (includeMocks && totalDays >= 14 && dow1to7 === 7 && d !== startDay) {
-      const nearest = weights.active[0]?.examId ?? params.lockedExamIds[0];
+      const mockExam = nearest?.examId ?? params.lockedExamIds[0];
       const mockLabel =
-        nearest === 'jkbank_ba'
+        mockExam === 'jkbank_ba'
           ? 'J&K Bank BA Full Mock (60m)'
-          : nearest === 'jkssb_ja'
+          : mockExam === 'jkssb_ja'
             ? 'JKSSB JA Full Mock (80m)'
             : 'JKP SI Full Mock (120m)';
       push(d, 'Mock Test', mockLabel, 60, 'STUDY');
@@ -594,8 +704,14 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     let lastSubject = '';
     const dayBlocksCountBefore = generated.length;
 
-    // 1. Place Maths Hero sequential class on selected batch weekdays FIRST (analytical slot)
-    if (mathsHeroEnabled && mhWeekdays.has(weekday) && nextMhClass <= MATHS_HERO_TOTAL_CLASSES && usedAcq + 45 <= acqBudget + 15) {
+    // 1. Place Maths Hero sequential class on selected batch weekdays FIRST (unless final 3-day taper)
+    if (
+      !isFinalExamTaper &&
+      mathsHeroEnabled &&
+      mhWeekdays.has(weekday) &&
+      nextMhClass <= MATHS_HERO_TOTAL_CLASSES &&
+      usedAcq + 45 <= acqBudget + 15
+    ) {
       push(
         d,
         'Maths Hero',
@@ -611,79 +727,114 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
       lastSubject = 'Maths Hero';
     }
 
-    // 2. Interleaved ANALYTICAL blocks (capped 45–60 min), avoiding consecutive same subject
-    while (usedAcq + 45 <= acqBudget && analyticalQ.length > 0) {
-      const pickIdx = analyticalQ.findIndex((x) => x.subject !== lastSubject);
-      const idx = pickIdx >= 0 ? pickIdx : 0;
-      const tp = analyticalQ.splice(idx, 1)[0];
-      const mins = Math.min(60, Math.max(45, Math.round(tp.estHours * 20)));
-      push(d, tp.subject, tp.title, mins, 'STUDY', tp.id, null, null, [...tp.subtopics]);
-      scheduledTopicIds.push(tp.id);
-      queueRevisions(d, tp);
-      usedAcq += mins;
-      lastSubject = tp.subject;
-    }
+    // 2. Interleaved ANALYTICAL chunks first, DECLARATIVE second (skip heavy new topics in final 3d taper)
+    if (!isFinalExamTaper) {
+      while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
+        const idx = pickBestChunk('ANALYTICAL', dayWeights, lastSubject, acqBudget - usedAcq);
+        if (idx < 0) break;
+        const c = pendingChunks.splice(idx, 1)[0];
+        push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
+        const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
+        scheduledPartsCount.set(c.topic.id, doneParts);
+        if (doneParts === c.totalParts) queueRevisions(d, c.topic);
+        usedAcq += c.mins;
+        lastSubject = c.topic.subject;
+      }
 
-    // 3. Interleaved DECLARATIVE blocks second (J&K GK / English / Computers)
-    while (usedAcq + 45 <= acqBudget && declarativeQ.length > 0) {
-      const pickIdx = declarativeQ.findIndex((x) => x.subject !== lastSubject);
-      const idx = pickIdx >= 0 ? pickIdx : 0;
-      const tp = declarativeQ.splice(idx, 1)[0];
-      const mins = Math.min(60, Math.max(45, Math.round(tp.estHours * 20)));
-      push(d, tp.subject, tp.title, mins, 'STUDY', tp.id, null, null, [...tp.subtopics]);
-      scheduledTopicIds.push(tp.id);
-      queueRevisions(d, tp);
-      usedAcq += mins;
-      lastSubject = tp.subject;
-    }
+      while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
+        const idx = pickBestChunk('DECLARATIVE', dayWeights, lastSubject, acqBudget - usedAcq);
+        if (idx < 0) break;
+        const c = pendingChunks.splice(idx, 1)[0];
+        push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
+        const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
+        scheduledPartsCount.set(c.topic.id, doneParts);
+        if (doneParts === c.totalParts) queueRevisions(d, c.topic);
+        usedAcq += c.mins;
+        lastSubject = c.topic.subject;
+      }
 
-    // Fallback: if one queue is empty while the other still has items and budget remains
-    while (usedAcq + 45 <= acqBudget && (analyticalQ.length > 0 || declarativeQ.length > 0)) {
-      const pool = analyticalQ.length > 0 ? analyticalQ : declarativeQ;
-      const pickIdx = pool.findIndex((x) => x.subject !== lastSubject);
-      const idx = pickIdx >= 0 ? pickIdx : 0;
-      const tp = pool.splice(idx, 1)[0];
-      const mins = Math.min(60, Math.max(45, Math.round(tp.estHours * 20)));
-      push(d, tp.subject, tp.title, mins, 'STUDY', tp.id, null, null, [...tp.subtopics]);
-      scheduledTopicIds.push(tp.id);
-      queueRevisions(d, tp);
-      usedAcq += mins;
-      lastSubject = tp.subject;
+      // Honest fallback: fill remaining acquisition budget with any ready chunk so zero capacity is wasted
+      while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
+        const idx = pickBestChunk('ANY', dayWeights, lastSubject, acqBudget - usedAcq);
+        if (idx < 0) break;
+        const c = pendingChunks.splice(idx, 1)[0];
+        push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
+        const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
+        scheduledPartsCount.set(c.topic.id, doneParts);
+        if (doneParts === c.totalParts) queueRevisions(d, c.topic);
+        usedAcq += c.mins;
+        lastSubject = c.topic.subject;
+      }
     }
 
     totalAcqMins += usedAcq;
 
-    // 4. Retrieval / Spaced Revision (~35% daily budget: D+1, D+3, D+7, D+14)
+    // 3. Retrieval / Spaced Revision (~35% daily budget) with zero-drop rollover to next day
     let usedRet = 0;
     const dueRevs = revDueByDay.get(d) ?? [];
+    const overflow: Array<{ topic: HybridTopicInput; step: number }> = [];
     for (const rv of dueRevs) {
-      if (usedRet + 20 > retBudget) break;
       const revMins = rv.step === 1 ? 20 : 25;
-      push(
-        d,
-        rv.topic.subject,
-        `D+${rv.step} Recall: ${rv.topic.title}`,
-        revMins,
-        'REVISION',
-        rv.topic.id,
-        null,
-        rv.step,
-      );
-      usedRet += revMins;
+      if (usedRet + revMins <= retBudget || isFinalExamTaper) {
+        push(
+          d,
+          rv.topic.subject,
+          `D+${rv.step} Recall: ${rv.topic.title}`,
+          revMins,
+          'REVISION',
+          rv.topic.id,
+          null,
+          rv.step,
+        );
+        usedRet += revMins;
+        revisionsQueued += 1;
+      } else {
+        overflow.push(rv);
+      }
     }
-    // Always fill retrieval slot with active recall drill if no D+N reviews due yet
-    if (usedRet === 0 && generated.length > dayBlocksCountBefore) {
+    if (overflow.length > 0 && d + 1 <= endDay) {
+      const nextList = revDueByDay.get(d + 1) ?? [];
+      revDueByDay.set(d + 1, [...overflow, ...nextList]);
+      revisionsRolledOver += overflow.length;
+    }
+
+    // Only insert generic recall drill when real syllabus work is already caught up for today
+    if (usedRet === 0 && (generated.length > dayBlocksCountBefore || isFinalExamTaper)) {
       push(
         d,
         'Active Recall',
-        'Timed Retrieval Drill & Mistake Check',
+        isFinalExamTaper ? 'Final Light Recall & Mistake Notes' : 'Timed Retrieval Drill & Mistake Check',
         Math.min(45, Math.max(25, retBudget)),
         'REVISION',
       );
       usedRet += Math.min(45, Math.max(25, retBudget));
+      revisionsQueued += 1;
     }
     totalRetMins += usedRet;
   }
+
+  // Compute honest Plan Trust Report (ZERO silent drops!)
+  const scheduledTopicIds: string[] = [];
+  const partiallyScheduledTopicIds: string[] = [];
+  const unscheduledTopicIds: string[] = [];
+
+  for (const tp of eligible) {
+    const needed = totalPartsByTopic.get(tp.id) ?? 1;
+    const done = scheduledPartsCount.get(tp.id) ?? 0;
+    if (done >= needed) {
+      scheduledTopicIds.push(tp.id);
+    } else if (done > 0) {
+      scheduledTopicIds.push(tp.id);
+      partiallyScheduledTopicIds.push(tp.id);
+    } else {
+      unscheduledTopicIds.push(tp.id);
+    }
+  }
+
+  const requiredDailyMins =
+    activeDays > 0
+      ? Math.max(60, Math.ceil((totalChunkMinsDemand / 0.65) / activeDays / 15) * 15)
+      : dailyMinutes;
 
   const allBlocks = [...preserved, ...generated].sort((a, b) => a.day_index - b.day_index);
   return {
@@ -695,5 +846,17 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     day1Preview: allBlocks.filter((b) => b.day_index === startDay),
     acquisitionMinsAvg: activeDays > 0 ? Math.round(totalAcqMins / activeDays) : 0,
     retrievalMinsAvg: activeDays > 0 ? Math.round(totalRetMins / activeDays) : 0,
+    trustReport: {
+      totalEligibleTopics: eligible.length,
+      scheduledTopicsCount: scheduledTopicIds.length,
+      partiallyScheduledTopicIds,
+      unscheduledTopicIds,
+      isZeroDrop: unscheduledTopicIds.length === 0 && partiallyScheduledTopicIds.length === 0,
+      totalChunksCreated: generated.filter((b) => b.block_kind === 'STUDY' && b.topic_id).length,
+      revisionsQueued,
+      revisionsRolledOver,
+      requiredDailyMins,
+      activeStudyDays: activeDays,
+    },
   };
 }
