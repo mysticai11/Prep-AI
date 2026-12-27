@@ -114,6 +114,7 @@ import {
   type UserProfileData,
 } from '../core/profile';
 import {
+  applyScopedSubtopicsCompletion,
   buildMicroTargetBlocks,
   type SyllabusSearchHit,
 } from '../core/syllabusSearchTarget';
@@ -223,6 +224,13 @@ interface ExamStoreState {
     selections: SyllabusSearchHit[];
     spreadDays: number;
     minsPerItem: number;
+    startDayIndex?: number;
+  }) => number;
+  scheduleUnitMicroPlan: (payload: {
+    topicId: string;
+    selectedSubtopics: string[] | null;
+    spreadDays: number;
+    minsPerDay: number;
     startDayIndex?: number;
   }) => number;
   activateNursingWorkspace: (
@@ -445,6 +453,80 @@ interface ExamStoreState {
   importBackupJson: (raw: string) => { ok: boolean; message: string };
 }
 
+/**
+ * Idempotently seeds or refreshes official INC B.Sc. Nursing units for a semester.
+ * Always preserves user-ticked subtopics, mastery status, and customized rows.
+ */
+function syncNursingSemesterToDb(
+  wsId: string,
+  semester: NursingSemesterNumber,
+  existingTopics: readonly DbCanonicalTopicRow[],
+): void {
+  const semSeed = getNursingSemesterSeed(semester);
+  const byId = new Map(existingTopics.map((t) => [t.id, t]));
+  let priority = semester * 100;
+
+  for (const course of semSeed.courses) {
+    for (const unit of course.units) {
+      const topicId = buildNursingUnitTopicId(semester, course.courseCode, unit.unitNumber);
+      const prev = byId.get(topicId);
+      const nextTitle = `Unit ${unit.unitNumber} — ${unit.title}`;
+      const nextFreq = `${unit.hours}h INC · ${course.courseCode}`;
+      const nextTrap = course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null;
+      const nextGuidance = course.paperBlueprintLabel;
+      const nextEstHours = Math.max(1, Math.round((unit.hours / 4) * 10) / 10);
+      const nextYield = Math.max(2, Math.round(unit.hours / 2));
+
+      if (!prev) {
+        upsertCustomCanonicalTopic(
+          {
+            id: topicId,
+            title: nextTitle,
+            subject: course.shortLabel,
+            yield_marks: nextYield,
+            est_hours: nextEstHours,
+            mastery_status: 'TODO',
+            skipped: 0,
+            pdf_uri: null,
+            pdf_page: null,
+            subtopics_json: JSON.stringify(unit.topics),
+            subtopics_done_json: '[]',
+            pyq_frequency_label: nextFreq,
+            trap_2026_note: nextTrap,
+            course_guidance: nextGuidance,
+            is_custom: 1,
+            is_customized: 0,
+            is_high_yield: unit.hours >= 10 ? 1 : 0,
+            priority_order: priority,
+          },
+          wsId,
+          0,
+          1,
+        );
+      } else {
+        linkTopicToWorkspace(wsId, topicId, 0, 1);
+        if (prev.is_customized !== 1) {
+          // Preserve all user progress (subtopics_done_json, mastery_status, pdf_uri/pdf_page, skipped)
+          updateCanonicalTopicDetails({
+            ...prev,
+            title: nextTitle,
+            subject: course.shortLabel,
+            yield_marks: nextYield,
+            est_hours: nextEstHours,
+            subtopics_json: JSON.stringify(unit.topics),
+            pyq_frequency_label: nextFreq,
+            trap_2026_note: nextTrap,
+            course_guidance: nextGuidance,
+            is_high_yield: unit.hours >= 10 ? 1 : 0,
+            priority_order: priority,
+          });
+        }
+      }
+      priority += 1;
+    }
+  }
+}
+
 export const useExamStore = create<ExamStoreState>((set, get) => ({
   hydrated: false,
   theme: 'LIGHT',
@@ -603,6 +685,18 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       setPref('v43_clean_block_titles', '1');
     }
 
+    // One-time Kuon v7.2 verbatim INC Gazette B.Sc. Nursing refresh (preserves all ticked subtopics & mastery!)
+    if (getPref('v72_inc_verbatim_synced', '0') !== '1') {
+      const preSnapN = loadFullSnapshot();
+      const nWs = preSnapN.workspaces.find((w) => w.id === 'bsc_nursing_inc');
+      if (nWs) {
+        const nProf = parseWorkspaceProfile(nWs.profile_json, nWs.typing_benchmark_wpm);
+        const nSem = (nProf.nursingSemester ?? 3) as NursingSemesterNumber;
+        syncNursingSemesterToDb(nWs.id, nSem, preSnapN.canonicalTopics);
+      }
+      setPref('v72_inc_verbatim_synced', '1');
+    }
+
     const snap = loadFullSnapshot();
 
     const theme = getThemePref();
@@ -706,6 +800,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       block_kind: d.blockKind,
       track_kind: 'PRIMARY',
       is_custom: 1,
+      target_subtopics_json:
+        d.targetSubtopics && d.targetSubtopics.length > 0
+          ? JSON.stringify(d.targetSubtopics)
+          : null,
     }));
     for (const r of rows) insertStudyBlockRow(r);
     set({
@@ -716,6 +814,49 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           : `Spread ${rows.length} target blocks across ${payload.spreadDays} days.`,
     });
     return rows.length;
+  },
+
+  scheduleUnitMicroPlan: (payload) => {
+    const s = get();
+    const topic = s.canonicalTopics.find((ct) => ct.id === payload.topicId);
+    if (!topic) return 0;
+    const allSubs = parseStringList(topic.subtopics_json);
+    const doneSubs = new Set(parseStringList(topic.subtopics_done_json));
+    const remaining = allSubs.filter((sub) => !doneSubs.has(sub));
+
+    let selections: SyllabusSearchHit[];
+    if (payload.selectedSubtopics && payload.selectedSubtopics.length > 0) {
+      selections = payload.selectedSubtopics.map((sub, idx) => ({
+        key: `s_${topic.id}_${idx}`,
+        kind: 'SUBTOPIC' as const,
+        topicId: topic.id,
+        subject: topic.subject,
+        topicTitle: topic.title,
+        subtopic: sub,
+        isDone: doneSubs.has(sub),
+        estHours: Math.max(0.5, topic.est_hours / Math.max(1, allSubs.length)),
+      }));
+    } else {
+      selections = [
+        {
+          key: `t_${topic.id}`,
+          kind: 'TOPIC' as const,
+          topicId: topic.id,
+          subject: topic.subject,
+          topicTitle: topic.title,
+          remainingSubtopics: remaining.length > 0 ? remaining : allSubs,
+          isDone: remaining.length === 0 && allSubs.length > 0,
+          estHours: topic.est_hours,
+        },
+      ];
+    }
+
+    return get().createMicroTargetFromSearch({
+      selections,
+      spreadDays: payload.spreadDays,
+      minsPerItem: payload.minsPerDay,
+      startDayIndex: payload.startDayIndex ?? s.todayDayIndex,
+    });
   },
 
   updateWorkspaceProfile: (patch) => {
@@ -1227,28 +1368,38 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           if (nextStatus === 'DONE') {
             const prevSubtopicsDone = parseStringList(topic.subtopics_done_json);
             const prevMasteryStatus = topic.mastery_status;
+            const scopedSubs = parseStringList(target.target_subtopics_json ?? undefined);
+            const comp = applyScopedSubtopicsCompletion({
+              allSubtopics: allSubs,
+              prevDoneSubtopics: prevSubtopicsDone,
+              prevMasteryStatus,
+              scopedSubtopics: scopedSubs,
+            });
             const updatedTopic: DbCanonicalTopicRow = {
               ...topic,
-              mastery_status: 'SOLID',
-              subtopics_done_json: JSON.stringify(allSubs),
+              mastery_status: comp.nextMasteryStatus,
+              subtopics_done_json: JSON.stringify(comp.nextDoneSubtopics),
             };
             updateCanonicalTopicRow(updatedTopic);
-            updateCanonicalTopicSubtopicsDone(topic.id, allSubs);
+            updateCanonicalTopicSubtopicsDone(topic.id, comp.nextDoneSubtopics);
             nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
 
-            const ws = s.workspaces.find((w) => w.id === target.workspace_id);
-            const revOffsets = parseRevisionOffsets(ws?.revision_days_json);
-            const newRevs = buildRevisionBlocksForTopic({
-              workspaceId: target.workspace_id,
-              topic: updatedTopic,
-              completedOnDay: target.day_index,
-              revisionOffsets: revOffsets,
-              existingBlocks: updated,
-            });
-            if (newRevs.length > 0) {
-              for (const r of newRevs) insertStudyBlockRow(r);
-              updated = [...updated, ...newRevs];
-              queuedRevisionsCount = newRevs.length;
+            let newRevs: DbStudyBlockRow[] = [];
+            if (comp.isNowFullyDone) {
+              const ws = s.workspaces.find((w) => w.id === target.workspace_id);
+              const revOffsets = parseRevisionOffsets(ws?.revision_days_json);
+              newRevs = buildRevisionBlocksForTopic({
+                workspaceId: target.workspace_id,
+                topic: updatedTopic,
+                completedOnDay: target.day_index,
+                revisionOffsets: revOffsets,
+                existingBlocks: updated,
+              });
+              if (newRevs.length > 0) {
+                for (const r of newRevs) insertStudyBlockRow(r);
+                updated = [...updated, ...newRevs];
+                queuedRevisionsCount = newRevs.length;
+              }
             }
             nextUndoMap = pushTickSnapshot(nextUndoMap, {
               key: target.id,
@@ -3159,39 +3310,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     insertWorkspaceRow(wsRow);
 
-    // Seed all units for the chosen semester idempotently (preserving user completions!)
-    const existingTopicIds = new Set(get().canonicalTopics.map((t) => t.id));
-    let priority = initialSemester * 100;
-    for (const course of semSeed.courses) {
-      for (const unit of course.units) {
-        const topicId = buildNursingUnitTopicId(initialSemester, course.courseCode, unit.unitNumber);
-        if (!existingTopicIds.has(topicId)) {
-          const row: DbCanonicalTopicRow = {
-            id: topicId,
-            title: `Unit ${unit.unitNumber} — ${unit.title}`,
-            subject: course.shortLabel,
-            yield_marks: Math.max(2, Math.round(unit.hours / 2)),
-            est_hours: Math.max(1, Math.round((unit.hours / 4) * 10) / 10),
-            mastery_status: 'TODO',
-            skipped: 0,
-            pdf_uri: null,
-            pdf_page: null,
-            subtopics_json: JSON.stringify(unit.topics),
-            subtopics_done_json: '[]',
-            pyq_frequency_label: `${unit.hours}h INC · ${course.courseCode}`,
-            trap_2026_note: course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null,
-            course_guidance: course.paperBlueprintLabel,
-            is_custom: 1,
-            is_customized: 0,
-            is_high_yield: unit.hours >= 10 ? 1 : 0,
-            priority_order: priority++,
-          };
-          upsertCustomCanonicalTopic(row, wsId, 0, 1);
-        } else {
-          linkTopicToWorkspace(wsId, topicId, 0, 1);
-        }
-      }
-    }
+    // Seed / upgrade all units for the chosen semester idempotently (preserving user completions!)
+    syncNursingSemesterToDb(wsId, initialSemester, get().canonicalTopics);
 
     // Seed clinical procedures for active semester idempotently
     const procs = getClinicalProceduresForSemester(initialSemester);
@@ -3279,42 +3399,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       is_customized: 1,
     });
 
-    const existingTopicIds = new Set(s.canonicalTopics.map((t) => t.id));
-    let priority = semester * 100;
-    for (const course of semSeed.courses) {
-      for (const unit of course.units) {
-        const topicId = buildNursingUnitTopicId(semester, course.courseCode, unit.unitNumber);
-        if (!existingTopicIds.has(topicId)) {
-          upsertCustomCanonicalTopic(
-            {
-              id: topicId,
-              title: `Unit ${unit.unitNumber} — ${unit.title}`,
-              subject: course.shortLabel,
-              yield_marks: Math.max(2, Math.round(unit.hours / 2)),
-              est_hours: Math.max(1, Math.round((unit.hours / 4) * 10) / 10),
-              mastery_status: 'TODO',
-              skipped: 0,
-              pdf_uri: null,
-              pdf_page: null,
-              subtopics_json: JSON.stringify(unit.topics),
-              subtopics_done_json: '[]',
-              pyq_frequency_label: `${unit.hours}h INC · ${course.courseCode}`,
-              trap_2026_note: course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null,
-              course_guidance: course.paperBlueprintLabel,
-              is_custom: 1,
-              is_customized: 0,
-              is_high_yield: unit.hours >= 10 ? 1 : 0,
-              priority_order: priority++,
-            },
-            ws.id,
-            0,
-            1,
-          );
-        } else {
-          linkTopicToWorkspace(ws.id, topicId, 0, 1);
-        }
-      }
-    }
+    syncNursingSemesterToDb(ws.id, semester, s.canonicalTopics);
 
     const procs = getClinicalProceduresForSemester(semester);
     upsertNursingClinicalLogBatch(

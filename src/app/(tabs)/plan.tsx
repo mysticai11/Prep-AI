@@ -272,6 +272,46 @@ export default function PlanScreen() {
         </View>
       </View>
 
+      {/* Tomorrow | This Week Horizon Strip */}
+      {(() => {
+        const tmCount = wsBlocks.filter(
+          (b) => b.day_index === todayDayIndex + 1 && b.status !== 'DONE',
+        ).length;
+        const wkCount = wsBlocks.filter(
+          (b) =>
+            b.day_index >= todayDayIndex &&
+            b.day_index <= todayDayIndex + 6 &&
+            b.status !== 'DONE',
+        ).length;
+        return (
+          <View
+            style={[
+              styles.horizonBar,
+              { backgroundColor: t.plane, borderBottomColor: t.hairline },
+            ]}
+          >
+            <Pressable
+              onPress={() => {
+                setSelectedDayIndex(todayDayIndex + 1);
+                setSelectedWeek(Math.max(1, Math.ceil((todayDayIndex + 1) / 7)));
+              }}
+              style={[styles.horizonCell, { borderRightColor: t.hairline }]}
+            >
+              <Text style={[TYPE.label, { color: t.fg }]}>TOMORROW · {tmCount}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setSelectedDayIndex(todayDayIndex);
+                setSelectedWeek(Math.max(1, Math.ceil(todayDayIndex / 7)));
+              }}
+              style={styles.horizonCell}
+            >
+              <Text style={[TYPE.label, { color: t.actionText }]}>THIS WEEK · {wkCount}</Text>
+            </Pressable>
+          </View>
+        );
+      })()}
+
       {/* Single-Band Coverage Audit Trigger */}
       <Pressable
         onPress={() => setShowAuditSheet(true)}
@@ -315,6 +355,7 @@ export default function PlanScreen() {
         <ScrollView
           ref={weekScrollRef}
           horizontal
+          style={{ flexGrow: 0, flexShrink: 0 }}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.weekStripInner}
         >
@@ -701,6 +742,17 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 12,
     borderBottomWidth: GRID.ruleHair,
+  },
+  horizonBar: {
+    flexDirection: 'row',
+    borderBottomWidth: GRID.ruleHair,
+  },
+  horizonCell: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRightWidth: GRID.ruleHair,
   },
   coverageBand: {
     flexDirection: 'row',

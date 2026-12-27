@@ -51,11 +51,11 @@ export function ChronoDialStage({
     }
   };
 
-  const dialSize = Math.min(size.w - 32, size.h - 24, 340);
+  const dialSize = Math.min(size.w - 40, size.h - 24, 340);
   const cx = size.w / 2;
   const cy = size.h / 2;
-  const outerR = Math.max(96, dialSize / 2 - 8);
-  const trackR = outerR - 18;
+  const outerR = Math.max(104, dialSize / 2 - 6);
+  const trackR = outerR - 20;
   const clampedRatio = Math.max(0, Math.min(1, ratio));
   const accentColor = isOvertime ? t.nowFill : t.actionFill;
   const accentTextColor = isOvertime ? t.nowText : t.actionText;

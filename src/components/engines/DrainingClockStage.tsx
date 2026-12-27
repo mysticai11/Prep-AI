@@ -369,30 +369,7 @@ export function DrainingClockStage({
           ))}
         </Canvas>
 
-        {/* Precision ruler ticks along left edge */}
-        <VernierRuler color={t.fg} subtleColor={t.inkMuted} />
-
-        {/* Percentage / scrub readout pill top-right */}
-        <View
-          pointerEvents="none"
-          style={[
-            styles.topRightBadge,
-            { backgroundColor: t.bg, borderColor: isOvertime ? t.nowFill : t.fg },
-          ]}
-        >
-          <Text
-            style={[TYPE.label, { color: isOvertime ? t.nowText : t.fg }]}
-            allowFontScaling={false}
-          >
-            {scrubPreviewMins !== null
-              ? `SET ${scrubPreviewMins}M`
-              : isOvertime
-                ? `OVERTIME · ${pctLabel}`
-                : pctLabel}
-          </Text>
-        </View>
-
-        {/* Single crisp Editorial Manga Clock Plate (100% ZERO text duplication / ghosting) */}
+        {/* Single crisp Editorial Manga Clock Plate (calm, centered, zero overlays colliding) */}
         <View style={styles.centerLayer} pointerEvents="none">
           <View
             style={[
@@ -400,18 +377,17 @@ export function DrainingClockStage({
               {
                 backgroundColor: t.bg,
                 borderColor: isOvertime ? t.nowFill : t.fg,
+                paddingHorizontal: 28,
+                paddingVertical: 18,
+                minWidth: 230,
               },
             ]}
           >
-            <View pointerEvents="none" style={[styles.plateTickH, { top: 5, left: 5, backgroundColor: t.fg }]} />
-            <View pointerEvents="none" style={[styles.plateTickV, { top: 5, left: 5, backgroundColor: t.fg }]} />
-            <View pointerEvents="none" style={[styles.plateTickH, { bottom: 5, right: 5, backgroundColor: t.fg }]} />
-            <View pointerEvents="none" style={[styles.plateTickV, { bottom: 5, right: 5, backgroundColor: t.fg }]} />
             <RollingDigits
               value={formatted}
               color={isOvertime ? t.nowText : t.fg}
-              fontSize={Math.min(108, digitFontSize)}
-              lineHeight={Math.min(108, digitFontSize)}
+              fontSize={Math.min(104, digitFontSize)}
+              lineHeight={Math.min(104, digitFontSize)}
             />
             <Text
               style={[
@@ -420,7 +396,13 @@ export function DrainingClockStage({
                 { color: isOvertime ? t.nowText : t.inkMuted },
               ]}
             >
-              {scrubEnabled ? 'DRAG INK TO SET MINUTES' : caption}
+              {scrubPreviewMins !== null
+                ? `SET ${scrubPreviewMins}M`
+                : isOvertime
+                  ? `OVERTIME · ${pctLabel}`
+                  : scrubEnabled
+                    ? `${pctLabel} · DRAG INK TO SET`
+                    : `${caption} · ${pctLabel}`}
             </Text>
           </View>
         </View>

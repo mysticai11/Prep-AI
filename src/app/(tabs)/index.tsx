@@ -400,8 +400,10 @@ export default function TodayScreen() {
     const topic = block.topic_id
       ? canonicalTopics.find((ct) => ct.id === block.topic_id) ?? null
       : null;
+    const allSubs = topic ? parseStringList(topic.subtopics_json) : [];
+    const scopedSubs = parseStringList(block.target_subtopics_json ?? undefined);
     return {
-      subtopics: topic ? parseStringList(topic.subtopics_json) : [],
+      subtopics: scopedSubs.length > 0 ? scopedSubs : allSubs,
       subtopicsDone: topic ? parseStringList(topic.subtopics_done_json) : [],
       onToggleSubtopic: topic ? (st: string) => toggleTopicSubtopicDone(topic.id, st) : undefined,
     };
@@ -505,54 +507,28 @@ export default function TodayScreen() {
         </View>
       ) : null}
 
-      {/* Horizon Quick-Strip: Today | Tomorrow | This Week */}
-      {(() => {
-        const wsBlocksNow = studyBlocks.filter((b) => b.workspace_id === activeWorkspaceId);
-        const tCount = wsBlocksNow.filter((b) => b.day_index === todayDayIndex && b.status !== 'DONE').length;
-        const tmCount = wsBlocksNow.filter((b) => b.day_index === todayDayIndex + 1 && b.status !== 'DONE').length;
-        const wkCount = wsBlocksNow.filter(
-          (b) => b.day_index >= todayDayIndex && b.day_index <= todayDayIndex + 6 && b.status !== 'DONE',
-        ).length;
-        const isTodaySel = selectedDayIndex === todayDayIndex;
-        const isTomorrowSel = selectedDayIndex === todayDayIndex + 1;
-        return (
-          <View style={[styles.horizonBar, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
-            <Pressable
-              onPress={() => setSelectedDayIndex(todayDayIndex)}
-              style={[
-                styles.horizonCell,
-                { borderRightColor: t.hairline, backgroundColor: isTodaySel ? t.bg : t.plane },
-              ]}
-            >
-              <Text style={[TYPE.label, { color: isTodaySel ? t.actionText : t.inkMuted, fontSize: 10.5 }]}>
-                TODAY · {tCount}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setSelectedDayIndex(todayDayIndex + 1)}
-              style={[
-                styles.horizonCell,
-                { borderRightColor: t.hairline, backgroundColor: isTomorrowSel ? t.bg : t.plane },
-              ]}
-            >
-              <Text style={[TYPE.label, { color: isTomorrowSel ? t.actionText : t.inkMuted, fontSize: 10.5 }]}>
-                TOMORROW · {tmCount}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/(tabs)/plan')}
-              style={[styles.horizonCell, { borderRightWidth: 0 }]}
-            >
-              <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10.5 }]}>
-                THIS WEEK · {wkCount}
-              </Text>
-            </Pressable>
-          </View>
-        );
-      })()}
-
-      {/* Active Nursing Test / Pre-Sem Countdown Strip */}
-      {(() => {
+      {/* Single Quiet Alert Strip (only when overdue OR an urgent <= 3d test exists) */}
+      {audit.overdueBlocks.length > 0 ? (
+        <Pressable
+          onPress={() => setShowOverdueSheet(true)}
+          accessibilityRole="button"
+          style={[
+            styles.overdueStrip,
+            {
+              backgroundColor: t.plane,
+              borderLeftColor: t.nowFill,
+              borderTopColor: t.hairline,
+              borderBottomColor: t.hairline,
+            },
+          ]}
+        >
+          <Text style={[TYPE.label, { color: t.nowText, flex: 1 }]}>
+            {audit.overdueBlocks.length} OVERDUE
+          </Text>
+          <Text style={[TYPE.label, { color: t.nowText }]}>REVIEW</Text>
+          <ArrowRight size={14} strokeWidth={2.2} color={t.nowText} />
+        </Pressable>
+      ) : (() => {
         const wsObj = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
         const prof = parseWorkspaceProfile(wsObj?.profile_json, wsObj?.typing_benchmark_wpm);
         if (!isNursingWorkspaceProfile(prof) || prof.enableNursingTestSlicer === false) return null;
@@ -563,6 +539,7 @@ export default function TodayScreen() {
           .sort((a, b) => a.exam_date.localeCompare(b.exam_date))[0];
         if (!upcoming) return null;
         const dLeft = diffDays(todayIsoNow as StudyDate, upcoming.exam_date as StudyDate);
+        if (dLeft > 3) return null;
         const unitIds = parseStringList(upcoming.unit_topic_ids_json);
         const topicRefs = canonicalTopics.map((ct) => {
           const p = computeTopicProgress(ct);
@@ -585,13 +562,13 @@ export default function TodayScreen() {
               styles.overdueStrip,
               {
                 backgroundColor: t.plane,
-                borderLeftColor: dLeft <= 3 ? t.nowFill : t.actionFill,
+                borderLeftColor: t.nowFill,
                 borderTopColor: t.hairline,
                 borderBottomColor: t.hairline,
               },
             ]}
           >
-            <Text style={[TYPE.label, { color: dLeft <= 3 ? t.nowText : t.actionText, flex: 1 }]}>
+            <Text style={[TYPE.label, { color: t.nowText, flex: 1 }]}>
               {MILESTONE_KIND_LABELS[upcoming.kind]} · {upcoming.title.toUpperCase()} ·{' '}
               {dLeft >= 0 ? `D−${dLeft}` : 'TODAY'} · {prog.doneUnits}/{prog.totalUnits} UNITS
             </Text>
@@ -599,29 +576,6 @@ export default function TodayScreen() {
           </Pressable>
         );
       })()}
-
-      {/* Rose Overdue Strip */}
-      {audit.overdueBlocks.length > 0 ? (
-        <Pressable
-          onPress={() => setShowOverdueSheet(true)}
-          accessibilityRole="button"
-          style={[
-            styles.overdueStrip,
-            {
-              backgroundColor: t.plane,
-              borderLeftColor: t.nowFill,
-              borderTopColor: t.hairline,
-              borderBottomColor: t.hairline,
-            },
-          ]}
-        >
-          <Text style={[TYPE.label, { color: t.nowText, flex: 1 }]}>
-            {audit.overdueBlocks.length} OVERDUE
-          </Text>
-          <Text style={[TYPE.label, { color: t.nowText }]}>REVIEW</Text>
-          <ArrowRight size={14} strokeWidth={2.2} color={t.nowText} />
-        </Pressable>
-      ) : null}
 
       {/* Main Timetable Feed */}
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>

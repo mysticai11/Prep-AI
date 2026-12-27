@@ -624,7 +624,7 @@ export function SetupWizardModal({
                     }}
                   />
                 </View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+                <ScrollView horizontal style={{ flexGrow: 0, flexShrink: 0 }} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
                   {AVATAR_PRESETS.map((p) => {
                     const selected =
                       userProfile.avatarKind === 'PRESET' && userProfile.avatarPresetId === p.id;

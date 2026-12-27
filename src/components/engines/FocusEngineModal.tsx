@@ -176,7 +176,7 @@ export function FocusEngineModal({
     [activeBlock?.topic_id, canonicalTopics],
   );
 
-  const subtopics = useMemo<string[]>(() => {
+  const allTopicSubtopics = useMemo<string[]>(() => {
     if (!linkedTopic?.subtopics_json) return [];
     try {
       const parsed = JSON.parse(linkedTopic.subtopics_json);
@@ -185,6 +185,18 @@ export function FocusEngineModal({
       return [];
     }
   }, [linkedTopic?.subtopics_json]);
+
+  const scopedSubtopics = useMemo<string[]>(() => {
+    if (!activeBlock?.target_subtopics_json) return [];
+    try {
+      const parsed = JSON.parse(activeBlock.target_subtopics_json);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }, [activeBlock?.target_subtopics_json]);
+
+  const subtopics = scopedSubtopics.length > 0 ? scopedSubtopics : allTopicSubtopics;
 
   const doneSubtopics = useMemo<string[]>(() => {
     if (!linkedTopic?.subtopics_done_json) return [];

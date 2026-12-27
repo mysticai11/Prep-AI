@@ -1,6 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ArrowLeft, Check, ChevronRight } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import {
   SEM3_PYQ_VAULT,
@@ -8,7 +16,7 @@ import {
   type NursingQuestionFormat,
 } from '../../seeds/nursing/sem3PyqVault';
 import { useTokens } from '../../theme/ThemeProvider';
-import { GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 const SUBJECT_FILTERS = ['ALL', 'AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I'] as const;
 const FORMAT_FILTERS: ReadonlyArray<{ value: 'ALL' | NursingQuestionFormat; label: string }> = [
@@ -23,7 +31,7 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
   const t = useTokens();
   const [subFilter, setSubFilter] = useState<(typeof SUBJECT_FILTERS)[number]>('ALL');
   const [fmtFilter, setFmtFilter] = useState<'ALL' | NursingQuestionFormat>('ALL');
-  const [expandedId, setExpandedId] = useState<string | null>(SEM3_PYQ_VAULT[0]?.id ?? null);
+  const [activeItem, setActiveItem] = useState<NursingPyqItem | null>(null);
   const [tickedSteps, setTickedSteps] = useState<Record<string, boolean>>({});
   const [mcqPicks, setMcqPicks] = useState<Record<string, number>>({});
 
@@ -40,42 +48,42 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
     setTickedSteps((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const renderCard = (item: NursingPyqItem) => {
-    const isOpen = expandedId === item.id;
+  const renderReader = () => {
+    if (!activeItem) return null;
+    const item = activeItem;
     const picked = mcqPicks[item.id];
     const isMcq = item.format === 'MCQ_1' && item.mcqOptions;
 
     return (
-      <View
-        key={item.id}
-        style={[
-          styles.row,
-          { borderBottomColor: t.hairline, backgroundColor: isOpen ? t.plane : t.bg },
-        ]}
+      <Modal
+        visible={activeItem !== null}
+        animationType="slide"
+        onRequestClose={() => setActiveItem(null)}
       >
-        <Pressable
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => undefined);
-            setExpandedId(isOpen ? null : item.id);
-          }}
-          accessibilityRole="button"
-          style={styles.rowHeader}
-        >
-          <View style={styles.flex1}>
-            <Text style={[TYPE.label, { color: item.format === 'ESSAY_15' ? t.nowText : t.actionText }]}>
-              {item.subjectShort} · {item.marksLabel} · {item.unitLabel}
-            </Text>
-            <Text style={[TYPE.body, { color: t.fg, marginTop: 4 }]}>{item.question}</Text>
+        <SafeAreaView style={[styles.readerRoot, { backgroundColor: t.bg }]} edges={['top', 'bottom']}>
+          <View style={[styles.readerHeader, { borderBottomColor: t.hairline }]}>
+            <Pressable
+              onPress={() => setActiveItem(null)}
+              style={styles.backHit}
+              accessibilityLabel="Back to PYQ list"
+            >
+              <ArrowLeft size={22} strokeWidth={2} color={t.fg} />
+            </Pressable>
+            <View style={styles.flex1}>
+              <Text
+                style={[
+                  TYPE.label,
+                  { color: item.format === 'ESSAY_15' ? t.nowText : t.actionText },
+                ]}
+              >
+                {item.subjectShort} · {item.marksLabel} · {item.unitLabel}
+              </Text>
+            </View>
           </View>
-          {isOpen ? (
-            <ChevronUp size={18} strokeWidth={2} color={t.inkMuted} />
-          ) : (
-            <ChevronDown size={18} strokeWidth={2} color={t.inkMuted} />
-          )}
-        </Pressable>
 
-        {isOpen ? (
-          <View style={styles.expanded}>
+          <ScrollView contentContainerStyle={styles.readerScroll}>
+            <Text style={[styles.readerQuestion, { color: t.fg }]}>{item.question}</Text>
+
             {isMcq && item.mcqOptions ? (
               <View style={styles.mcqList}>
                 {item.mcqOptions.map((opt, idx) => {
@@ -102,12 +110,14 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
                     <Pressable
                       key={opt}
                       onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                          () => undefined,
+                        );
                         setMcqPicks((prev) => ({ ...prev, [item.id]: idx }));
                       }}
                       style={[styles.mcqOpt, { borderColor, backgroundColor: bgColor }]}
                     >
-                      <Text style={[TYPE.body, { color: txtColor }]}>
+                      <Text style={[styles.readerBody, { color: txtColor }]}>
                         {String.fromCharCode(65 + idx)}. {opt}
                       </Text>
                     </Pressable>
@@ -116,25 +126,35 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
               </View>
             ) : null}
 
-            <Text style={[TYPE.label, { color: t.fg, marginTop: 6, marginBottom: 4 }]}>
+            <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 22, marginBottom: 10 }]}>
               KEY ANSWER POINTS
             </Text>
             {item.answerOutline.map((pt, i) => (
-              <Text key={i} style={[TYPE.bodyMuted, { color: t.fg, marginBottom: 4 }]}>
-                • {pt}
-              </Text>
+              <View key={i} style={[styles.pointRow, { borderBottomColor: t.hairline }]}>
+                <Text style={[TYPE.label, { color: t.actionText, width: 22 }]}>
+                  {i + 1}.
+                </Text>
+                <Text style={[styles.readerBody, { color: t.fg, flex: 1 }]}>{pt}</Text>
+              </View>
             ))}
 
             {item.diagramTip ? (
-              <View style={[styles.tipBox, { borderLeftColor: t.actionFill, backgroundColor: t.bg }]}>
+              <View
+                style={[
+                  styles.tipBox,
+                  { borderLeftColor: t.actionFill, backgroundColor: t.plane },
+                ]}
+              >
                 <Text style={[TYPE.label, { color: t.actionText }]}>DIAGRAM TO DRAW</Text>
-                <Text style={[TYPE.meta, { color: t.fg, marginTop: 2 }]}>{item.diagramTip}</Text>
+                <Text style={[styles.readerBody, { color: t.fg, marginTop: 6 }]}>
+                  {item.diagramTip}
+                </Text>
               </View>
             ) : null}
 
             {item.nursingChecklist && item.nursingChecklist.length > 0 ? (
-              <View style={{ marginTop: 10 }}>
-                <Text style={[TYPE.label, { color: t.nowText, marginBottom: 4 }]}>
+              <View style={{ marginTop: 24 }}>
+                <Text style={[TYPE.label, { color: t.nowText, marginBottom: 8 }]}>
                   7-STEP INC ESSAY CHECKLIST
                 </Text>
                 {item.nursingChecklist.map((step, i) => {
@@ -155,11 +175,11 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
                           },
                         ]}
                       >
-                        {checked ? <Check size={11} strokeWidth={2.8} color={t.onFill} /> : null}
+                        {checked ? <Check size={13} strokeWidth={2.8} color={t.onFill} /> : null}
                       </View>
                       <Text
                         style={[
-                          TYPE.meta,
+                          styles.readerBody,
                           {
                             color: checked ? t.inkMuted : t.fg,
                             textDecorationLine: checked ? 'line-through' : 'none',
@@ -175,12 +195,12 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
               </View>
             ) : null}
 
-            <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 10 }]}>
+            <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 24 }]}>
               Source: {item.sourceNote}
             </Text>
-          </View>
-        ) : null}
-      </View>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     );
   };
 
@@ -193,16 +213,16 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
             { backgroundColor: t.plane, borderLeftColor: t.nowFill, borderBottomColor: t.hairline },
           ]}
         >
-          <Text style={[TYPE.label, { color: t.nowText }]}>
-            CURATED FOR SEMESTER III
-          </Text>
+          <Text style={[TYPE.label, { color: t.nowText }]}>CURATED FOR SEMESTER III</Text>
           <Text style={[TYPE.meta, { color: t.fg, marginTop: 2 }]}>
             You are viewing Sem {semester}. These high-yield PYQs cover Sem III courses (AHN-I, Micro & IC, Pharm-I, Path-I).
           </Text>
         </View>
       ) : null}
+
       <ScrollView
         horizontal
+        style={{ flexGrow: 0, flexShrink: 0 }}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterRow}
       >
@@ -228,8 +248,9 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
 
       <ScrollView
         horizontal
+        style={{ flexGrow: 0, flexShrink: 0 }}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[styles.filterRow, { paddingTop: 0 }]}
+        contentContainerStyle={[styles.filterRow, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
       >
         {FORMAT_FILTERS.map((f) => {
           const active = fmtFilter === f.value;
@@ -240,26 +261,51 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
               style={[
                 styles.filterChip,
                 {
-                  borderColor: active ? t.nowFill : t.hairline,
-                  backgroundColor: active ? t.nowFill : t.bg,
+                  borderColor: active ? t.fg : t.hairline,
+                  backgroundColor: active ? t.plane : 'transparent',
                 },
               ]}
             >
-              <Text style={[TYPE.label, { color: active ? t.onFill : t.inkMuted }]}>
-                {f.label}
-              </Text>
+              <Text style={[TYPE.label, { color: active ? t.fg : t.inkMuted }]}>{f.label}</Text>
             </Pressable>
           );
         })}
       </ScrollView>
 
-      <View style={[styles.countStrip, { borderTopColor: t.hairline, borderBottomColor: t.hairline }]}>
-        <Text style={[TYPE.label, { color: t.inkMuted }]}>
-          {filtered.length} HIGH-YIELD QUESTIONS · SEM III (INC BLUEPRINT)
-        </Text>
-      </View>
+      {filtered.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
+            No questions match these filters.
+          </Text>
+        </View>
+      ) : (
+        filtered.map((item) => (
+          <Pressable
+            key={item.id}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => undefined);
+              setActiveItem(item);
+            }}
+            accessibilityRole="button"
+            style={[styles.row, { borderBottomColor: t.hairline }]}
+          >
+            <View style={styles.flex1}>
+              <Text
+                style={[
+                  TYPE.label,
+                  { color: item.format === 'ESSAY_15' ? t.nowText : t.actionText },
+                ]}
+              >
+                {item.subjectShort} · {item.marksLabel} · {item.unitLabel}
+              </Text>
+              <Text style={[styles.rowQuestion, { color: t.fg }]}>{item.question}</Text>
+            </View>
+            <ChevronRight size={18} strokeWidth={2} color={t.inkMuted} />
+          </Pressable>
+        ))
+      )}
 
-      {filtered.map(renderCard)}
+      {renderReader()}
     </View>
   );
 }
@@ -268,69 +314,102 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex1: { flex: 1 },
   noticeBanner: {
-    borderLeftWidth: 4,
+    borderLeftWidth: 3,
     borderBottomWidth: GRID.ruleHair,
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
   },
   filterRow: {
-    flexDirection: 'row',
-    gap: 8,
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
+    gap: 8,
   },
   filterChip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  countStrip: {
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 8,
-    borderTopWidth: GRID.ruleHair,
-    borderBottomWidth: GRID.ruleHair,
-  },
+  emptyWrap: { padding: 32, alignItems: 'center' },
   row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 16,
     borderBottomWidth: GRID.ruleHair,
   },
-  rowHeader: {
+  rowQuestion: {
+    fontFamily: FONTS.semibold,
+    fontSize: 16,
+    lineHeight: 23,
+    marginTop: 5,
+  },
+  readerRoot: { flex: 1 },
+  readerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  backHit: {
+    width: GRID.touchMin,
+    height: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  readerScroll: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 40 },
+  readerQuestion: {
+    fontFamily: FONTS.bold,
+    fontSize: 20,
+    lineHeight: 28,
+  },
+  readerBody: {
+    fontFamily: FONTS.medium,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  mcqList: { marginTop: 18, gap: 10 },
+  mcqOpt: {
+    minHeight: 50,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    justifyContent: 'center',
+  },
+  pointRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 14,
-  },
-  expanded: {
-    paddingHorizontal: GRID.outerMargin,
-    paddingBottom: 16,
-  },
-  mcqList: { gap: 8, marginBottom: 10 },
-  mcqOpt: {
-    borderWidth: GRID.ruleThick,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
+    gap: 8,
     paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
   },
   tipBox: {
-    borderLeftWidth: 3,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginTop: 8,
+    borderLeftWidth: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginTop: 20,
   },
   stepRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 7,
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 12,
     borderBottomWidth: GRID.ruleHair,
   },
   checkSq: {
-    width: 18,
-    height: 18,
+    width: 22,
+    height: 22,
     borderRadius: RADIUS.control,
     borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
   },
 });

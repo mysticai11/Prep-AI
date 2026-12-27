@@ -270,6 +270,7 @@ export function MicroDrillsModal({
         <View style={[styles.deckRowWrap, { borderBottomColor: t.hairline }]}>
           <ScrollView
             horizontal
+            style={{ flexGrow: 0, flexShrink: 0 }}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.deckRow}
           >

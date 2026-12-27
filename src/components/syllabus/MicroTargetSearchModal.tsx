@@ -145,12 +145,14 @@ export function MicroTargetSearchModal({
         for (const k of Object.keys(next)) {
           if (k.startsWith(`s_${tp.id}_`)) delete next[k];
         }
+        const remainingSubtopics = subs.filter((s) => !doneSubs.includes(s));
         next[key] = {
           key,
           kind: 'TOPIC',
           topicId: tp.id,
           subject: tp.subject,
           topicTitle: tp.title,
+          remainingSubtopics: remainingSubtopics.length > 0 ? remainingSubtopics : subs,
           isDone,
           estHours: tp.est_hours,
         };
@@ -342,6 +344,7 @@ export function MicroTargetSearchModal({
             {/* Subject Filter Chips */}
             <ScrollView
               horizontal
+              style={{ flexGrow: 0, flexShrink: 0 }}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={[styles.filterRow, { borderBottomColor: t.hairline }]}
             >

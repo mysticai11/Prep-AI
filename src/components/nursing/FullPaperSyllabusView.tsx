@@ -1,0 +1,507 @@
+import React, { type ComponentRef, useMemo, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { CalendarPlus, Check, ChevronDown, ChevronUp } from 'lucide-react-native';
+import {
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
+import { computeTopicProgress } from '../../core/trustAudit';
+import type { DbCanonicalTopicRow } from '../../db/repository';
+import { useExamStore } from '../../stores/useExamStore';
+import { useTokens } from '../../theme/ThemeProvider';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+
+/**
+ * Single continuous printed-paper style B.Sc. Nursing syllabus view:
+ * - Fixed-height Subject Jump Bar (flexGrow: 0 — never steals vertical height)
+ * - Course header: code, credits/hours, exam blueprint, progress bar
+ * - Unit-by-unit paper blocks with direct `Schedule` button & checkable INC topics
+ */
+export function FullPaperSyllabusView({
+  semester,
+  linkedTopics,
+  onOpenUnitReader,
+  onScheduleUnit,
+}: {
+  semester: NursingSemesterNumber;
+  linkedTopics: readonly DbCanonicalTopicRow[];
+  onOpenUnitReader: (topic: DbCanonicalTopicRow) => void;
+  onScheduleUnit: (topic: DbCanonicalTopicRow) => void;
+}) {
+  const t = useTokens();
+  const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
+  const cycleTopicMastery = useExamStore((s) => s.cycleTopicMastery);
+
+  const paperScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const sectionYRef = useRef<Record<string, number>>({});
+  const [activeCourseCode, setActiveCourseCode] = useState<string | null>(null);
+  const [collapsedUnitIds, setCollapsedUnitIds] = useState<Record<string, boolean>>({});
+
+  const semSeed = useMemo(() => getNursingSemesterSeed(semester), [semester]);
+
+  const sections = useMemo(() => {
+    return semSeed.courses.map((course) => {
+      const units = linkedTopics
+        .filter((tp) => tp.subject === course.shortLabel && tp.skipped !== 1)
+        .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
+      let totalTopics = 0;
+      let doneTopics = 0;
+      let doneUnits = 0;
+      for (const u of units) {
+        const p = computeTopicProgress(u);
+        totalTopics += Math.max(1, p.totalSubtopics);
+        doneTopics += p.totalSubtopics > 0 ? p.doneSubtopics : p.isStrictlyDone ? 1 : 0;
+        if (p.isStrictlyDone) doneUnits += 1;
+      }
+      const pct = totalTopics > 0 ? Math.round((doneTopics / totalTopics) * 100) : 0;
+      return {
+        course,
+        units,
+        totalTopics,
+        doneTopics,
+        doneUnits,
+        pct,
+      };
+    });
+  }, [semSeed, linkedTopics]);
+
+  const jumpToCourse = (courseCode: string) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    setActiveCourseCode(courseCode);
+    const y = sectionYRef.current[courseCode] ?? 0;
+    paperScrollRef.current?.scrollTo({ y: Math.max(0, y - 4), animated: true });
+  };
+
+  const toggleUnitCollapse = (topicId: string) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    setCollapsedUnitIds((prev) => ({ ...prev, [topicId]: !prev[topicId] }));
+  };
+
+  return (
+    <View style={styles.root}>
+      {/* Fixed-height Subject Jump Bar (flexGrow: 0 so it never crushes the paper list) */}
+      <ScrollView
+        horizontal
+        style={styles.jumpScroll}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.jumpBar,
+          { borderBottomColor: t.hairline, backgroundColor: t.bg },
+        ]}
+      >
+        {sections.map((sec) => {
+          const isAct = (activeCourseCode ?? sections[0]?.course.courseCode) === sec.course.courseCode;
+          return (
+            <Pressable
+              key={sec.course.courseCode}
+              onPress={() => jumpToCourse(sec.course.courseCode)}
+              accessibilityRole="button"
+              accessibilityLabel={`Jump to ${sec.course.shortLabel}`}
+              style={[
+                styles.jumpPill,
+                {
+                  borderColor: isAct ? t.actionFill : t.controlOutline,
+                  backgroundColor: isAct ? t.actionFill : t.plane,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  TYPE.label,
+                  { color: isAct ? t.onFill : t.fg },
+                ]}
+                allowFontScaling={false}
+              >
+                {sec.course.shortLabel} · {sec.doneUnits}/{sec.units.length}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* Single Continuous Full Paper Syllabus */}
+      <ScrollView
+        ref={paperScrollRef}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.paperScroll}
+      >
+        {sections.map((sec, sIdx) => {
+          const { course, units } = sec;
+          const totalCr = course.theoryCredits + course.labCredits + course.clinicalCredits;
+          return (
+            <View
+              key={course.courseCode}
+              onLayout={(e) => {
+                sectionYRef.current[course.courseCode] = e.nativeEvent.layout.y;
+              }}
+              style={[
+                styles.courseSection,
+                {
+                  borderTopWidth: sIdx === 0 ? 0 : GRID.ruleThick,
+                  borderTopColor: t.fg,
+                },
+              ]}
+            >
+              {/* Course Masthead */}
+              <View style={[styles.courseHeader, { backgroundColor: t.plane, borderBottomColor: t.hairline }]}>
+                <Text style={[TYPE.label, { color: t.actionText }]}>
+                  {course.courseCode} · {totalCr} CR · {course.theoryHours}H THEORY
+                  {course.labHours > 0 ? ` · ${course.labHours}H LAB` : ''}
+                  {course.clinicalHours > 0 ? ` · ${course.clinicalHours}H CLIN` : ''}
+                </Text>
+                <Text style={[styles.courseTitle, { color: t.fg }]}>
+                  {course.subjectName}
+                </Text>
+                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
+                  {course.paperBlueprintLabel}
+                </Text>
+                {course.mandatoryModule ? (
+                  <Text style={[TYPE.label, { color: t.nowText, marginTop: 4 }]}>
+                    MANDATORY MODULE: {course.mandatoryModule}
+                  </Text>
+                ) : null}
+
+                <View style={styles.courseProgRow}>
+                  <View style={[styles.progTrack, { backgroundColor: t.hairline }]}>
+                    <View
+                      style={[
+                        styles.progFill,
+                        { width: `${sec.pct}%`, backgroundColor: t.actionFill },
+                      ]}
+                    />
+                  </View>
+                  <Text style={[TYPE.label, { color: sec.pct === 100 ? t.actionText : t.inkMuted }]}>
+                    {sec.doneTopics}/{sec.totalTopics} ({sec.pct}%)
+                  </Text>
+                </View>
+              </View>
+
+              {/* Unit-by-Unit Paper Blocks */}
+              {units.length === 0 ? (
+                <View style={styles.emptyUnitWrap}>
+                  <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
+                    No units loaded yet for this course.
+                  </Text>
+                </View>
+              ) : (
+                units.map((unit) => {
+                  const prog = computeTopicProgress(unit);
+                  const isDone = prog.isStrictlyDone;
+                  const isCollapsed = Boolean(collapsedUnitIds[unit.id]);
+                  const hoursLabel = unit.pyq_frequency_label?.split('·')[0]?.trim() ?? '';
+
+                  return (
+                    <View
+                      key={unit.id}
+                      style={[styles.unitBlock, { borderBottomColor: t.hairline }]}
+                    >
+                      {/* Unit Header Row: Progress meta + direct Schedule CTA */}
+                      <View style={styles.unitTopRow}>
+                        <Pressable
+                          onPress={() => toggleUnitCollapse(unit.id)}
+                          accessibilityRole="button"
+                          style={styles.unitMetaHit}
+                        >
+                          <Text
+                            style={[
+                              TYPE.label,
+                              {
+                                color: isDone
+                                  ? t.actionText
+                                  : prog.doneSubtopics > 0
+                                    ? t.nowText
+                                    : t.inkMuted,
+                              },
+                            ]}
+                          >
+                            {hoursLabel ? `${hoursLabel} · ` : ''}
+                            {prog.totalSubtopics > 0
+                              ? `${prog.doneSubtopics}/${prog.totalSubtopics} DONE`
+                              : isDone
+                                ? 'DONE'
+                                : 'NOT STARTED'}
+                          </Text>
+                          {prog.subtopics.length > 0 ? (
+                            isCollapsed ? (
+                              <ChevronDown size={15} strokeWidth={2.2} color={t.inkMuted} />
+                            ) : (
+                              <ChevronUp size={15} strokeWidth={2.2} color={t.inkMuted} />
+                            )
+                          ) : null}
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => undefined);
+                            onScheduleUnit(unit);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Schedule ${unit.title}`}
+                          style={[
+                            styles.scheduleBtn,
+                            { borderColor: t.actionFill, backgroundColor: t.bg },
+                          ]}
+                        >
+                          <CalendarPlus size={13} strokeWidth={2.3} color={t.actionText} />
+                          <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
+                            SCHEDULE
+                          </Text>
+                        </Pressable>
+                      </View>
+
+                      {/* Unit Title */}
+                      <Pressable
+                        onPress={() => onOpenUnitReader(unit)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${unit.title}`}
+                        style={styles.unitTitleHit}
+                      >
+                        <Text
+                          style={[
+                            styles.unitTitle,
+                            {
+                              color: isDone ? t.inkMuted : t.fg,
+                              textDecorationLine: isDone ? 'line-through' : 'none',
+                            },
+                          ]}
+                        >
+                          {unit.title}
+                        </Text>
+                      </Pressable>
+
+                      {/* Full Printed Topic List (expanded by default) */}
+                      {prog.subtopics.length === 0 ? (
+                        <Pressable
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                              () => undefined,
+                            );
+                            cycleTopicMastery(unit.id);
+                          }}
+                          style={styles.topicRow}
+                        >
+                          <View
+                            style={[
+                              styles.checkBox,
+                              {
+                                borderColor: isDone ? t.actionFill : t.controlOutline,
+                                backgroundColor: isDone ? t.actionFill : 'transparent',
+                              },
+                            ]}
+                          >
+                            {isDone ? <Check size={13} strokeWidth={2.8} color={t.onFill} /> : null}
+                          </View>
+                          <Text style={[styles.topicText, { color: isDone ? t.inkMuted : t.fg }]}>
+                            Mark unit complete
+                          </Text>
+                        </Pressable>
+                      ) : !isCollapsed ? (
+                        <View style={styles.topicList}>
+                          {prog.subtopics.map((sub, idx) => {
+                            const checked = prog.doneList.includes(sub);
+                            return (
+                              <Pressable
+                                key={`${unit.id}_${idx}`}
+                                onPress={() => {
+                                  Haptics.selectionAsync().catch(() => undefined);
+                                  toggleTopicSubtopicDone(unit.id, sub);
+                                }}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked }}
+                                style={styles.topicRow}
+                              >
+                                <View
+                                  style={[
+                                    styles.checkBox,
+                                    {
+                                      borderColor: checked ? t.actionFill : t.controlOutline,
+                                      backgroundColor: checked ? t.actionFill : 'transparent',
+                                    },
+                                  ]}
+                                >
+                                  {checked ? (
+                                    <Check size={12} strokeWidth={2.8} color={t.onFill} />
+                                  ) : null}
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.topicText,
+                                    {
+                                      color: checked ? t.inkMuted : t.fg,
+                                      textDecorationLine: checked ? 'line-through' : 'none',
+                                    },
+                                  ]}
+                                >
+                                  {sub}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ) : (
+                        <Pressable
+                          onPress={() => toggleUnitCollapse(unit.id)}
+                          style={styles.collapsedHint}
+                        >
+                          <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                            {prog.subtopics.length} topics hidden · Tap to expand
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          );
+        })}
+
+        <Text style={[TYPE.meta, styles.sourceFooter, { color: t.inkMuted }]}>
+          Source: Official INC B.Sc. (Nursing) Revised Regulations 2021 (Gazette No. 275, F.No. 11-1/2019-INC, adopted by University of Jammu).
+        </Text>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  jumpScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  jumpBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  jumpPill: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 12,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paperScroll: {
+    paddingBottom: 48,
+  },
+  courseSection: {
+    width: '100%',
+  },
+  courseHeader: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 18,
+    paddingBottom: 14,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  courseTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 20,
+    lineHeight: 26,
+    marginTop: 4,
+  },
+  courseProgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  progTrack: {
+    flex: 1,
+    height: 4,
+    overflow: 'hidden',
+  },
+  progFill: {
+    height: '100%',
+  },
+  emptyUnitWrap: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 18,
+  },
+  unitBlock: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 16,
+    paddingBottom: 14,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  unitTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  unitMetaHit: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+  },
+  scheduleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 10,
+    minHeight: 36,
+    flexShrink: 0,
+  },
+  unitTitleHit: {
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  unitTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 17.5,
+    lineHeight: 24,
+  },
+  topicList: {
+    gap: 2,
+  },
+  topicRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 11,
+    paddingVertical: 7,
+    minHeight: 36,
+  },
+  checkBox: {
+    width: 19,
+    height: 19,
+    borderRadius: RADIUS.control,
+    borderWidth: GRID.ruleThick,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
+  },
+  topicText: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.medium,
+    fontSize: 15.5,
+    lineHeight: 22,
+  },
+  collapsedHint: {
+    paddingVertical: 6,
+  },
+  sourceFooter: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 20,
+    paddingBottom: 16,
+    lineHeight: 19,
+  },
+});

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { showKuonAlert } from '../../stores/useDialogStore';
+import React, { type ComponentRef, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { AlertCircle, FileUp, X } from 'lucide-react-native';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import { pickAndParseSyllabusFile } from '../../core/native/syllabusFilePicker';
 import {
   parseSyllabusText,
@@ -21,7 +23,9 @@ import {
 } from '../../core/syllabusImport/parseSyllabus';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+
+const PREVIEW_TOPIC_CAP = 12;
 
 const SAMPLE_PLACEHOLDER = `Mathematics
 - Number System: Divisibility, Trailing Zeros, Unit Digit
@@ -42,11 +46,14 @@ export function SyllabusImportModal({
   const t = useTokens();
   const selectedDayIndex = useExamStore((s) => s.selectedDayIndex);
   const importCustomSyllabus = useExamStore((s) => s.importCustomSyllabus);
+  const pasteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const [step, setStep] = useState<'INPUT' | 'PREVIEW'>('INPUT');
   const [rawText, setRawText] = useState('');
   const [sourceFilename, setSourceFilename] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+  const [expandedSubjects, setExpandedSubjects] = useState<Record<number, boolean>>({});
 
   const [workspaceName, setWorkspaceName] = useState('My Syllabus');
   const [importMode, setImportMode] = useState<'NEW' | 'APPEND'>('NEW');
@@ -64,23 +71,28 @@ export function SyllabusImportModal({
     setSourceFilename(null);
     setSubjects([]);
     setWarnings([]);
+    setInlineError(null);
+    setExpandedSubjects({});
     onClose();
   };
 
   const applyDraft = (draft: ParsedSyllabusDraft, fileLabel: string | null) => {
+    setInlineError(null);
     setWorkspaceName(draft.workspaceName);
     setSubjects(draft.subjects);
     setWarnings(draft.warnings);
     setSourceFilename(fileLabel);
+    setExpandedSubjects({});
     setStep('PREVIEW');
   };
 
   const handlePickFile = async () => {
+    setInlineError(null);
     setLoadingFile(true);
     try {
       const res = await pickAndParseSyllabusFile();
       if (!res.ok) {
-        if (!res.cancelled) showKuonAlert('Could not import file', res.error);
+        if (!res.cancelled) setInlineError(res.error);
         return;
       }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
@@ -91,11 +103,18 @@ export function SyllabusImportModal({
   };
 
   const handleParsePaste = () => {
+    setInlineError(null);
     if (!rawText.trim()) {
-      showKuonAlert('Paste your syllabus', 'Add subjects or topics in the text box first.');
+      setInlineError('Paste your subjects or topics in the box below first.');
+      pasteInputRef.current?.focus();
       return;
     }
     const draft = parseSyllabusText(rawText, 'My Syllabus');
+    const count = draft.subjects.reduce((sum, s) => sum + s.topics.length, 0);
+    if (draft.subjects.length === 0 || count === 0) {
+      setInlineError('Could not detect topics. Put one subject or topic per line.');
+      return;
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     applyDraft(draft, null);
   };
@@ -128,6 +147,7 @@ export function SyllabusImportModal({
           : s,
       ),
     );
+    setExpandedSubjects((prev) => ({ ...prev, [sIdx]: true }));
   };
 
   const updateTopicTitle = (sIdx: number, tIdx: number, title: string) => {
@@ -158,7 +178,7 @@ export function SyllabusImportModal({
 
   const handleSave = () => {
     if (subjects.length === 0) {
-      showKuonAlert('Add at least one subject', 'Use "+ Add Subject" to add subjects before saving.');
+      showKuonAlert('Add at least one subject', 'Use "+ Add Subject" before saving.');
       return;
     }
     const cleanedSubjects = subjects
@@ -204,77 +224,127 @@ export function SyllabusImportModal({
     <Modal visible={visible} animationType="slide" onRequestClose={resetAndClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+        style={{ flex: 1, backgroundColor: t.bg }}
       >
-        <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
-          <View style={[styles.header, { borderBottomColor: t.rule }]}>
+        <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
+          <View style={[styles.header, { borderBottomColor: t.hairline }]}>
             <View style={styles.flex1}>
-              <Text style={[TYPE.screenTitle, { color: t.text }]}>
-                {step === 'INPUT' ? 'Import Syllabus' : 'Preview & Edit'}
+              <Text style={[TYPE.screenTitle, { color: t.fg, fontSize: 24, lineHeight: 28 }]}>
+                {step === 'INPUT' ? 'IMPORT SYLLABUS' : 'PREVIEW & EDIT'}
               </Text>
-              <Text style={[TYPE.meta, { color: t.soft }]}>
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
                 {step === 'INPUT'
-                  ? 'Load a Word (.docx), text, CSV, or RTF file offline'
+                  ? 'Offline .pdf, .docx, .txt, .md, .csv, or .rtf'
                   : `${subjects.length} subjects · ${totalTopics} topics`}
               </Text>
             </View>
-            <Pressable onPress={resetAndClose} hitSlop={8} style={styles.closeBtn}>
-              <Text style={[styles.btnText, { color: t.soft }]}>Close</Text>
+            <Pressable
+              onPress={resetAndClose}
+              hitSlop={8}
+              accessibilityLabel="Close import"
+              style={styles.closeBtn}
+            >
+              <X size={22} strokeWidth={2} color={t.fg} />
             </Pressable>
           </View>
 
           {step === 'INPUT' ? (
             <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+              {inlineError ? (
+                <View
+                  style={[
+                    styles.errorBox,
+                    { borderColor: t.nowFill, backgroundColor: t.plane },
+                  ]}
+                >
+                  <View style={styles.errorHead}>
+                    <AlertCircle size={16} strokeWidth={2.2} color={t.nowText} />
+                    <Text style={[TYPE.label, { color: t.nowText, flex: 1 }]}>
+                      COULD NOT READ FILE
+                    </Text>
+                  </View>
+                  <Text style={[TYPE.bodyMuted, { color: t.fg, marginTop: 4 }]}>
+                    {inlineError}
+                  </Text>
+                  <Pressable
+                    onPress={() => pasteInputRef.current?.focus()}
+                    style={styles.errorAction}
+                  >
+                    <Text style={[TYPE.label, { color: t.actionText }]}>
+                      PASTE TEXT BELOW →
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
               <Pressable
                 onPress={handlePickFile}
                 disabled={loadingFile}
-                style={[styles.fileBtn, { backgroundColor: t.ink }]}
+                accessibilityRole="button"
+                style={[styles.fileBtn, { backgroundColor: t.actionFill, opacity: loadingFile ? 0.85 : 1 }]}
               >
-                <Text style={[styles.fileBtnText, { color: t.onInk }]}>
-                  {loadingFile ? 'Reading file...' : 'Pick File (.docx, .txt, .md, .csv, .rtf)'}
-                </Text>
+                {loadingFile ? (
+                  <View style={styles.loadingRow}>
+                    <ActivityIndicator size="small" color={t.onFill} />
+                    <Text style={[styles.fileBtnText, { color: t.onFill }]}>
+                      Reading & parsing file...
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.loadingRow}>
+                    <FileUp size={17} strokeWidth={2.2} color={t.onFill} />
+                    <Text style={[styles.fileBtnText, { color: t.onFill }]}>
+                      Pick File (.pdf, .docx, .txt, .csv, .rtf)
+                    </Text>
+                  </View>
+                )}
               </Pressable>
 
-              <Text style={[TYPE.label, { color: t.soft, marginTop: 8 }]}>
+              <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 6 }]}>
                 OR PASTE SYLLABUS TEXT
               </Text>
               <TextInput
+                ref={pasteInputRef}
                 value={rawText}
-                onChangeText={setRawText}
+                onChangeText={(txt) => {
+                  setRawText(txt);
+                  if (inlineError) setInlineError(null);
+                }}
                 multiline
                 placeholder={SAMPLE_PLACEHOLDER}
-                placeholderTextColor={t.soft}
+                placeholderTextColor={t.inkMuted}
                 style={[
                   styles.pasteBox,
-                  { borderColor: t.rule, color: t.text, backgroundColor: t.wash },
+                  { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
                 ]}
               />
 
               <Pressable
                 onPress={handleParsePaste}
-                style={[styles.secondaryBtn, { borderColor: t.rule }]}
+                accessibilityRole="button"
+                style={[styles.secondaryBtn, { borderColor: t.controlOutline }]}
               >
-                <Text style={[styles.btnText, { color: t.text }]}>Preview Pasted Text →</Text>
+                <Text style={[styles.btnText, { color: t.fg }]}>Preview Pasted Text →</Text>
               </Pressable>
 
-              <Text style={[TYPE.meta, { color: t.soft }]}>
-                Tip: Old binary .doc files can’t be read offline — save as .docx in Word/Docs or copy-paste the text here.
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                Scanned image PDFs or password-locked files can’t be read offline — copy-paste the syllabus text above or save as .docx / .txt (max 8 MB).
               </Text>
             </ScrollView>
           ) : (
             <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
               {warnings.map((w, i) => (
-                <View key={i} style={[styles.warnBox, { borderColor: t.rose, backgroundColor: t.wash }]}>
-                  <Text style={[TYPE.meta, { color: t.rose }]}>{w}</Text>
+                <View key={i} style={[styles.errorBox, { borderColor: t.nowFill, backgroundColor: t.plane }]}>
+                  <Text style={[TYPE.meta, { color: t.nowText }]}>{w}</Text>
                 </View>
               ))}
 
               <View style={styles.field}>
-                <Text style={[TYPE.meta, { color: t.soft }]}>Syllabus Name</Text>
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>SYLLABUS NAME</Text>
                 <TextInput
                   value={workspaceName}
                   onChangeText={setWorkspaceName}
-                  style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                  style={[styles.input, { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane }]}
                 />
               </View>
 
@@ -293,12 +363,12 @@ export function SyllabusImportModal({
                       style={[
                         styles.modeBtn,
                         {
-                          borderColor: active ? t.ink : t.rule,
-                          backgroundColor: active ? t.ink : 'transparent',
+                          borderColor: active ? t.actionFill : t.controlOutline,
+                          backgroundColor: active ? t.actionFill : 'transparent',
                         },
                       ]}
                     >
-                      <Text style={{ fontFamily: FONTS.bold, fontSize: 13, color: active ? t.onInk : t.text }}>
+                      <Text style={{ fontFamily: FONTS.bold, fontSize: 13, color: active ? t.onFill : t.fg }}>
                         {label}
                       </Text>
                     </Pressable>
@@ -306,114 +376,130 @@ export function SyllabusImportModal({
                 })}
               </View>
 
-              {subjects.map((sub, sIdx) => (
-                <View key={sIdx} style={[styles.subCard, { borderColor: t.rule }]}>
-                  <View style={styles.row}>
-                    <TextInput
-                      value={sub.name}
-                      onChangeText={(txt) => updateSubject(sIdx, { name: txt })}
-                      placeholder="Subject name"
-                      placeholderTextColor={t.soft}
-                      style={[styles.subTitleInput, { color: t.text, borderBottomColor: t.line }]}
-                    />
-                    <Pressable onPress={() => removeSubject(sIdx)} hitSlop={8}>
-                      <Text style={[TYPE.meta, { color: t.rose }]}>Remove</Text>
-                    </Pressable>
-                  </View>
+              {subjects.map((sub, sIdx) => {
+                const isExpanded = Boolean(expandedSubjects[sIdx]);
+                const visibleTopics = isExpanded
+                  ? sub.topics
+                  : sub.topics.slice(0, PREVIEW_TOPIC_CAP);
+                const hiddenCount = Math.max(0, sub.topics.length - visibleTopics.length);
 
-                  <View style={[styles.row, { alignItems: 'center', marginTop: 4 }]}>
-                    <Pressable
-                      onPress={() =>
-                        updateSubject(sIdx, {
-                          suggestedClassMode: !sub.suggestedClassMode,
-                          suggestedClassCount: sub.suggestedClassCount || 30,
-                        })
-                      }
-                      style={[
-                        styles.miniPill,
-                        {
-                          borderColor: sub.suggestedClassMode ? t.ink : t.rule,
-                          backgroundColor: sub.suggestedClassMode ? t.ink : 'transparent',
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          fontFamily: FONTS.bold,
-                          fontSize: 12,
-                          color: sub.suggestedClassMode ? t.onInk : t.text,
-                        }}
-                      >
-                        {sub.suggestedClassMode ? 'Class Mode ON' : 'Class Mode'}
-                      </Text>
-                    </Pressable>
-                    {sub.suggestedClassMode ? (
+                return (
+                  <View key={sIdx} style={[styles.subCard, { borderColor: t.hairline, backgroundColor: t.plane }]}>
+                    <View style={styles.row}>
                       <TextInput
-                        value={String(sub.suggestedClassCount || 30)}
-                        onChangeText={(v) =>
-                          updateSubject(sIdx, { suggestedClassCount: Number(v) || 0 })
-                        }
-                        keyboardType="number-pad"
-                        style={[
-                          styles.numInput,
-                          { borderColor: t.rule, color: t.text, backgroundColor: t.wash },
-                        ]}
+                        value={sub.name}
+                        onChangeText={(txt) => updateSubject(sIdx, { name: txt })}
+                        placeholder="Subject name"
+                        placeholderTextColor={t.inkMuted}
+                        style={[styles.subTitleInput, { color: t.fg, borderBottomColor: t.hairline }]}
                       />
-                    ) : null}
-                    {sub.suggestedClassMode ? (
-                      <Text style={[TYPE.meta, { color: t.soft }]}>classes</Text>
-                    ) : null}
-                  </View>
-
-                  {sub.topics.map((tp, tIdx) => (
-                    <View key={tIdx} style={styles.topicEditRow}>
-                      <View style={styles.flex1}>
-                        <TextInput
-                          value={tp.title}
-                          onChangeText={(txt) => updateTopicTitle(sIdx, tIdx, txt)}
-                          placeholder="Topic title"
-                          placeholderTextColor={t.soft}
-                          style={[styles.topicInput, { color: t.text, borderColor: t.line }]}
-                        />
-                        {tp.subtopics.length > 0 ? (
-                          <Text style={[TYPE.meta, { color: t.soft, marginTop: 2 }]}>
-                            Subtopics: {tp.subtopics.join(', ')}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <Pressable onPress={() => removeTopic(sIdx, tIdx)} hitSlop={8}>
-                        <Text style={[TYPE.meta, { color: t.soft }]}>✕</Text>
+                      <Pressable onPress={() => removeSubject(sIdx)} hitSlop={8}>
+                        <Text style={[TYPE.meta, { color: t.nowText }]}>Remove</Text>
                       </Pressable>
                     </View>
-                  ))}
 
-                  <Pressable onPress={() => addTopicToSub(sIdx)} style={styles.addTopicLink}>
-                    <Text style={[TYPE.meta, { color: t.ink }]}>+ Add topic</Text>
-                  </Pressable>
-                </View>
-              ))}
+                    <View style={[styles.row, { alignItems: 'center', marginTop: 2 }]}>
+                      <Pressable
+                        onPress={() =>
+                          updateSubject(sIdx, {
+                            suggestedClassMode: !sub.suggestedClassMode,
+                            suggestedClassCount: sub.suggestedClassCount || 30,
+                          })
+                        }
+                        style={[
+                          styles.miniPill,
+                          {
+                            borderColor: sub.suggestedClassMode ? t.actionFill : t.controlOutline,
+                            backgroundColor: sub.suggestedClassMode ? t.actionFill : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontFamily: FONTS.bold,
+                            fontSize: 12,
+                            color: sub.suggestedClassMode ? t.onFill : t.fg,
+                          }}
+                        >
+                          {sub.suggestedClassMode ? 'Class Mode ON' : 'Class Mode'}
+                        </Text>
+                      </Pressable>
+                      {sub.suggestedClassMode ? (
+                        <>
+                          <TextInput
+                            value={String(sub.suggestedClassCount || 30)}
+                            onChangeText={(v) =>
+                              updateSubject(sIdx, { suggestedClassCount: Number(v) || 0 })
+                            }
+                            keyboardType="number-pad"
+                            style={[
+                              styles.numInput,
+                              { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.bg },
+                            ]}
+                          />
+                          <Text style={[TYPE.meta, { color: t.inkMuted }]}>classes</Text>
+                        </>
+                      ) : null}
+                    </View>
 
-              <Pressable onPress={addEmptySubject} style={[styles.secondaryBtn, { borderColor: t.rule }]}>
-                <Text style={[styles.btnText, { color: t.ink }]}>+ Add Subject</Text>
+                    {visibleTopics.map((tp, tIdx) => (
+                      <View key={tIdx} style={styles.topicEditRow}>
+                        <View style={styles.flex1}>
+                          <TextInput
+                            value={tp.title}
+                            onChangeText={(txt) => updateTopicTitle(sIdx, tIdx, txt)}
+                            placeholder="Topic title"
+                            placeholderTextColor={t.inkMuted}
+                            style={[styles.topicInput, { color: t.fg, borderColor: t.hairline }]}
+                          />
+                          {tp.subtopics.length > 0 ? (
+                            <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                              Subtopics: {tp.subtopics.join(', ')}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Pressable onPress={() => removeTopic(sIdx, tIdx)} hitSlop={8}>
+                          <Text style={[TYPE.meta, { color: t.inkMuted }]}>✕</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+
+                    {hiddenCount > 0 ? (
+                      <Pressable
+                        onPress={() => setExpandedSubjects((prev) => ({ ...prev, [sIdx]: true }))}
+                        style={styles.showMoreBtn}
+                      >
+                        <Text style={[TYPE.label, { color: t.actionText }]}>
+                          Show all {sub.topics.length} topics ({hiddenCount} more)
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    <Pressable onPress={() => addTopicToSub(sIdx)} style={styles.addTopicLink}>
+                      <Text style={[TYPE.label, { color: t.actionText }]}>+ ADD TOPIC</Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+
+              <Pressable onPress={addEmptySubject} style={[styles.secondaryBtn, { borderColor: t.controlOutline }]}>
+                <Text style={[styles.btnText, { color: t.actionText }]}>+ Add Subject</Text>
               </Pressable>
 
-              {/* Optional auto-spread scheduler */}
-              <View style={[styles.subCard, { borderColor: t.rule, backgroundColor: t.wash }]}>
+              <View style={[styles.subCard, { borderColor: t.hairline, backgroundColor: t.plane }]}>
                 <View style={styles.rowBetween}>
-                  <Text style={[TYPE.body, { color: t.text, fontFamily: FONTS.semibold }]}>
-                    Spread across days
-                  </Text>
+                  <Text style={[TYPE.body, { color: t.fg }]}>Spread across days</Text>
                   <Pressable
                     onPress={() => setSpreadEnabled((v) => !v)}
                     style={[
                       styles.miniPill,
                       {
-                        borderColor: spreadEnabled ? t.ink : t.rule,
-                        backgroundColor: spreadEnabled ? t.ink : 'transparent',
+                        borderColor: spreadEnabled ? t.actionFill : t.controlOutline,
+                        backgroundColor: spreadEnabled ? t.actionFill : 'transparent',
                       },
                     ]}
                   >
-                    <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: spreadEnabled ? t.onInk : t.text }}>
+                    <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: spreadEnabled ? t.onFill : t.fg }}>
                       {spreadEnabled ? 'ON' : 'OFF'}
                     </Text>
                   </Pressable>
@@ -422,31 +508,31 @@ export function SyllabusImportModal({
                 {spreadEnabled ? (
                   <View style={styles.row}>
                     <View style={styles.flex1}>
-                      <Text style={[TYPE.meta, { color: t.soft }]}>Topics / day</Text>
+                      <Text style={[TYPE.meta, { color: t.inkMuted }]}>Topics / day</Text>
                       <TextInput
                         value={topicsPerDay}
                         onChangeText={setTopicsPerDay}
                         keyboardType="number-pad"
-                        style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.paper }]}
+                        style={[styles.input, { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.bg }]}
                       />
                     </View>
                     <View style={styles.flex1}>
-                      <Text style={[TYPE.meta, { color: t.soft }]}>Mins / topic</Text>
+                      <Text style={[TYPE.meta, { color: t.inkMuted }]}>Mins / topic</Text>
                       <TextInput
                         value={minsPerTopic}
                         onChangeText={setMinsPerTopic}
                         keyboardType="number-pad"
-                        style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.paper }]}
+                        style={[styles.input, { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.bg }]}
                       />
                     </View>
                     <Pressable
                       onPress={() => setIncludeWeekends((v) => !v)}
                       style={[
                         styles.miniPill,
-                        { alignSelf: 'flex-end', height: 42, borderColor: t.rule, backgroundColor: t.paper },
+                        { alignSelf: 'flex-end', height: 42, borderColor: t.controlOutline, backgroundColor: t.bg },
                       ]}
                     >
-                      <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.text }}>
+                      <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: t.fg }}>
                         {includeWeekends ? 'Daily' : 'Mon–Fri'}
                       </Text>
                     </Pressable>
@@ -455,11 +541,11 @@ export function SyllabusImportModal({
               </View>
 
               <View style={styles.row}>
-                <Pressable onPress={() => setStep('INPUT')} style={[styles.secondaryBtn, styles.flex1, { borderColor: t.rule }]}>
-                  <Text style={[styles.btnText, { color: t.text }]}>← Back</Text>
+                <Pressable onPress={() => setStep('INPUT')} style={[styles.secondaryBtn, styles.flex1, { borderColor: t.controlOutline }]}>
+                  <Text style={[styles.btnText, { color: t.fg }]}>← Back</Text>
                 </Pressable>
-                <Pressable onPress={handleSave} style={[styles.fileBtn, styles.flex1, { backgroundColor: t.donebg }]}>
-                  <Text style={[styles.fileBtnText, { color: t.onDone }]}>Save Syllabus</Text>
+                <Pressable onPress={handleSave} style={[styles.fileBtn, styles.flex1, { backgroundColor: t.actionFill }]}>
+                  <Text style={[styles.fileBtnText, { color: t.onFill }]}>Save Syllabus</Text>
                 </Pressable>
               </View>
             </ScrollView>
@@ -477,45 +563,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: GRID.ruleThick,
     gap: 12,
   },
-  closeBtn: { paddingVertical: 6, paddingHorizontal: 8 },
-  btnText: { fontFamily: FONTS.bold, fontSize: 13 },
-  body: { padding: 20, gap: 16, paddingBottom: 40 },
+  closeBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnText: { fontFamily: FONTS.bold, fontSize: 14 },
+  body: { padding: 16, gap: 14, paddingBottom: 40 },
   fileBtn: {
-    height: 48,
-    borderRadius: 24,
+    minHeight: 52,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   fileBtnText: { fontFamily: FONTS.bold, fontSize: 14 },
   secondaryBtn: {
-    height: 46,
+    minHeight: 48,
     borderWidth: GRID.ruleThick,
-    borderRadius: 23,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
   pasteBox: {
     borderWidth: GRID.ruleThick,
-    minHeight: 220,
+    borderRadius: RADIUS.control,
+    minHeight: 200,
     padding: 14,
     textAlignVertical: 'top',
     fontFamily: FONTS.regular,
     fontSize: 15,
     lineHeight: 22,
   },
-  warnBox: { borderWidth: GRID.ruleThick, padding: 12 },
+  errorBox: {
+    borderWidth: GRID.ruleThick,
+    borderLeftWidth: 4,
+    padding: 14,
+  },
+  errorHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  errorAction: { marginTop: 8, alignSelf: 'flex-start', paddingVertical: 4 },
   field: { gap: 6 },
   input: {
     borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     fontFamily: FONTS.medium,
     fontSize: 14,
   },
@@ -523,12 +623,13 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   modeBtn: {
     flex: 1,
-    height: 42,
+    minHeight: 44,
     borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  subCard: { borderWidth: GRID.ruleThick, padding: 14, gap: 10 },
+  subCard: { borderWidth: GRID.ruleHair, padding: 14, gap: 10 },
   subTitleInput: {
     flex: 1,
     fontFamily: FONTS.bold,
@@ -538,16 +639,18 @@ const styles = StyleSheet.create({
   },
   miniPill: {
     borderWidth: GRID.ruleThick,
-    borderRadius: 16,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 12,
     paddingVertical: 6,
     justifyContent: 'center',
+    minHeight: 38,
   },
   numInput: {
     width: 64,
     borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
     paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 6,
     fontFamily: FONTS.bold,
     fontSize: 14,
     textAlign: 'center',
@@ -556,9 +659,10 @@ const styles = StyleSheet.create({
   topicEditRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   topicInput: {
     borderBottomWidth: 1,
-    paddingVertical: 6,
+    paddingVertical: 8,
     fontFamily: FONTS.medium,
     fontSize: 14,
   },
-  addTopicLink: { paddingVertical: 4, alignSelf: 'flex-start' },
+  showMoreBtn: { paddingVertical: 8, alignSelf: 'flex-start' },
+  addTopicLink: { paddingVertical: 6, alignSelf: 'flex-start' },
 });

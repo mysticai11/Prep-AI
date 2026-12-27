@@ -22,7 +22,11 @@ import {
   Upload,
 } from 'lucide-react-native';
 import { MicroTargetSearchModal } from '../../components/syllabus/MicroTargetSearchModal';
+import { UnitReaderModal } from '../../components/syllabus/UnitReaderModal';
 import { ProfileCockpitModal } from '../../components/profile/ProfileCockpitModal';
+import { FullPaperSyllabusView } from '../../components/nursing/FullPaperSyllabusView';
+import { TopicEditorSheet } from '../../components/subjects/SubjectEditors';
+import type { DbCanonicalTopicRow } from '../../db/repository';
 import {
   PrimaryButton,
   Row,
@@ -68,6 +72,11 @@ export default function SyllabusScreen() {
   const [showSpread, setShowSpread] = useState(false);
   const [showAddSubject, setShowAddSubject] = useState(false);
   const [newSubjectName, setNewSubjectName] = useState('');
+  const [activePaperUnit, setActivePaperUnit] = useState<{
+    topic: DbCanonicalTopicRow;
+    planMode: boolean;
+  } | null>(null);
+  const [editUnitTopic, setEditUnitTopic] = useState<DbCanonicalTopicRow | null>(null);
 
   const [spreadTopicsPerDay, setSpreadTopicsPerDay] = useState('3');
   const [spreadMins, setSpreadMins] = useState('45');
@@ -164,20 +173,24 @@ export default function SyllabusScreen() {
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
       <View style={[styles.header, { borderBottomColor: t.hairline }]}>
-        <View style={styles.flex1}>
+        <View style={[styles.flex1, styles.minW0]}>
           <Text style={[TYPE.screenTitle, { color: t.fg }]}>SYLLABUS</Text>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
-            {doneAll}/{nonSkippedAll.length} DONE · {subjects.length} SUBJECTS
+            {isNursing
+              ? `SEM ${activeNursingSem} · ${doneAll}/${nonSkippedAll.length} UNITS DONE`
+              : `${doneAll}/${nonSkippedAll.length} DONE · ${subjects.length} SUBJECTS`}
           </Text>
         </View>
         <View style={styles.headerIcons}>
-          <Pressable
-            onPress={() => setShowMicroTarget(true)}
-            style={styles.iconHit}
-            accessibilityLabel="Search syllabus and make target"
-          >
-            <Search size={20} strokeWidth={1.9} color={t.fg} />
-          </Pressable>
+          {isNursing ? (
+            <Pressable
+              onPress={() => setShowMicroTarget(true)}
+              style={styles.iconHit}
+              accessibilityLabel="Search and plan units"
+            >
+              <Search size={20} strokeWidth={1.9} color={t.fg} />
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={() => setShowImport(true)}
             style={styles.iconHit}
@@ -195,34 +208,36 @@ export default function SyllabusScreen() {
         </View>
       </View>
 
-      <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
-        <Pressable
-          onPress={() => setShowMicroTarget(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Search and plan units or subtopics"
-          style={[styles.progressStripBtn, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
-        >
-          <View style={[styles.planBadge, { backgroundColor: t.actionFill }]}>
-            <Search size={14} strokeWidth={2.4} color={t.onFill} />
-            <Text style={[TYPE.label, { color: t.onFill }]}>
-              PLAN STUDY · PICK UNITS OR HALF-UNITS
+      {!isNursing ? (
+        <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+          <Pressable
+            onPress={() => setShowMicroTarget(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Search and plan units or subtopics"
+            style={[styles.progressStripBtn, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
+          >
+            <View style={[styles.planBadge, { backgroundColor: t.actionFill }]}>
+              <Search size={14} strokeWidth={2.4} color={t.onFill} />
+              <Text style={[TYPE.label, { color: t.onFill }]}>
+                SEARCH & PLAN UNITS
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            onPress={() => setShowCockpit(true)}
+            accessibilityRole="button"
+            accessibilityLabel="View full syllabus progress"
+            style={styles.progressStripBtn}
+          >
+            <Text style={[TYPE.label, { color: t.actionText, flex: 1 }]}>
+              {doneAll}/{nonSkippedAll.length} DONE · VIEW FULL PROGRESS
             </Text>
-          </View>
-        </Pressable>
-        <Pressable
-          onPress={() => setShowCockpit(true)}
-          accessibilityRole="button"
-          accessibilityLabel="View full syllabus progress"
-          style={styles.progressStripBtn}
-        >
-          <Text style={[TYPE.label, { color: t.actionText, flex: 1 }]}>
-            {doneAll}/{nonSkippedAll.length} DONE · VIEW FULL PROGRESS
-          </Text>
-          <ChevronRight size={15} strokeWidth={2.2} color={t.actionText} />
-        </Pressable>
-      </View>
+            <ChevronRight size={15} strokeWidth={2.2} color={t.actionText} />
+          </Pressable>
+        </View>
+      ) : null}
 
-      {!isVerified ? (
+      {!isVerified && !isNursing ? (
         <Pressable
           onPress={() => verifyAndLockWorkspace()}
           style={[
@@ -245,6 +260,7 @@ export default function SyllabusScreen() {
       {isNursing ? (
         <ScrollView
           horizontal
+          style={styles.semRibbonScroll}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[
             styles.semRibbon,
@@ -279,7 +295,15 @@ export default function SyllabusScreen() {
         </ScrollView>
       ) : null}
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
+      {isNursing ? (
+        <FullPaperSyllabusView
+          semester={activeNursingSem}
+          linkedTopics={linkedTopics}
+          onOpenUnitReader={(topic) => setActivePaperUnit({ topic, planMode: false })}
+          onScheduleUnit={(topic) => setActivePaperUnit({ topic, planMode: true })}
+        />
+      ) : (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
         {subjects.map((sub) => {
           const nursingCourse = isNursing
             ? findCourseBySubjectOrCode(activeNursingSem, sub)
@@ -361,7 +385,8 @@ export default function SyllabusScreen() {
           <Plus size={16} strokeWidth={2.2} color={t.actionText} />
           <Text style={[TYPE.label, { color: t.actionText }]}>ADD SUBJECT</Text>
         </Pressable>
-      </ScrollView>
+        </ScrollView>
+      )}
 
       <Sheet
         visible={showMoreMenu}
@@ -504,6 +529,27 @@ export default function SyllabusScreen() {
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
       <MicroTargetSearchModal visible={showMicroTarget} onClose={() => setShowMicroTarget(false)} />
       <ProfileCockpitModal visible={showCockpit} onClose={() => setShowCockpit(false)} />
+      <UnitReaderModal
+        visible={activePaperUnit !== null}
+        topic={
+          activePaperUnit
+            ? linkedTopics.find((lt) => lt.id === activePaperUnit.topic.id) ??
+              activePaperUnit.topic
+            : null
+        }
+        initialPlanMode={activePaperUnit?.planMode ?? false}
+        onEditTopic={(tp) => setEditUnitTopic(tp)}
+        onClose={() => setActivePaperUnit(null)}
+      />
+      <TopicEditorSheet
+        visible={editUnitTopic !== null}
+        mode="EDIT"
+        defaultSubject={editUnitTopic?.subject ?? subjects[0] ?? 'General'}
+        subjects={subjects}
+        topic={editUnitTopic}
+        isDeltaInitial={false}
+        onClose={() => setEditUnitTopic(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -511,6 +557,8 @@ export default function SyllabusScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   flex1: { flex: 1 },
+  minW0: { minWidth: 0 },
+  semRibbonScroll: { flexGrow: 0, flexShrink: 0 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

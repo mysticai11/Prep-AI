@@ -41,6 +41,25 @@ describe('INC B.Sc. Nursing seed integrity', () => {
     }
   });
 
+  it('includes full verbatim INC Gazette Sem III units (37 total) and granular topics (>= 280)', () => {
+    const sem3 = INC_BSC_NURSING_SEMESTERS.find((s) => s.semester === 3);
+    expect(sem3).toBeDefined();
+    const byCode = Object.fromEntries((sem3?.courses ?? []).map((c) => [c.courseCode, c.units.length]));
+    expect(byCode).toEqual({
+      'MICR 201': 15,
+      'PHAR (I) 205': 8,
+      'PATH (I) 210': 3,
+      'N-AHN (I) 215': 11,
+    });
+    const totalUnits = (sem3?.courses ?? []).reduce((s, c) => s + c.units.length, 0);
+    const totalTopics = (sem3?.courses ?? []).reduce(
+      (s, c) => s + c.units.reduce((su, u) => su + u.topics.length, 0),
+      0,
+    );
+    expect(totalUnits).toBe(37);
+    expect(totalTopics).toBeGreaterThanOrEqual(280);
+  });
+
   it('includes official INC clinical logbook procedures for every semester 1..8', () => {
     for (let s = 1; s <= 8; s++) {
       expect(INC_CLINICAL_PROCEDURES.some((p) => p.semester === s)).toBe(true);

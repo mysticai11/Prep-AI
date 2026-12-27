@@ -106,6 +106,7 @@ const StudyBlockSchema = z.object({
   block_kind: z.enum(['STUDY', 'REVISION', 'CUSTOM']).optional().default('STUDY'),
   revision_step: NullableNumber,
   track_kind: z.enum(['PRIMARY', 'SIDE']).optional().default('PRIMARY'),
+  target_subtopics_json: z.string().nullable().optional().default(null),
 });
 
 const VocabDailySchema = z.object({
@@ -632,8 +633,8 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO study_blocks
          (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
-          class_number, is_custom, block_kind, revision_step, track_kind)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -650,6 +651,7 @@ export function executeAtomicRestore(
           b.block_kind,
           b.revision_step,
           b.track_kind,
+          b.target_subtopics_json ?? null,
         ],
       );
     }

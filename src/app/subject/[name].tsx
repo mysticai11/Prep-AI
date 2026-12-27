@@ -17,10 +17,10 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   MoreHorizontal,
   Plus,
-  Trash2,
 } from 'lucide-react-native';
 import {
   OutlineButton,
@@ -32,6 +32,7 @@ import {
   CustomizeSubjectSheet,
   TopicEditorSheet,
 } from '../../components/subjects/SubjectEditors';
+import { UnitReaderModal } from '../../components/syllabus/UnitReaderModal';
 import { computeTopicProgress } from '../../core/trustAudit';
 import type { DbCanonicalTopicRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
@@ -55,9 +56,6 @@ export default function SubjectDetailRoute() {
   const cheatSheets = useExamStore((s) => s.cheatSheets);
 
   const cycleTopicMastery = useExamStore((s) => s.cycleTopicMastery);
-  const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
-  const addSubtopicToTopic = useExamStore((s) => s.addSubtopicToTopic);
-  const removeSubtopicFromTopic = useExamStore((s) => s.removeSubtopicFromTopic);
   const addTopicToDay = useExamStore((s) => s.addTopicToDay);
   const renameSubjectInWorkspace = useExamStore((s) => s.renameSubjectInWorkspace);
   const removeSubjectFromWorkspace = useExamStore((s) => s.removeSubjectFromWorkspace);
@@ -65,8 +63,7 @@ export default function SubjectDetailRoute() {
   const reorderTopicPriority = useExamStore((s) => s.reorderTopicPriority);
 
   const [editMode, setEditMode] = useState(false);
-  const [subDraftByTopic, setSubDraftByTopic] = useState<Record<string, string>>({});
-  const [addingSubFor, setAddingSubFor] = useState<string | null>(null);
+  const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
   const [showSubjectMenu, setShowSubjectMenu] = useState(false);
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
@@ -135,15 +132,11 @@ export default function SubjectDetailRoute() {
     setNotesSub(sub);
   };
 
-  const handleAddSubtopic = (topicId: string) => {
-    const val = (subDraftByTopic[topicId] ?? '').trim();
-    if (!val) return;
-    addSubtopicToTopic(topicId, val);
-    setSubDraftByTopic((prev) => ({ ...prev, [topicId]: '' }));
-    setAddingSubFor(null);
-  };
-
   const subDoneCount = subjectTopics.filter((tp) => computeTopicProgress(tp).isStrictlyDone).length;
+  const activeUnitTopic = useMemo(
+    () => (activeUnitId ? subjectTopics.find((tp) => tp.id === activeUnitId) ?? null : null),
+    [activeUnitId, subjectTopics],
+  );
 
   return (
     <View
@@ -232,10 +225,10 @@ export default function SubjectDetailRoute() {
             const isDone = prog.isStrictlyDone;
             const statusText =
               prog.totalSubtopics > 0
-                ? `${prog.doneSubtopics}/${prog.totalSubtopics}`
+                ? `${prog.doneSubtopics}/${prog.totalSubtopics} done`
                 : isDone
                   ? 'DONE'
-                  : '';
+                  : 'Tap to open';
 
             return (
               <View
@@ -280,171 +273,98 @@ export default function SubjectDetailRoute() {
                       </View>
                     </Pressable>
 
-                    <Text
-                      style={[
-                        TYPE.body,
-                        {
-                          flex: 1,
-                          color: isDone ? t.inkMuted : t.fg,
-                          textDecorationLine: isDone ? 'line-through' : 'none',
-                        },
-                      ]}
-                    >
-                      {topic.title}
-                    </Text>
-
-                    {statusText ? (
-                      <Text
-                        style={[
-                          TYPE.label,
-                          { color: isDone ? t.actionText : t.inkMuted, marginTop: 3 },
-                        ]}
-                      >
-                        {statusText}
-                      </Text>
-                    ) : null}
-                  </View>
-
-                  {prog.subtopics.length > 0 ? (
-                    <View style={styles.subList}>
-                      {prog.subtopics.map((st) => {
-                        const checked = prog.doneList.includes(st);
-                        return (
-                          <View key={st} style={styles.subRow}>
-                            <Pressable
-                              onPress={() => {
-                                Haptics.selectionAsync().catch(() => undefined);
-                                toggleTopicSubtopicDone(topic.id, st);
-                              }}
-                              style={styles.subMain}
-                            >
-                              <View
-                                style={[
-                                  styles.subCheck,
-                                  {
-                                    borderColor: checked ? t.actionFill : t.controlOutline,
-                                    backgroundColor: checked ? t.actionFill : 'transparent',
-                                  },
-                                ]}
-                              >
-                                {checked ? (
-                                  <Check size={11} strokeWidth={2.8} color={t.onFill} />
-                                ) : null}
-                              </View>
-                              <Text
-                                style={[
-                                  TYPE.bodyMuted,
-                                  {
-                                    flex: 1,
-                                    color: checked ? t.inkMuted : t.fg,
-                                    textDecorationLine: checked ? 'line-through' : 'none',
-                                  },
-                                ]}
-                              >
-                                {st}
-                              </Text>
-                            </Pressable>
-                            {editMode ? (
-                              <Pressable
-                                onPress={() => removeSubtopicFromTopic(topic.id, st)}
-                                hitSlop={8}
-                                style={styles.subTrash}
-                              >
-                                <Trash2 size={15} strokeWidth={1.8} color={t.nowText} />
-                              </Pressable>
-                            ) : null}
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-
-                  {addingSubFor === topic.id ? (
-                    <View style={styles.inlineSubForm}>
-                      <TextInput
-                        value={subDraftByTopic[topic.id] ?? ''}
-                        onChangeText={(txt) =>
-                          setSubDraftByTopic((prev) => ({ ...prev, [topic.id]: txt }))
-                        }
-                        placeholder="New subtopic"
-                        placeholderTextColor={t.inkMuted}
-                        autoFocus
-                        onSubmitEditing={() => handleAddSubtopic(topic.id)}
-                        style={[
-                          styles.inlineInput,
-                          { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-                        ]}
-                      />
-                      <OutlineButton
-                        label="Add"
-                        variant="action"
-                        height={40}
-                        onPress={() => handleAddSubtopic(topic.id)}
-                      />
-                    </View>
-                  ) : null}
-
-                  <View style={styles.topicActions}>
-                    <Pressable
-                      onPress={() =>
-                        setAddingSubFor((prev) => (prev === topic.id ? null : topic.id))
-                      }
-                      hitSlop={6}
-                    >
-                      <Text style={[TYPE.label, { color: t.actionText }]}>+ SUBTOPIC</Text>
-                    </Pressable>
                     <Pressable
                       onPress={() => {
-                        addTopicToDay({
-                          dayIndex: selectedDayIndex,
-                          topicId: topic.id,
-                          mins: Math.round(Math.max(30, (topic.est_hours || 1) * 30)),
-                        });
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                          () => undefined,
-                        );
+                        Haptics.selectionAsync().catch(() => undefined);
+                        setActiveUnitId(topic.id);
                       }}
-                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${topic.title}`}
+                      style={styles.unitOpenHit}
                     >
-                      <Text style={[TYPE.label, { color: t.inkMuted }]}>
-                        + DAY {selectedDayIndex}
-                      </Text>
-                    </Pressable>
-                    {editMode ? (
-                      <>
-                        <Pressable
-                          onPress={() =>
-                            setTopicEditorState({
-                              visible: true,
-                              mode: 'EDIT',
-                              defaultSubject: topic.subject,
-                              topic,
-                              isDelta: false,
-                            })
-                          }
-                          hitSlop={6}
+                      <View style={styles.flex1}>
+                        <Text
+                          style={[
+                            TYPE.body,
+                            {
+                              color: isDone ? t.inkMuted : t.fg,
+                              textDecorationLine: isDone ? 'line-through' : 'none',
+                            },
+                          ]}
                         >
-                          <Text style={[TYPE.label, { color: t.fg }]}>EDIT</Text>
-                        </Pressable>
-                        <View style={styles.reorderBtns}>
-                          <Pressable
-                            onPress={() => reorderTopicPriority(topic.id, 'UP')}
-                            accessibilityLabel={`Move ${topic.title} up`}
-                            style={styles.iconHit48}
-                          >
-                            <ArrowUp size={18} strokeWidth={2} color={t.fg} />
-                          </Pressable>
-                          <Pressable
-                            onPress={() => reorderTopicPriority(topic.id, 'DOWN')}
-                            accessibilityLabel={`Move ${topic.title} down`}
-                            style={styles.iconHit48}
-                          >
-                            <ArrowDown size={18} strokeWidth={2} color={t.fg} />
-                          </Pressable>
-                        </View>
-                      </>
-                    ) : null}
+                          {topic.title}
+                        </Text>
+                        <Text
+                          style={[
+                            TYPE.label,
+                            {
+                              color: isDone
+                                ? t.actionText
+                                : prog.doneSubtopics > 0
+                                  ? t.nowText
+                                  : t.inkMuted,
+                              marginTop: 4,
+                            },
+                          ]}
+                        >
+                          {statusText}
+                        </Text>
+                      </View>
+                      <ChevronRight size={18} strokeWidth={2} color={t.inkMuted} />
+                    </Pressable>
                   </View>
+
+                  {editMode ? (
+                    <View style={styles.topicActions}>
+                      <Pressable
+                        onPress={() =>
+                          setTopicEditorState({
+                            visible: true,
+                            mode: 'EDIT',
+                            defaultSubject: topic.subject,
+                            topic,
+                            isDelta: false,
+                          })
+                        }
+                        hitSlop={6}
+                      >
+                        <Text style={[TYPE.label, { color: t.fg }]}>EDIT</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          addTopicToDay({
+                            dayIndex: selectedDayIndex,
+                            topicId: topic.id,
+                            mins: Math.round(Math.max(30, (topic.est_hours || 1) * 30)),
+                          });
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+                            () => undefined,
+                          );
+                        }}
+                        hitSlop={6}
+                      >
+                        <Text style={[TYPE.label, { color: t.actionText }]}>
+                          + DAY {selectedDayIndex}
+                        </Text>
+                      </Pressable>
+                      <View style={styles.reorderBtns}>
+                        <Pressable
+                          onPress={() => reorderTopicPriority(topic.id, 'UP')}
+                          accessibilityLabel={`Move ${topic.title} up`}
+                          style={styles.iconHit48}
+                        >
+                          <ArrowUp size={18} strokeWidth={2} color={t.fg} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => reorderTopicPriority(topic.id, 'DOWN')}
+                          accessibilityLabel={`Move ${topic.title} down`}
+                          style={styles.iconHit48}
+                        >
+                          <ArrowDown size={18} strokeWidth={2} color={t.fg} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               </View>
             );
@@ -637,6 +557,21 @@ export default function SubjectDetailRoute() {
         isDeltaInitial={topicEditorState.isDelta}
         onClose={() => setTopicEditorState((prev) => ({ ...prev, visible: false }))}
       />
+
+      <UnitReaderModal
+        visible={activeUnitTopic !== null}
+        topic={activeUnitTopic}
+        onEditTopic={(tp) =>
+          setTopicEditorState({
+            visible: true,
+            mode: 'EDIT',
+            defaultSubject: tp.subject,
+            topic: tp,
+            isDelta: false,
+          })
+        }
+        onClose={() => setActiveUnitId(null)}
+      />
     </View>
   );
 }
@@ -702,6 +637,13 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  unitOpenHit: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 36,
   },
   subList: { paddingLeft: 42, gap: 4 },
   subRow: {
