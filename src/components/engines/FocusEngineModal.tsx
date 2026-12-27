@@ -864,7 +864,13 @@ export function FocusEngineModal({
                   />
                 ) : null}
                 <OutlineButton
-                  label={activeBlock ? 'Done' : 'Finish'}
+                  label={
+                    activeBlock
+                      ? activeBlock.block_kind === 'REVISION'
+                        ? 'Mark reviewed'
+                        : 'Done'
+                      : 'Finish'
+                  }
                   variant="action"
                   height={50}
                   icon={<Check size={16} strokeWidth={2.4} color={t.actionText} />}

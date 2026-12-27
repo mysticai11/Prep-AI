@@ -75,6 +75,7 @@ export function SwissSwipeBlock({
   const isNext = variant === 'next';
   const isDone = variant === 'done' || block.status === 'DONE';
   const isRevision = block.block_kind === 'REVISION';
+  const showChecklist = !isRevision && subtopics.length > 0;
   const doneSet = useMemo(() => new Set(subtopicsDone), [subtopicsDone]);
   const doneSubCount = subtopics.filter((s) => doneSet.has(s)).length;
 
@@ -85,7 +86,7 @@ export function SwissSwipeBlock({
   const scaledMinHeight =
     scaleHeight && !isDone ? computeProportionalBlockHeight(block.mins) : undefined;
 
-  const a11yRowLabel = `${isNext ? 'Next up. ' : isDone ? 'Completed. ' : ''}${block.subject}, ${block.mins} minutes. ${cleanTitle}${subtopics.length > 0 ? `. ${doneSubCount} of ${subtopics.length} subtopics done` : ''}`;
+  const a11yRowLabel = `${isNext ? 'Next up. ' : isDone ? 'Completed. ' : ''}${block.subject}, ${block.mins} minutes. ${cleanTitle}${showChecklist ? `. ${doneSubCount} of ${subtopics.length} subtopics done` : ''}`;
 
   const fireThresholdHaptic = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
@@ -253,7 +254,7 @@ export function SwissSwipeBlock({
                   {isRevision ? 'REVIEW · ' : ''}
                   {block.subject}
                 </Text>
-                {subtopics.length > 0 ? (
+                {showChecklist ? (
                   <Pressable
                     onPress={() => {
                       Haptics.selectionAsync().catch(() => undefined);
@@ -286,7 +287,7 @@ export function SwissSwipeBlock({
             </View>
           </View>
 
-          {expanded && subtopics.length > 0 ? (
+          {expanded && showChecklist ? (
             <View style={[styles.nextSubList, { borderTopColor: 'rgba(255,255,255,0.24)' }]}>
               {subtopics.map((st) => {
                 const checked = doneSet.has(st);
@@ -347,16 +348,22 @@ export function SwissSwipeBlock({
               onPress={measureAndToggleDone}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: false }}
-              accessibilityLabel={`Mark ${cleanTitle} done`}
+              accessibilityLabel={isRevision ? `Mark ${cleanTitle} reviewed` : `Mark ${cleanTitle} done`}
               style={({ pressed }) => [
                 styles.nextDoneBtn,
+                isRevision ? { width: 'auto', paddingHorizontal: 14, flexDirection: 'row', gap: 6 } : null,
                 {
                   borderColor: t.onFill,
                   backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
                 },
               ]}
             >
-              <Check size={22} strokeWidth={2.6} color={t.onFill} />
+              <Check size={20} strokeWidth={2.6} color={t.onFill} />
+              {isRevision ? (
+                <Text style={[TYPE.label, { color: t.onFill, fontSize: 11.5 }]}>
+                  Mark reviewed
+                </Text>
+              ) : null}
             </Pressable>
           </View>
 
@@ -534,7 +541,7 @@ export function SwissSwipeBlock({
                     {block.subject}
                     {block.pushed_from_day && !isRevision ? ` · D${block.pushed_from_day}` : ''}
                   </Text>
-                  {subtopics.length > 0 ? (
+                  {showChecklist ? (
                     <View style={styles.chipInline}>
                       <Text style={[TYPE.label, { color: t.actionText, fontSize: 11, lineHeight: 14 }]}>
                         {doneSubCount}/{subtopics.length}
@@ -569,7 +576,7 @@ export function SwissSwipeBlock({
 
             {expanded ? (
               <View style={[styles.expandedArea, { borderTopColor: t.hairline }]}>
-                {subtopics.length > 0 ? (
+                {showChecklist ? (
                   <View style={styles.subList}>
                     {subtopics.map((st) => {
                       const checked = doneSet.has(st);
@@ -616,6 +623,18 @@ export function SwissSwipeBlock({
                 ) : null}
 
                 <View style={styles.expandedActions}>
+                  {isRevision ? (
+                    <Pressable
+                      onPress={measureAndToggleDone}
+                      style={({ pressed }) => [
+                        styles.inlineAction,
+                        pressed ? { backgroundColor: t.plane } : null,
+                      ]}
+                    >
+                      <Check size={14} strokeWidth={2.4} color={t.actionText} />
+                      <Text style={[TYPE.label, { color: t.actionText }]}>MARK REVIEWED</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     onPress={measureAndStart}
                     style={({ pressed }) => [
