@@ -556,9 +556,11 @@ export function StudyBlockEditorSheet({
               deleteStudyBlock(block.id);
               onClose();
             }}
-            style={[styles.outlineBtn, { borderColor: t.rose }]}
+            accessibilityRole="button"
+            accessibilityLabel="Delete session"
+            style={[styles.outlineBtn, { borderColor: t.nowFill }]}
           >
-            <Text style={[styles.segText, { color: t.rose }]}>Delete Block</Text>
+            <Text style={[styles.segText, { color: t.nowText }]}>Delete Session</Text>
           </Pressable>
         ) : null}
       </View>

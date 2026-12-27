@@ -189,6 +189,8 @@ interface ExamStoreState {
     | { kind: 'PUSH'; blockId: string; prevDay: number }
     | { kind: 'TICK_BLOCK'; blockId: string }
     | { kind: 'TICK_TOPIC'; topicId: string }
+    | { kind: 'DELETE_BLOCK'; block: DbStudyBlockRow }
+    | { kind: 'RESPREAD_PLAN'; workspaceId: string; prevBlocks: DbStudyBlockRow[] }
     | null;
   toastMessage: string | null;
 
@@ -1599,6 +1601,23 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       } else {
         set({ toastUndo: null, toastMessage: null });
       }
+    } else if (action.kind === 'DELETE_BLOCK') {
+      insertStudyBlockRow(action.block);
+      set({
+        studyBlocks: [...s.studyBlocks.filter((b) => b.id !== action.block.id), action.block],
+        toastUndo: null,
+        toastMessage: 'Session restored.',
+      });
+    } else if (action.kind === 'RESPREAD_PLAN') {
+      upsertStudyBlocksForWorkspace(action.workspaceId, action.prevBlocks);
+      set({
+        studyBlocks: [
+          ...s.studyBlocks.filter((b) => b.workspace_id !== action.workspaceId),
+          ...action.prevBlocks,
+        ],
+        toastUndo: null,
+        toastMessage: 'Previous schedule restored.',
+      });
     }
   },
 
@@ -2292,10 +2311,12 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   deleteStudyBlock: (blockId) => {
     const s = get();
+    const target = s.studyBlocks.find((b) => b.id === blockId);
     deleteStudyBlockRow(blockId);
     set({
       studyBlocks: s.studyBlocks.filter((b) => b.id !== blockId),
-      toastMessage: 'Removed study block.',
+      toastUndo: target ? { kind: 'DELETE_BLOCK', block: target } : null,
+      toastMessage: 'Session deleted.',
     });
   },
 
