@@ -109,6 +109,14 @@ export function CbtPyqMockModal({
 
   const totalBudgetRef = useRef(1800);
   const autoSubmittedRef = useRef(false);
+  const submitTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const tid of submitTimersRef.current) clearTimeout(tid);
+      submitTimersRef.current = [];
+    };
+  }, []);
 
   const confirmExit = useCallback(() => {
     if (phase !== 'RUNNING') {
@@ -194,7 +202,7 @@ export function CbtPyqMockModal({
     const id = setInterval(() => {
       setGlobalSecLeft((s) => {
         if (s <= 1) {
-          setTimeout(() => handleSubmit(), 0);
+          submitTimersRef.current.push(setTimeout(() => handleSubmit(), 0));
           return 0;
         }
         return s - 1;
@@ -211,7 +219,7 @@ export function CbtPyqMockModal({
                 setCurIdx(nextIdx);
                 return sectionLocks[deck[nextIdx].subject] ?? 900;
               } else {
-                setTimeout(() => handleSubmit(), 0);
+                submitTimersRef.current.push(setTimeout(() => handleSubmit(), 0));
               }
             }
             return 0;

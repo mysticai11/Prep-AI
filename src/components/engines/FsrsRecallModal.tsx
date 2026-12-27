@@ -28,6 +28,7 @@ export function FsrsRecallModal({
   const [mode, setMode] = useState<'DUE' | 'HYPER' | 'SAFE_CRAM'>('DUE');
   const [cramIdx, setCramIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
+  const [failedPhotoUris, setFailedPhotoUris] = useState<Record<string, boolean>>({});
 
   const queue = useMemo(() => {
     const now = Date.now();
@@ -147,7 +148,22 @@ export function FsrsRecallModal({
               </View>
               <Text style={[styles.prompt, { color: t.text }]}>{card.prompt}</Text>
               {card.photo_uri ? (
-                <Image source={{ uri: card.photo_uri }} style={styles.photo} resizeMode="contain" />
+                failedPhotoUris[card.photo_uri] ? (
+                  <View style={[styles.photo, { justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: t.line }]}>
+                    <Text style={[SWISS_TYPE.meta, { color: t.muted }]}>Photo unavailable</Text>
+                  </View>
+                ) : (
+                  <Image
+                    source={{ uri: card.photo_uri }}
+                    style={styles.photo}
+                    resizeMode="contain"
+                    onError={() => {
+                      if (card.photo_uri) {
+                        setFailedPhotoUris((prev) => ({ ...prev, [card.photo_uri!]: true }));
+                      }
+                    }}
+                  />
+                )
               ) : null}
 
               {!revealed ? (

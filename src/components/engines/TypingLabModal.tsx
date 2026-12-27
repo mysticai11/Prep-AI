@@ -50,6 +50,7 @@ export function TypingLabModal({
   const [screenshotUri, setScreenshotUri] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [failedUris, setFailedUris] = useState<Record<string, boolean>>({});
 
   const sortedHistory = useMemo(
     () => [...typingSessions].sort((a, b) => b.taken_at - a.taken_at),
@@ -305,11 +306,18 @@ export function TypingLabModal({
               {screenshotUri ? (
                 <View style={styles.shotPreviewWrap}>
                   <Pressable onPress={() => setPreviewUri(screenshotUri)}>
-                    <Image
-                      source={{ uri: screenshotUri }}
-                      style={[styles.shotPreview, { borderColor: t.rule }]}
-                      resizeMode="cover"
-                    />
+                    {failedUris[screenshotUri] ? (
+                      <View style={[styles.shotPreview, { borderColor: t.rule, alignItems: 'center', justifyContent: 'center' }]}>
+                        <Text style={[TYPE.meta, { color: t.inkMuted }]}>Screenshot unavailable</Text>
+                      </View>
+                    ) : (
+                      <Image
+                        source={{ uri: screenshotUri }}
+                        style={[styles.shotPreview, { borderColor: t.rule }]}
+                        resizeMode="cover"
+                        onError={() => setFailedUris((prev) => ({ ...prev, [screenshotUri]: true }))}
+                      />
+                    )}
                   </Pressable>
                   <Pressable
                     onPress={() => setScreenshotUri(null)}
@@ -372,11 +380,20 @@ export function TypingLabModal({
                         accessibilityRole="button"
                         accessibilityLabel="View saved typing screenshot"
                       >
-                        <Image
-                          source={{ uri: row.screenshot_uri }}
-                          style={[styles.histThumb, { borderColor: t.rule }]}
-                          resizeMode="cover"
-                        />
+                        {failedUris[row.screenshot_uri] ? (
+                          <View style={[styles.histThumb, { borderColor: t.rule, alignItems: 'center', justifyContent: 'center' }]}>
+                            <Text style={[TYPE.meta, { color: t.inkMuted, fontSize: 10, textAlign: 'center' }]}>N/A</Text>
+                          </View>
+                        ) : (
+                          <Image
+                            source={{ uri: row.screenshot_uri }}
+                            style={[styles.histThumb, { borderColor: t.rule }]}
+                            resizeMode="cover"
+                            onError={() =>
+                              setFailedUris((prev) => ({ ...prev, [row.screenshot_uri!]: true }))
+                            }
+                          />
+                        )}
                       </Pressable>
                     ) : null}
                   </View>
@@ -406,11 +423,18 @@ export function TypingLabModal({
             </Pressable>
           </View>
           {previewUri ? (
-            <Image
-              source={{ uri: previewUri }}
-              style={styles.previewImage}
-              resizeMode="contain"
-            />
+            failedUris[previewUri] ? (
+              <View style={[styles.previewImage, { alignItems: 'center', justifyContent: 'center' }]}>
+                <Text style={[TYPE.body, { color: AMOLED_SWISS.fg }]}>Screenshot unavailable</Text>
+              </View>
+            ) : (
+              <Image
+                source={{ uri: previewUri }}
+                style={styles.previewImage}
+                resizeMode="contain"
+                onError={() => setFailedUris((prev) => ({ ...prev, [previewUri]: true }))}
+              />
+            )
           ) : null}
         </SafeAreaView>
       </Modal>

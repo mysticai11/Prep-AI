@@ -32,3 +32,9 @@ trigger: always_on
 ## Report after every phase (docs/reports/phase-N.md)
 1. Files changed  2. Commands run + output  3. Screenshots if UI changed
 4. Not verified  5. Risks  6. Questions for the owner
+
+## Nursing & Device Guardrails (learned)
+- In B.Sc. Nursing, progress counts **points** (subtopics), never whole units. Partial units appear in both Covered (showing only done points) and Remaining (showing only undone points).
+- Never assume default marks or attendance (e.g., 85%) on unsaved Internals rows; show `No marks yet` and `—` with neutral ink.
+- On Windows PowerShell 5.1, double-quote paths containing `(tabs)` (e.g., `"src/app/(tabs)/index.tsx"`).
+- Report the `kuon_phone` SwiftShader/D3D11 crash honestly instead of looping retries.

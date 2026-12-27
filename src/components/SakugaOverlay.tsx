@@ -16,6 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { MangaHalftoneBand } from './manga/MangaPrimitives';
 import { useSakugaStore } from '../stores/useSakugaStore';
+import { useTokens } from '../theme/ThemeProvider';
 import { FONTS, MOTION, RADIUS } from '../theme/tokens';
 
 const SPEEDLINE_COUNT = 28;
@@ -25,6 +26,7 @@ const SPEEDLINE_COUNT = 28;
  * Upgraded v7: double-bordered Japanese hanko seal + Skia halftone band + 3-frame cel speedlines.
  */
 export function SakugaOverlay() {
+  const t = useTokens();
   const { width, height } = useWindowDimensions();
   const lastEvent = useSakugaStore((s) => s.lastEvent);
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
@@ -76,7 +78,7 @@ export function SakugaOverlay() {
       lastEvent.kind === 'DAY_CLEARED'
         ? `DAY ${lastEvent.dayNumber} CLEARED`
         : 'MOCK LOGGED';
-    const color = lastEvent.kind === 'DAY_CLEARED' ? '#2B3FCB' : '#B4265A';
+    const color = lastEvent.kind === 'DAY_CLEARED' ? t.actionFill : t.nowFill;
 
     setChopState({ text: label, color, speedFrame: 0 });
     stampScale.value = 1.4;
@@ -94,7 +96,7 @@ export function SakugaOverlay() {
     schedule(() => setChopState({ text: label, color, speedFrame: 2 }), MOTION.twosMs * 2);
     schedule(() => setChopState({ text: label, color, speedFrame: -1 }), MOTION.twosMs * 3);
     schedule(() => setChopState(null), MOTION.chopInMs + MOTION.chopHoldMs + 180);
-  }, [lastEvent, isSuppressed, stampOpacity, stampScale]);
+  }, [lastEvent, isSuppressed, stampOpacity, stampScale, t.actionFill, t.nowFill]);
 
   const cx = width / 2;
   const cy = height / 2;
@@ -146,15 +148,15 @@ export function SakugaOverlay() {
         <Animated.View
           style={[
             styles.stampOuter,
-            { backgroundColor: chopState.color, borderColor: '#FFFFFF' },
+            { backgroundColor: chopState.color, borderColor: t.onFill },
             stampAnimStyle,
           ]}
         >
-          <View style={styles.stampInner}>
-            <Text style={styles.stampEyebrow}>KUON · SEALED</Text>
-            <Text style={styles.stampText}>{chopState.text}</Text>
+          <View style={[styles.stampInner, { borderColor: t.onFill }]}>
+            <Text style={[styles.stampEyebrow, { color: t.onFill, opacity: 0.88 }]}>KUON · SEALED</Text>
+            <Text style={[styles.stampText, { color: t.onFill }]}>{chopState.text}</Text>
             <MangaHalftoneBand
-              color="#FFFFFF"
+              color={t.onFill}
               height={10}
               rows={2}
               pitch={8}
@@ -193,7 +195,6 @@ const styles = StyleSheet.create({
   },
   stampInner: {
     borderWidth: 1.5,
-    borderColor: '#FFFFFF',
     paddingHorizontal: 22,
     paddingTop: 8,
     paddingBottom: 6,
@@ -204,14 +205,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 10,
     letterSpacing: 1.8,
-    color: 'rgba(255,255,255,0.88)',
     marginBottom: 2,
   },
   stampText: {
     fontFamily: FONTS.condensed,
     fontSize: 34,
     letterSpacing: 1.8,
-    color: '#FFFFFF',
   },
   stampTone: {
     marginTop: 4,
