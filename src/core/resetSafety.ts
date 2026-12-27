@@ -75,6 +75,7 @@ export interface GroupableStudyPlan {
   id: string;
   workspace_id: string;
   name: string;
+  start_date?: string | null;
   target_date: string;
 }
 

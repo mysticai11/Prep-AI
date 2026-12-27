@@ -115,10 +115,11 @@ export default function PlanScreen() {
 
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
   const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
+  const setWorkspaceStartDate = useExamStore((s) => s.setWorkspaceStartDate);
   const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
   const respreadRemainingPlan = useExamStore((s) => s.respreadRemainingPlan);
-  const changeStudyPlanDate = useExamStore((s) => s.changeStudyPlanDate);
+  const changeStudyPlanDates = useExamStore((s) => s.changeStudyPlanDates);
   const removeStudyPlan = useExamStore((s) => s.removeStudyPlan);
   const removePendingSessionGroup = useExamStore((s) => s.removePendingSessionGroup);
 
@@ -126,6 +127,8 @@ export default function PlanScreen() {
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
+  const [showStartDateSheet, setShowStartDateSheet] = useState(false);
+  const [wsStartDraft, setWsStartDraft] = useState('');
   const [showPlanMenu, setShowPlanMenu] = useState(false);
   const openExamSheet = useModalHostStore((s) => s.openExamSheet);
   const openAddStudy = useModalHostStore((s) => s.openAddStudy);
@@ -134,9 +137,10 @@ export default function PlanScreen() {
   const [respreadDaysDraft, setRespreadDaysDraft] = useState('30');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
   const [changeDatePlanId, setChangeDatePlanId] = useState<string | null>(null);
+  const [changeStartDraft, setChangeStartDraft] = useState<string>('');
   const [changeDateDraft, setChangeDateDraft] = useState<string>('');
   const [activePlanMenu, setActivePlanMenu] = useState<
-    | { kind: 'PLAN'; id: string; name: string; targetDate: string }
+    | { kind: 'PLAN'; id: string; name: string; startDate: string; targetDate: string }
     | { kind: 'GROUP'; label: string; blockIds: string[] }
     | null
   >(null);
@@ -309,6 +313,20 @@ export default function PlanScreen() {
                     : 'No points scheduled yet'
                 : `${audit.doneTopics} of ${audit.totalTopics} done · Est. ${finishDateLabel}`}
           </Text>
+          <Pressable
+            onPress={() => {
+              setWsStartDraft(ws?.start_date ?? todayIso);
+              setShowStartDateSheet(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Change plan start date"
+            hitSlop={6}
+            style={{ alignSelf: 'flex-start', marginTop: 4 }}
+          >
+            <Text style={[TYPE.label, { color: t.actionText, fontSize: 11, textDecorationLine: 'underline' }]}>
+              Starts {formatFriendlyDate(ws?.start_date ?? todayIso)} · Change
+            </Text>
+          </Pressable>
         </View>
         <Pressable
           onPress={() => setShowPlanMenu(true)}
@@ -410,6 +428,7 @@ export default function PlanScreen() {
                         kind: 'PLAN',
                         id: p.id,
                         name: p.name,
+                        startDate: p.start_date ?? todayIso,
                         targetDate: p.target_date,
                       })
                     }
@@ -700,11 +719,12 @@ export default function PlanScreen() {
         <View style={{ gap: 10 }}>
           {activePlanMenu?.kind === 'PLAN' ? (
             <OutlineButton
-              label="Change date"
+              label="Edit start & finish dates"
               icon={<Calendar size={16} strokeWidth={2} color={t.fg} />}
               onPress={() => {
                 const target = activePlanMenu;
                 setActivePlanMenu(null);
+                setChangeStartDraft(target.startDate || todayIso);
                 setChangeDateDraft(target.targetDate >= todayIso ? target.targetDate : todayIso);
                 setChangeDatePlanId(target.id);
               }}
@@ -869,26 +889,75 @@ export default function PlanScreen() {
       </Sheet>
 
       <Sheet
+        visible={showStartDateSheet}
+        title="PLAN START DATE"
+        subtitle="Shifts Day 1 cleanly. All DONE logs stay intact."
+        onClose={() => setShowStartDateSheet(false)}
+      >
+        <ScrollView contentContainerStyle={styles.sheetBody}>
+          <SimpleCalendarPicker
+            selectedDate={wsStartDraft || todayIso}
+            minDate={addDays(todayIso, -180)}
+            onSelectDate={(iso) => setWsStartDraft(iso)}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <OutlineButton
+              label="Today"
+              onPress={() => setWsStartDraft(todayIso)}
+              style={{ minWidth: 92 }}
+            />
+            <PrimaryButton
+              label={`Start ${formatFriendlyDate(wsStartDraft || todayIso)}`}
+              onPress={() => {
+                setWorkspaceStartDate(wsStartDraft || todayIso);
+                setShowStartDateSheet(false);
+              }}
+              style={styles.flex1}
+            />
+          </View>
+        </ScrollView>
+      </Sheet>
+
+      <Sheet
         visible={changeDatePlanId !== null}
-        title="CHANGE TARGET DATE"
+        title="EDIT PLAN DATES"
         onClose={() => setChangeDatePlanId(null)}
       >
-        <View style={styles.sheetBody}>
+        <ScrollView contentContainerStyle={styles.sheetBody}>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>
+            START DATE · {formatFriendlyDate(changeStartDraft || todayIso)}
+          </Text>
+          <SimpleCalendarPicker
+            selectedDate={changeStartDraft || todayIso}
+            minDate={addDays(todayIso, -180)}
+            onSelectDate={(iso) => {
+              setChangeStartDraft(iso);
+              if (changeDateDraft && changeDateDraft < iso) setChangeDateDraft(iso);
+            }}
+          />
+          <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 8 }]}>
+            FINISH DATE · {formatFriendlyDate(changeDateDraft || todayIso)}
+          </Text>
           <SimpleCalendarPicker
             selectedDate={changeDateDraft || todayIso}
-            minDate={todayIso}
+            minDate={changeStartDraft || todayIso}
             onSelectDate={(iso) => setChangeDateDraft(iso)}
           />
           <PrimaryButton
-            label={`Finish by ${formatFriendlyDate(changeDateDraft || todayIso)}`}
+            label={`Save (${formatFriendlyDate(changeStartDraft || todayIso)} → ${formatFriendlyDate(changeDateDraft || todayIso)})`}
             onPress={() => {
               if (changeDatePlanId && changeDateDraft) {
-                changeStudyPlanDate(changeDatePlanId, changeDateDraft);
+                const startIso = changeStartDraft || todayIso;
+                changeStudyPlanDates(
+                  changeDatePlanId,
+                  startIso,
+                  changeDateDraft >= startIso ? changeDateDraft : startIso,
+                );
               }
               setChangeDatePlanId(null);
             }}
           />
-        </View>
+        </ScrollView>
       </Sheet>
 
       <Sheet

@@ -99,6 +99,8 @@ export function MicroTargetSearchModal({
   const [includeDoneAsRevision, setIncludeDoneAsRevision] = useState(false);
 
   const [planName, setPlanName] = useState('');
+  const [startDateIso, setStartDateIso] = useState<string>(todayIso);
+  const [showStartCalendar, setShowStartCalendar] = useState(false);
   const [targetDateIso, setTargetDateIso] = useState<string>(addDays(todayIso, 6));
   const [showCalendar, setShowCalendar] = useState(false);
   const [studyWeekdays, setStudyWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
@@ -136,6 +138,8 @@ export function MicroTargetSearchModal({
     if (!visible) return;
     setQuery('');
     setShowCalendar(false);
+    setShowStartCalendar(false);
+    setStartDateIso(todayIso);
     setIncludeDoneAsRevision(false);
     setTargetDateIso(
       initialTargetDateIso && initialTargetDateIso >= todayIso
@@ -226,14 +230,14 @@ export function MicroTargetSearchModal({
     () =>
       buildPointStudyPlan({
         items: selectedPointsList,
-        startDateIso: todayIso,
+        startDateIso,
         targetDateIso,
         startDayIndex: todayDayIndex,
         studyWeekdays,
         minsPerPoint,
         subjectOrder,
       }),
-    [selectedPointsList, todayIso, targetDateIso, todayDayIndex, studyWeekdays, minsPerPoint, subjectOrder],
+    [selectedPointsList, startDateIso, targetDateIso, todayDayIndex, studyWeekdays, minsPerPoint, subjectOrder],
   );
 
   const resetAndClose = () => {
@@ -355,6 +359,7 @@ export function MicroTargetSearchModal({
         : `${chosenSubjectsList.length || 1} Subjects Plan`;
     createStudyPlan({
       name: planName.trim() || defaultName,
+      startDateIso,
       targetDateIso,
       studyWeekdays,
       minsPerPoint,
@@ -691,6 +696,68 @@ export function MicroTargetSearchModal({
                   { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
                 ]}
               />
+            </View>
+
+            <View style={styles.field}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                START DATE · {formatFriendlyDate(startDateIso)}
+              </Text>
+              <View style={styles.chipRow}>
+                {[
+                  { label: 'Today', iso: todayIso },
+                  { label: 'Tomorrow', iso: addDays(todayIso, 1) },
+                ].map((p) => {
+                  const active = !showStartCalendar && startDateIso === p.iso;
+                  return (
+                    <Pressable
+                      key={p.label}
+                      onPress={() => {
+                        setShowStartCalendar(false);
+                        setStartDateIso(p.iso);
+                        if (targetDateIso < p.iso) setTargetDateIso(p.iso);
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.chip,
+                        {
+                          borderColor: active ? t.actionFill : t.controlOutline,
+                          backgroundColor: active ? t.actionFill : t.bg,
+                        },
+                      ]}
+                    >
+                      <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => setShowStartCalendar((v) => !v)}
+                  accessibilityRole="button"
+                  style={[
+                    styles.chip,
+                    {
+                      borderColor: showStartCalendar ? t.actionFill : t.controlOutline,
+                      backgroundColor: showStartCalendar ? t.plane : t.bg,
+                    },
+                  ]}
+                >
+                  <Text style={[TYPE.label, { color: t.actionText }]}>
+                    {showStartCalendar ? 'Close' : 'Pick date'}
+                  </Text>
+                </Pressable>
+              </View>
+              {showStartCalendar ? (
+                <SimpleCalendarPicker
+                  selectedDate={startDateIso}
+                  minDate={addDays(todayIso, -180)}
+                  onSelectDate={(iso) => {
+                    setStartDateIso(iso);
+                    if (targetDateIso < iso) setTargetDateIso(iso);
+                    setShowStartCalendar(false);
+                  }}
+                />
+              ) : null}
             </View>
 
             <View style={styles.field}>

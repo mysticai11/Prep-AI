@@ -135,6 +135,8 @@ export function SetupWizardModal({
   const [dailyMinutes, setDailyMinutes] = useState(240);
   const [studyDaysPerWeek, setStudyDaysPerWeek] = useState<5 | 6 | 7>(6);
   const [totalDays, setTotalDays] = useState(90);
+  const [startDateIso, setStartDateIso] = useState<string>(todayIso);
+  const [showStartCal, setShowStartCal] = useState(false);
 
   const existingHybridWs = useMemo(
     () => workspaces.find((w) => w.id === 'tri_exam_hybrid') ?? null,
@@ -183,6 +185,12 @@ export function SetupWizardModal({
       setDailyMinutes(p.dailyMinutes);
       setStudyDaysPerWeek(p.studyDaysPerWeek);
       setTotalDays(p.totalPlannedDays);
+      setStartDateIso(
+        existingHybridWs.start_date && /^\d{4}-\d{2}-\d{2}$/.test(existingHybridWs.start_date)
+          ? existingHybridWs.start_date
+          : todayIso,
+      );
+      setShowStartCal(false);
     }
   }, [visible, existingHybridWs]);
 
@@ -290,7 +298,7 @@ export function SetupWizardModal({
         lockedExamIds: selectedExams,
         examDates,
         manualExamOrder,
-        todayIso,
+        todayIso: startDateIso,
         topics: TRI_EXAM_TOPICS,
         selectedTopicIds: scopeMode === 'SLICE' ? selectedSliceIds : null,
         totalDays,
@@ -305,7 +313,7 @@ export function SetupWizardModal({
       selectedExams,
       examDates,
       manualExamOrder,
-      todayIso,
+      startDateIso,
       scopeMode,
       selectedSliceIds,
       totalDays,
@@ -352,6 +360,7 @@ export function SetupWizardModal({
       dailyMinutes,
       studyDaysPerWeek,
       totalDays,
+      startDateIso,
       selectedTopicIds: scopeMode === 'SLICE' ? selectedSliceIds : null,
     });
     onClose();
@@ -908,6 +917,74 @@ export function SetupWizardModal({
 
             {step === 4 ? (
               <View style={styles.sectionGap}>
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                  START DATE ·{' '}
+                  <Text style={{ color: t.actionText }}>{formatFriendlyDate(startDateIso)}</Text>
+                </Text>
+                <View style={styles.chipWrap}>
+                  {(() => {
+                    const tomorrowIso = addDays(todayIso, 1);
+                    const dow = new Date(`${todayIso}T12:00:00`).getDay();
+                    const daysToMon = dow === 1 ? 7 : (8 - dow) % 7;
+                    const nextMonIso = addDays(todayIso, daysToMon);
+                    return [
+                      { label: 'TODAY', iso: todayIso },
+                      { label: 'TOMORROW', iso: tomorrowIso },
+                      { label: 'NEXT MON', iso: nextMonIso },
+                    ].map((opt) => {
+                      const active = !showStartCal && startDateIso === opt.iso;
+                      return (
+                        <Pressable
+                          key={opt.label}
+                          onPress={() => {
+                            setShowStartCal(false);
+                            setStartDateIso(opt.iso);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Start plan ${opt.label.toLowerCase()}`}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: active ? t.actionFill : t.controlOutline,
+                              backgroundColor: active ? t.actionFill : t.bg,
+                            },
+                          ]}
+                        >
+                          <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    });
+                  })()}
+                  <Pressable
+                    onPress={() => setShowStartCal((v) => !v)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Pick custom start date"
+                    style={[
+                      styles.chip,
+                      {
+                        borderColor: showStartCal ? t.actionFill : t.controlOutline,
+                        backgroundColor: showStartCal ? t.plane : t.bg,
+                      },
+                    ]}
+                  >
+                    <Text style={[TYPE.label, { color: t.actionText }]}>
+                      {showStartCal ? 'CLOSE' : 'PICK DATE'}
+                    </Text>
+                  </Pressable>
+                </View>
+                {showStartCal ? (
+                  <SimpleCalendarPicker
+                    selectedDate={startDateIso}
+                    minDate={addDays(todayIso, -180)}
+                    onSelectDate={(iso) => {
+                      setStartDateIso(iso);
+                      setShowStartCal(false);
+                    }}
+                  />
+                ) : null}
+
                 <Text style={[TYPE.label, { color: t.inkMuted }]}>DAILY BUDGET</Text>
                 <View style={styles.chipWrap}>
                   {DAILY_MINS_CHIPS.map((m) => {
