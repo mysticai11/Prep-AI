@@ -15,6 +15,7 @@ import {
   Calendar,
   Check,
   ChevronRight,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -121,7 +122,9 @@ export default function PlanScreen() {
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
   const [showExamSheet, setShowExamSheet] = useState(false);
+  const [showPlanMenu, setShowPlanMenu] = useState(false);
   const [examDateDraft, setExamDateDraft] = useState('');
+  const [examDateError, setExamDateError] = useState<string | null>(null);
   const [respreadDaysDraft, setRespreadDaysDraft] = useState('30');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
   const [changeDatePlanId, setChangeDatePlanId] = useState<string | null>(null);
@@ -228,14 +231,16 @@ export default function PlanScreen() {
   const handleSaveExamDate = () => {
     const clean = examDateDraft.trim();
     if (!clean) {
+      setExamDateError(null);
       setWorkspaceExamDate(null);
       setShowTargetSheet(false);
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
-      showKuonAlert('Invalid date', 'Use YYYY-MM-DD (example: 2027-02-24).');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean) || clean < todayIso) {
+      setExamDateError('Choose today or a future date.');
       return;
     }
+    setExamDateError(null);
     setWorkspaceExamDate(clean);
     setShowTargetSheet(false);
   };
@@ -262,27 +267,24 @@ export default function PlanScreen() {
           >
             {audit.daysDeltaVsExam !== null
               ? audit.daysDeltaVsExam >= 0
-                ? `${audit.daysDeltaVsExam}D AHEAD · EST. ${finishDateLabel}`
-                : `${Math.abs(audit.daysDeltaVsExam)}D BEHIND · EST. ${finishDateLabel}`
-              : `${audit.doneTopics}/${audit.totalTopics} DONE · EST. ${finishDateLabel}`}
+                ? `Finishes ${audit.daysDeltaVsExam} day${audit.daysDeltaVsExam === 1 ? '' : 's'} before your exam`
+                : `Finishes ${Math.abs(audit.daysDeltaVsExam)} day${Math.abs(audit.daysDeltaVsExam) === 1 ? '' : 's'} after your exam`
+              : `${audit.doneTopics} of ${audit.totalTopics} done · Est. ${finishDateLabel}`}
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <OutlineButton
-            label="Sheet"
-            height={40}
-            onPress={() => setShowExamSheet(true)}
-          />
-          <OutlineButton
-            label={ws?.exam_date ?? 'SET DATE'}
-            height={40}
-            icon={<Calendar size={15} strokeWidth={2} color={t.fg} />}
-            onPress={() => {
-              setExamDateDraft(ws?.exam_date ?? '');
-              setShowTargetSheet(true);
-            }}
-          />
-        </View>
+        <Pressable
+          onPress={() => setShowPlanMenu(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Plan options"
+          style={{
+            width: GRID.touchMin,
+            height: GRID.touchMin,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <MoreHorizontal size={22} strokeWidth={2} color={t.fg} />
+        </Pressable>
       </View>
 
       {/* Tomorrow | This Week Horizon Strip */}
@@ -426,44 +428,6 @@ export default function PlanScreen() {
           </View>
         );
       })()}
-
-      {/* Single-Band Coverage Audit Trigger */}
-      <Pressable
-        onPress={() => setShowAuditSheet(true)}
-        style={[
-          styles.coverageBand,
-          { backgroundColor: t.plane, borderBottomColor: t.hairline },
-        ]}
-      >
-        <View style={styles.coverageNumCol}>
-          <Text style={[TYPE.numeral, { color: t.actionText, fontSize: 28, lineHeight: 30 }]}>
-            {audit.scheduledCount}
-          </Text>
-          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10, lineHeight: 12 }]}>
-            /{audit.totalTopics}
-          </Text>
-        </View>
-        <View style={[styles.coverageRule, { backgroundColor: t.hairline }]} />
-        <View style={styles.flex1}>
-          <Text style={[TYPE.body, { color: t.fg }]}>
-            {audit.doneTopics}/{audit.totalTopics} done · Est. {finishDateLabel}
-          </Text>
-          <View style={styles.coverageSubRow}>
-            {audit.isVerifiedByUser ? (
-              <ShieldCheck size={14} strokeWidth={2} color={t.actionText} />
-            ) : (
-              <ShieldAlert size={14} strokeWidth={2} color={t.nowText} />
-            )}
-            <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 11 }]}>
-              {audit.isVerifiedByUser ? 'VERIFIED' : 'STARTER DRAFT'}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.auditTrigger}>
-          <Text style={[TYPE.label, { color: t.actionText }]}>AUDIT</Text>
-          <ArrowRight size={14} strokeWidth={2.2} color={t.actionText} />
-        </View>
-      </Pressable>
 
       {/* Equal-Cell W1–Wn Week Strip with Bottom Progress Fill */}
       <View style={[styles.weekStripWrap, { borderBottomColor: t.fg }]}>
@@ -827,27 +791,65 @@ export default function PlanScreen() {
       </Sheet>
 
       <Sheet
+        visible={showPlanMenu}
+        title="PLAN OPTIONS"
+        onClose={() => setShowPlanMenu(false)}
+      >
+        <View style={styles.sheetBody}>
+          <OutlineButton
+            label={ws?.exam_date ? `Exam date · ${formatFriendlyDate(ws.exam_date)}` : 'Set exam date'}
+            icon={<Calendar size={16} strokeWidth={2} color={t.fg} />}
+            onPress={() => {
+              setShowPlanMenu(false);
+              setExamDateDraft(ws?.exam_date && ws.exam_date >= todayIso ? ws.exam_date : todayIso);
+              setExamDateError(null);
+              setShowTargetSheet(true);
+            }}
+          />
+          <OutlineButton
+            label={`Coverage audit (${audit.doneTopics} of ${audit.totalTopics} done)`}
+            icon={<ShieldCheck size={16} strokeWidth={2} color={t.actionText} />}
+            onPress={() => {
+              setShowPlanMenu(false);
+              setShowAuditSheet(true);
+            }}
+          />
+          <OutlineButton
+            label="Exam sheet poster"
+            onPress={() => {
+              setShowPlanMenu(false);
+              setShowExamSheet(true);
+            }}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
         visible={showTargetSheet}
         title="TARGET EXAM DATE"
-        onClose={() => setShowTargetSheet(false)}
+        onClose={() => {
+          setExamDateError(null);
+          setShowTargetSheet(false);
+        }}
       >
         <View style={styles.sheetBody}>
           <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
-            Optional. Enter YYYY-MM-DD (e.g. 2027-02-24).
+            Optional. Pick your exam date so Kuon can show whether your plan finishes on time.
           </Text>
-          <TextInput
-            value={examDateDraft}
-            onChangeText={setExamDateDraft}
-            placeholder="2027-02-24"
-            placeholderTextColor={t.inkMuted}
-            style={[
-              styles.input,
-              { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-            ]}
+          <SimpleCalendarPicker
+            selectedDate={examDateDraft || todayIso}
+            minDate={todayIso}
+            onSelectDate={(iso) => {
+              setExamDateDraft(iso);
+              setExamDateError(null);
+            }}
           />
+          {examDateError ? (
+            <Text style={[TYPE.meta, { color: t.nowText }]}>{examDateError}</Text>
+          ) : null}
           <View style={styles.row2}>
             <PrimaryButton
-              label="Save"
+              label={examDateDraft ? `Save ${formatFriendlyDate(examDateDraft)}` : 'Save'}
               onPress={handleSaveExamDate}
               style={styles.flex1}
             />
@@ -855,6 +857,7 @@ export default function PlanScreen() {
               label="Clear"
               height={GRID.ctaHeight}
               onPress={() => {
+                setExamDateError(null);
                 setWorkspaceExamDate(null);
                 setShowTargetSheet(false);
               }}
