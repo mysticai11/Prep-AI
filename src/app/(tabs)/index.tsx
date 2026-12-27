@@ -61,6 +61,7 @@ import {
   MILESTONE_KIND_LABELS,
 } from '../../core/nursing/examSlicer';
 import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import { findAffectedWorkspacesForTopicReset } from '../../core/resetSafety';
 import { auditSyllabusCoverage, computeTopicProgress, parseStringList } from '../../core/trustAudit';
 import { setPref, type DbStudyBlockRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
@@ -125,6 +126,9 @@ export default function TodayScreen() {
   const setWorkspaceStartDate = useExamStore((s) => s.setWorkspaceStartDate);
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
+  const clearUpcomingPlan = useExamStore((s) => s.clearUpcomingPlan);
+  const resetWorkspaceProgress = useExamStore((s) => s.resetWorkspaceProgress);
+  const eraseAllUserData = useExamStore((s) => s.eraseAllUserData);
   const openSetupWizard = useExamStore((s) => s.openSetupWizard);
   const userProfile = useExamStore((s) => s.userProfile);
 
@@ -160,6 +164,8 @@ export default function TodayScreen() {
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
   const [showPasteBackup, setShowPasteBackup] = useState(false);
+  const [showEraseConfirm, setShowEraseConfirm] = useState(false);
+  const [eraseConfirmText, setEraseConfirmText] = useState('');
   const [pendingRestore, setPendingRestore] = useState<{
     raw: string;
     sourceLabel: string;
@@ -278,6 +284,16 @@ export default function TodayScreen() {
 
   const customWorkspaces = workspaces.filter((w) => (w.is_custom ?? 0) === 1);
   const starterWorkspaces = workspaces.filter((w) => (w.is_custom ?? 0) !== 1);
+
+  const affectedResetWorkspaces = useMemo(
+    () =>
+      findAffectedWorkspacesForTopicReset({
+        activeWorkspaceId,
+        workspaces,
+        workspaceTopics,
+      }),
+    [activeWorkspaceId, workspaces, workspaceTopics],
+  );
 
   const handleToggleDone = (blockId: string, _rowRect?: MeasuredRect) => {
     const blk = dayBlocks.find((b) => b.id === blockId);
@@ -1172,6 +1188,150 @@ export default function TodayScreen() {
               />
             </>
           ) : null}
+
+          <View style={[styles.settingRow, { borderTopColor: t.fg, marginTop: 12, paddingTop: 14, flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+            <Text style={[TYPE.label, { color: t.inkMuted }]}>START FRESH</Text>
+
+            <View style={{ gap: 6 }}>
+              <Text style={[TYPE.body, { color: t.fg }]}>Clear upcoming plan</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                Removes unfinished sessions for this syllabus. Finished study stays.
+              </Text>
+              <OutlineButton
+                label="Clear upcoming plan"
+                height={48}
+                onPress={() => {
+                  showKuonAlert(
+                    'Clear upcoming plan?',
+                    'Removes all unfinished sessions for this syllabus. Finished study and syllabus ticks stay saved. You can undo right after.',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Clear',
+                        style: 'destructive',
+                        onPress: () => {
+                          clearUpcomingPlan();
+                          setShowSettings(false);
+                        },
+                      },
+                    ],
+                  );
+                }}
+              />
+            </View>
+
+            <View style={{ gap: 6, borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline, paddingTop: 10 }}>
+              <Text style={[TYPE.body, { color: t.fg }]}>Reset progress</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                Clears ticks, study history, scores, and sessions. Saves a local backup first.
+              </Text>
+              <OutlineButton
+                label="Reset progress"
+                variant="now"
+                height={48}
+                onPress={() => {
+                  const affectedList = affectedResetWorkspaces.allAffectedNames.join(', ');
+                  const sharedWarning =
+                    affectedResetWorkspaces.sharedWorkspaceNames.length > 0
+                      ? `\n\nShared topics mean this also affects: ${affectedResetWorkspaces.sharedWorkspaceNames.join(', ')}.`
+                      : '';
+                  showKuonAlert(
+                    'Reset progress?',
+                    `This clears ticks, study history, scores, and sessions for: ${affectedList}.${sharedWarning}\n\nA local safety backup is saved first.`,
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Reset progress',
+                        style: 'destructive',
+                        onPress: () => {
+                          resetWorkspaceProgress();
+                          setShowSettings(false);
+                        },
+                      },
+                    ],
+                  );
+                }}
+              />
+            </View>
+
+            <View style={{ gap: 6, borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline, paddingTop: 10 }}>
+              <Text style={[TYPE.body, { color: t.nowText }]}>Erase everything</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                Removes all syllabuses, ticks, history, and settings. Saves a local backup first.
+              </Text>
+              {!showEraseConfirm ? (
+                <OutlineButton
+                  label="Erase everything"
+                  variant="now"
+                  height={48}
+                  onPress={() => {
+                    setEraseConfirmText('');
+                    setShowEraseConfirm(true);
+                  }}
+                />
+              ) : (
+                <View
+                  style={{
+                    borderWidth: GRID.ruleThick,
+                    borderColor: t.nowFill,
+                    backgroundColor: t.plane,
+                    padding: 12,
+                    gap: 8,
+                  }}
+                >
+                  <Text style={[TYPE.meta, { color: t.fg }]}>
+                    Removes all syllabuses, ticks, history, and settings. A local backup is saved first — you can also export a file now.
+                  </Text>
+                  <OutlineButton
+                    label="Export backup file"
+                    height={48}
+                    onPress={handleExportBackup}
+                  />
+                  <TextInput
+                    value={eraseConfirmText}
+                    onChangeText={setEraseConfirmText}
+                    autoCapitalize="characters"
+                    placeholder="Type ERASE to confirm"
+                    placeholderTextColor={t.inkMuted}
+                    accessibilityLabel="Type ERASE to confirm erasing all data"
+                    style={[
+                      styles.backupInput,
+                      {
+                        minHeight: 48,
+                        borderColor: t.controlOutline,
+                        color: t.fg,
+                        backgroundColor: t.bg,
+                        fontFamily: FONTS.bold,
+                      },
+                    ]}
+                  />
+                  <View style={styles.row2}>
+                    <PrimaryButton
+                      label="Erase everything"
+                      variant="now"
+                      disabled={eraseConfirmText.trim() !== 'ERASE'}
+                      onPress={() => {
+                        eraseAllUserData();
+                        setEraseConfirmText('');
+                        setShowEraseConfirm(false);
+                        setShowSettings(false);
+                      }}
+                      style={styles.flex1}
+                    />
+                    <OutlineButton
+                      label="Cancel"
+                      height={GRID.ctaHeight}
+                      onPress={() => {
+                        setEraseConfirmText('');
+                        setShowEraseConfirm(false);
+                      }}
+                      style={styles.flex1}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+          </View>
         </ScrollView>
       </Sheet>
 

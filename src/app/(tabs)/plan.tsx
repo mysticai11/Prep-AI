@@ -41,6 +41,7 @@ import {
   SimpleCalendarPicker,
 } from '../../components/primitives/SimpleCalendarPicker';
 import { computePlanProgress } from '../../core/studyPlanEngine';
+import { groupPendingSessions } from '../../core/resetSafety';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { auditSyllabusCoverage, computeTopicProgress } from '../../core/trustAudit';
 import type { DbStudyBlockRow } from '../../db/repository';
@@ -104,6 +105,7 @@ export default function PlanScreen() {
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
   const studyPlans = useExamStore((s) => s.studyPlans);
+  const examMilestones = useExamStore((s) => s.examMilestones);
 
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
   const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
@@ -112,6 +114,7 @@ export default function PlanScreen() {
   const respreadRemainingPlan = useExamStore((s) => s.respreadRemainingPlan);
   const changeStudyPlanDate = useExamStore((s) => s.changeStudyPlanDate);
   const removeStudyPlan = useExamStore((s) => s.removeStudyPlan);
+  const removePendingSessionGroup = useExamStore((s) => s.removePendingSessionGroup);
 
   const activeWeekInit = Math.max(1, Math.ceil(todayDayIndex / 7));
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
@@ -322,15 +325,31 @@ export default function PlanScreen() {
         );
       })()}
 
-      {/* My Plans Section (when user-created study plans exist) */}
+      {/* My Plans Section (named plans, test schedules, and earlier sessions) */}
       {(() => {
-        const wsPlans = studyPlans.filter((p) => p.workspace_id === activeWorkspaceId);
-        if (wsPlans.length === 0) return null;
+        const grouped = groupPendingSessions({
+          workspaceId: activeWorkspaceId,
+          blocks: wsBlocks,
+          studyPlans,
+          examMilestones: examMilestones.map((m) => ({
+            id: m.id,
+            workspace_id: m.workspace_id,
+            title: m.title,
+            target_date: m.exam_date,
+          })),
+        });
+        if (
+          grouped.planGroups.length === 0 &&
+          grouped.testGroups.length === 0 &&
+          grouped.earlierSessions.length === 0
+        ) {
+          return null;
+        }
         const topicMap = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
         return (
           <View style={[styles.myPlansWrap, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
             <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>MY PLANS</Text>
-            {wsPlans.map((p) => {
+            {grouped.planGroups.map(({ plan: p }) => {
               const pBlocks = wsBlocks.filter((b) => b.plan_id === p.id);
               const prog = computePlanProgress({ planBlocks: pBlocks, topicsById: topicMap });
               const isPast = p.target_date < todayIso;
@@ -360,6 +379,50 @@ export default function PlanScreen() {
                 </View>
               );
             })}
+            {grouped.testGroups.map((tg) => (
+              <View key={`tg_${tg.milestoneId}`} style={[styles.planItem, { borderTopColor: t.hairline }]}>
+                <Text style={[TYPE.body, { color: t.fg }]}>{tg.title}</Text>
+                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                  {tg.targetDate ? `by ${formatFriendlyDate(tg.targetDate)} · ` : ''}
+                  {tg.blocks.length} unfinished session{tg.blocks.length === 1 ? '' : 's'}
+                </Text>
+                <View style={styles.planBtns}>
+                  <OutlineButton
+                    label="Remove"
+                    variant="now"
+                    height={38}
+                    onPress={() =>
+                      removePendingSessionGroup(
+                        tg.blocks.map((b) => b.id),
+                        tg.title,
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            ))}
+            {grouped.earlierSessions.length > 0 ? (
+              <View style={[styles.planItem, { borderTopColor: t.hairline }]}>
+                <Text style={[TYPE.body, { color: t.fg }]}>Earlier sessions</Text>
+                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                  {grouped.earlierSessions.length} unfinished session
+                  {grouped.earlierSessions.length === 1 ? '' : 's'}
+                </Text>
+                <View style={styles.planBtns}>
+                  <OutlineButton
+                    label="Remove"
+                    variant="now"
+                    height={38}
+                    onPress={() =>
+                      removePendingSessionGroup(
+                        grouped.earlierSessions.map((b) => b.id),
+                        'Earlier sessions',
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            ) : null}
           </View>
         );
       })()}
