@@ -416,6 +416,7 @@ interface ExamStoreState {
   confirmLegacyBlockPoints: (blockId: string, coveredPoints: string[]) => void;
   dismissLegacyPointsPrompt: () => void;
   pushBlockToTomorrow: (blockId: string) => void;
+  moveBlockToDay: (blockId: string, targetDayIndex: number, label?: string) => void;
   undoLastPush: () => void;
   undoLastToastAction: () => void;
   absorbWeek: (currentDay: number) => void;
@@ -1588,6 +1589,24 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       lastUndoPush: { blockId, prevDay },
       toastUndo: { kind: 'PUSH', blockId, prevDay },
       toastMessage: `Pushed to Day ${nextRow.day_index}.`,
+    });
+  },
+
+  moveBlockToDay: (blockId, targetDayIndex, label) => {
+    const s = get();
+    const target = s.studyBlocks.find((b) => b.id === blockId);
+    if (!target || target.day_index === targetDayIndex) return;
+    const prevDay = target.day_index;
+    const nextRow: DbStudyBlockRow = {
+      ...target,
+      day_index: Math.max(1, targetDayIndex),
+    };
+    updateStudyBlockRow(nextRow);
+    set({
+      studyBlocks: s.studyBlocks.map((b) => (b.id === blockId ? nextRow : b)),
+      lastUndoPush: { blockId, prevDay },
+      toastUndo: { kind: 'PUSH', blockId, prevDay },
+      toastMessage: label ?? `Moved to Day ${nextRow.day_index}.`,
     });
   },
 

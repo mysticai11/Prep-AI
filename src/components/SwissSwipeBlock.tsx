@@ -42,11 +42,13 @@ export function SwissSwipeBlock({
   subtopicsDone = [],
   scaleHeight = false,
   liveFillProgress = 0,
+  isUpcoming = false,
   onToggleSubtopic,
   onPressBlock,
   onStartFocus,
   onToggleDone,
   onPushTomorrow,
+  onMoveToToday,
 }: {
   block: DbStudyBlockRow;
   variant?: 'next' | 'queue' | 'done';
@@ -54,11 +56,13 @@ export function SwissSwipeBlock({
   subtopicsDone?: string[];
   scaleHeight?: boolean;
   liveFillProgress?: number;
+  isUpcoming?: boolean;
   onToggleSubtopic?: (sub: string) => void;
   onPressBlock: () => void;
   onStartFocus: (numeralRect?: MeasuredRect) => void;
   onToggleDone: (rowRect?: MeasuredRect) => void;
   onPushTomorrow: () => void;
+  onMoveToToday?: () => void;
 }) {
   const t = useTokens();
   const reduced = useReducedMotion();
@@ -131,6 +135,7 @@ export function SwissSwipeBlock({
   };
 
   const pan = Gesture.Pan()
+    .enabled(!isUpcoming)
     .activeOffsetX([-18, 18])
     .failOffsetY([-10, 10])
     .onUpdate((e) => {
@@ -331,40 +336,61 @@ export function SwissSwipeBlock({
           ) : null}
 
           <View style={styles.nextActions}>
-            <Pressable
-              onPress={measureAndStart}
-              accessibilityRole="button"
-              accessibilityLabel={`Start timer for ${cleanTitle}`}
-              style={({ pressed }) => [
-                styles.startBtn,
-                { backgroundColor: t.onFill, opacity: pressed ? 0.86 : 1 },
-              ]}
-            >
-              <Play size={16} strokeWidth={2.4} color={t.actionFill} fill={t.actionFill} />
-              <Text style={[styles.startBtnText, { color: t.actionFill }]}>START</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={measureAndToggleDone}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: false }}
-              accessibilityLabel={isRevision ? `Mark ${cleanTitle} reviewed` : `Mark ${cleanTitle} done`}
-              style={({ pressed }) => [
-                styles.nextDoneBtn,
-                isRevision ? { width: 'auto', paddingHorizontal: 14, flexDirection: 'row', gap: 6 } : null,
-                {
-                  borderColor: t.onFill,
-                  backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
-                },
-              ]}
-            >
-              <Check size={20} strokeWidth={2.6} color={t.onFill} />
-              {isRevision ? (
-                <Text style={[TYPE.label, { color: t.onFill, fontSize: 11.5 }]}>
-                  Mark reviewed
+            {isUpcoming ? (
+              <Pressable
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                  onMoveToToday?.();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Study ${cleanTitle} today instead`}
+                style={({ pressed }) => [
+                  styles.startBtn,
+                  { backgroundColor: t.onFill, opacity: pressed ? 0.86 : 1 },
+                ]}
+              >
+                <Text style={[styles.startBtnText, { color: t.actionFill }]}>
+                  STUDY TODAY INSTEAD
                 </Text>
-              ) : null}
-            </Pressable>
+              </Pressable>
+            ) : (
+              <>
+                <Pressable
+                  onPress={measureAndStart}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start timer for ${cleanTitle}`}
+                  style={({ pressed }) => [
+                    styles.startBtn,
+                    { backgroundColor: t.onFill, opacity: pressed ? 0.86 : 1 },
+                  ]}
+                >
+                  <Play size={16} strokeWidth={2.4} color={t.actionFill} fill={t.actionFill} />
+                  <Text style={[styles.startBtnText, { color: t.actionFill }]}>START</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={measureAndToggleDone}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: false }}
+                  accessibilityLabel={isRevision ? `Mark ${cleanTitle} reviewed` : `Mark ${cleanTitle} done`}
+                  style={({ pressed }) => [
+                    styles.nextDoneBtn,
+                    isRevision ? { width: 'auto', paddingHorizontal: 14, flexDirection: 'row', gap: 6 } : null,
+                    {
+                      borderColor: t.onFill,
+                      backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
+                    },
+                  ]}
+                >
+                  <Check size={20} strokeWidth={2.6} color={t.onFill} />
+                  {isRevision ? (
+                    <Text style={[TYPE.label, { color: t.onFill, fontSize: 11.5 }]}>
+                      Mark reviewed
+                    </Text>
+                  ) : null}
+                </Pressable>
+              </>
+            )}
           </View>
 
           {/* Visible secondary actions on NEXT: Tomorrow & Edit (>= 48dp targets) */}
@@ -560,18 +586,41 @@ export function SwissSwipeBlock({
                 </Text>
               </Pressable>
 
-              <Pressable
-                onPress={measureAndToggleDone}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: false }}
-                accessibilityLabel={`Mark ${block.subject} ${cleanTitle} complete`}
-                style={({ pressed }) => [
-                  styles.tickHit,
-                  pressed ? { backgroundColor: t.plane } : null,
-                ]}
-              >
-                <View style={[styles.tickBox, { borderColor: t.controlOutline }]} />
-              </Pressable>
+              {isUpcoming ? (
+                <Pressable
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                    onMoveToToday?.();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Study ${cleanTitle} today instead`}
+                  style={({ pressed }) => [
+                    styles.inlineAction,
+                    {
+                      borderWidth: GRID.ruleThick,
+                      borderColor: t.actionFill,
+                      backgroundColor: pressed ? t.plane : 'transparent',
+                    },
+                  ]}
+                >
+                  <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
+                    STUDY TODAY
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={measureAndToggleDone}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: false }}
+                  accessibilityLabel={`Mark ${block.subject} ${cleanTitle} complete`}
+                  style={({ pressed }) => [
+                    styles.tickHit,
+                    pressed ? { backgroundColor: t.plane } : null,
+                  ]}
+                >
+                  <View style={[styles.tickBox, { borderColor: t.controlOutline }]} />
+                </Pressable>
+              )}
             </View>
 
             {expanded ? (

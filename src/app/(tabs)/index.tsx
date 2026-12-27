@@ -119,6 +119,7 @@ export default function TodayScreen() {
   const toggleBlockDone = useExamStore((s) => s.toggleBlockDone);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
   const pushBlockToTomorrow = useExamStore((s) => s.pushBlockToTomorrow);
+  const moveBlockToDay = useExamStore((s) => s.moveBlockToDay);
   const addTopicToDay = useExamStore((s) => s.addTopicToDay);
   const createCustomWorkspace = useExamStore((s) => s.createCustomWorkspace);
   const deleteCustomWorkspace = useExamStore((s) => s.deleteCustomWorkspace);
@@ -261,7 +262,8 @@ export default function TodayScreen() {
   const nextBlock = pendingBlocks[0] ?? null;
   const queuedBlocks = pendingBlocks.slice(1);
   const totalMins = dayBlocks.reduce((sum, b) => sum + b.mins, 0);
-  const dayCleared = dayBlocks.length > 0 && pendingBlocks.length === 0;
+  const isUpcomingDay = selectedDayIndex > todayDayIndex;
+  const dayCleared = !isUpcomingDay && dayBlocks.length > 0 && pendingBlocks.length === 0;
 
   const segmentStates: SegmentState[] = useMemo(() => {
     const states: SegmentState[] = [];
@@ -488,7 +490,9 @@ export default function TodayScreen() {
             {dayCleared ? <Stamp label="CLEARED" compact tone="action" /> : null}
           </View>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2, letterSpacing: 0.6 }]}>
-            {dateLabel} · {doneBlocks.length} of {dayBlocks.length} done · {totalMins} min
+            {isUpcomingDay
+              ? `${dateLabel} · upcoming · ${totalMins} min`
+              : `${dateLabel} · ${doneBlocks.length} of ${dayBlocks.length} done · ${totalMins} min`}
           </Text>
           {startsInDays > 0 ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
@@ -658,6 +662,7 @@ export default function TodayScreen() {
                 key={nextBlock.id}
                 block={nextBlock}
                 variant="next"
+                isUpcoming={isUpcomingDay}
                 scaleHeight={dayToScaleEnabled}
                 liveFillProgress={computeBlockLiveProgress(
                   activeTimerBanner,
@@ -669,6 +674,7 @@ export default function TodayScreen() {
                 onStartFocus={() => handleStartFocus(nextBlock)}
                 onToggleDone={(rect) => handleToggleDone(nextBlock.id, rect)}
                 onPushTomorrow={() => pushBlockToTomorrow(nextBlock.id)}
+                onMoveToToday={() => moveBlockToDay(nextBlock.id, todayDayIndex, 'Moved to today.')}
               />
             ) : null}
 
@@ -685,6 +691,7 @@ export default function TodayScreen() {
                     key={block.id}
                     block={block}
                     variant="queue"
+                    isUpcoming={isUpcomingDay}
                     scaleHeight={dayToScaleEnabled}
                     liveFillProgress={computeBlockLiveProgress(
                       activeTimerBanner,
@@ -696,6 +703,7 @@ export default function TodayScreen() {
                     onStartFocus={() => handleStartFocus(block)}
                     onToggleDone={(rect) => handleToggleDone(block.id, rect)}
                     onPushTomorrow={() => pushBlockToTomorrow(block.id)}
+                    onMoveToToday={() => moveBlockToDay(block.id, todayDayIndex, 'Moved to today.')}
                   />
                 ))}
               </>
