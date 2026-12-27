@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeBlockLiveProgress,
   computeDrainingInkRatio,
+  computeFittedClockMetrics,
   computeProportionalBlockHeight,
 } from '../core/dayScale';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
@@ -62,5 +63,22 @@ describe('Stage 3 — Day Drawn to Scale & Draining Clock Math (dayScale.ts)', (
     const extended: ActiveTimerSnapshot = { ...snap, targetSec: 15 * 60 };
     expect(computeDrainingInkRatio(extended, t0, 10 * 60, false).isOvertime).toBe(true);
     expect(computeDrainingInkRatio(snap, t0, 10 * 60, false).isOvertime).toBe(false);
+  });
+
+  it('fits MM:SS at full hero size and shrinks HH:MM:SS cleanly inside narrow screens', () => {
+    for (const width of [276, 320, 360, 412]) {
+      const hhmmss = computeFittedClockMetrics('01:04:57', 112, width);
+      expect(hhmmss.totalWidth).toBeLessThanOrEqual(width);
+      expect(hhmmss.fontSize).toBeGreaterThanOrEqual(24);
+      expect(hhmmss.fontSize).toBeLessThanOrEqual(112);
+
+      if (width <= 360) {
+        expect(hhmmss.fontSize).toBeLessThan(112);
+      }
+
+      const mmss = computeFittedClockMetrics('25:00', 112, width);
+      expect(mmss.totalWidth).toBeLessThanOrEqual(width);
+      expect(mmss.fontSize).toBeGreaterThanOrEqual(hhmmss.fontSize);
+    }
   });
 });

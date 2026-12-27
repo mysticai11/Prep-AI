@@ -663,17 +663,21 @@ export default function TodayScreen() {
                 NOTHING PLANNED
               </Text>
               <Text style={[TYPE.bodyMuted, { color: t.inkMuted, textAlign: 'center' }]}>
-                Add topics from your syllabus, create a custom task, or import a file.
+                Pick topics to study today or add a quick task.
               </Text>
               <View style={styles.emptyBtns}>
                 <PrimaryButton
-                  label="From syllabus"
-                  onPress={() => setShowPickFromSyllabus(true)}
+                  label="Add study"
+                  onPress={() =>
+                    openAddStudy({
+                      onWriteOwn: () => setBlockEditor({ visible: true, mode: 'CREATE', block: null }),
+                    })
+                  }
                 />
                 <OutlineButton
-                  label="Import file"
+                  label="Quick task"
                   height={GRID.ctaHeight}
-                  onPress={() => openImport()}
+                  onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
                 />
               </View>
             </View>
@@ -801,21 +805,21 @@ export default function TodayScreen() {
                 })
               }
               accessibilityRole="button"
-              accessibilityLabel="Plan from syllabus"
+              accessibilityLabel="Add study"
               style={styles.utilBtn}
             >
               <Plus size={16} strokeWidth={2.2} color={t.actionText} />
-              <Text style={[TYPE.label, { color: t.actionText }]}>PLAN FROM SYLLABUS</Text>
+              <Text style={[TYPE.label, { color: t.actionText }]}>ADD STUDY</Text>
             </Pressable>
             <View style={[styles.utilDivider, { backgroundColor: t.hairline }]} />
             <Pressable
               onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
               accessibilityRole="button"
-              accessibilityLabel="Add quick custom task"
+              accessibilityLabel="Add quick task"
               style={styles.utilBtn}
             >
               <Plus size={16} strokeWidth={2.2} color={t.fg} />
-              <Text style={[TYPE.label, { color: t.fg }]}>CUSTOM TASK</Text>
+              <Text style={[TYPE.label, { color: t.fg }]}>QUICK TASK</Text>
             </Pressable>
           </>
         )}

@@ -200,6 +200,7 @@ export function ChronoDialStage({
             color={isOvertime ? t.nowText : t.fg}
             fontSize={digitSize}
             lineHeight={digitSize}
+            maxWidth={Math.max(120, (trackR - 26) * 2)}
           />
           <Text
             style={[TYPE.label, { color: t.inkMuted, marginTop: 8, textAlign: 'center' }]}

@@ -293,14 +293,14 @@ export function DrainingClockStage({
     height: fillRatioSV.value * stageH.value,
   }));
 
-  // Zen descending horizon line
-  const zenLineStyle = useAnimatedStyle(() => ({
-    top: Math.max(0, (1 - fillRatioSV.value) * (stageH.value - 3)),
+  // Zen slim draining bar directly below clock (balanced on MM:SS and HH:MM:SS)
+  const zenFillStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0, Math.min(100, fillRatioSV.value * 100))}%`,
   }));
 
   const digitFontSize = Math.min(126, Math.max(94, Math.floor(size.w * 0.31)));
 
-  // --- ZEN MODE: pure #000000 + rolling white digits + single descending ink horizon ---
+  // --- ZEN MODE: pure #000000 + fitted rolling white digits + centered draining rule ---
   if (zenMode) {
     return (
       <View
@@ -317,16 +317,18 @@ export function DrainingClockStage({
             color={t.fg}
             fontSize={digitFontSize}
             lineHeight={digitFontSize}
+            maxWidth={Math.max(180, size.w - 40)}
           />
+          <View style={[styles.zenTrack, { backgroundColor: t.hairline }]}>
+            <Animated.View
+              style={[
+                styles.zenTrackFill,
+                { backgroundColor: inkFillColor },
+                zenFillStyle,
+              ]}
+            />
+          </View>
         </View>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.zenHorizon,
-            { backgroundColor: inkFillColor },
-            zenLineStyle,
-          ]}
-        />
       </View>
     );
   }
@@ -369,7 +371,7 @@ export function DrainingClockStage({
           ))}
         </Canvas>
 
-        {/* Single crisp Editorial Manga Clock Plate (calm, centered, zero overlays colliding) */}
+        {/* Single crisp Editorial Manga Clock Plate (calm, centered, never clips HH:MM:SS) */}
         <View style={styles.centerLayer} pointerEvents="none">
           <View
             style={[
@@ -377,9 +379,10 @@ export function DrainingClockStage({
               {
                 backgroundColor: t.bg,
                 borderColor: isOvertime ? t.nowFill : t.fg,
-                paddingHorizontal: 28,
+                paddingHorizontal: 18,
                 paddingVertical: 18,
-                minWidth: 230,
+                minWidth: Math.min(230, Math.max(160, size.w - 40)),
+                maxWidth: Math.max(200, size.w - 32),
               },
             ]}
           >
@@ -388,6 +391,7 @@ export function DrainingClockStage({
               color={isOvertime ? t.nowText : t.fg}
               fontSize={Math.min(104, digitFontSize)}
               lineHeight={Math.min(104, digitFontSize)}
+              maxWidth={Math.max(160, size.w - 84)}
             />
             <Text
               style={[
@@ -428,11 +432,14 @@ const styles = StyleSheet.create({
     position: 'relative',
     justifyContent: 'center',
   },
-  zenHorizon: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 3,
+  zenTrack: {
+    width: '78%',
+    height: 4,
+    marginTop: 22,
+    overflow: 'hidden',
+  },
+  zenTrackFill: {
+    height: '100%',
   },
   fullLayer: {
     position: 'absolute',

@@ -18,6 +18,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { computeFittedClockMetrics } from '../../core/dayScale';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { GRID, TYPE } from '../../theme/tokens';
@@ -205,6 +206,7 @@ export function RollingDigits({
   lineHeight = 112,
   digitWidth,
   colonWidth,
+  maxWidth,
 }: {
   value: string;
   color: string;
@@ -212,12 +214,17 @@ export function RollingDigits({
   lineHeight?: number;
   digitWidth?: number;
   colonWidth?: number;
+  maxWidth?: number;
 }) {
   const sysReduced = useReducedMotion();
   const reducedPref = useSakugaStore((s) => s.reducedMotion);
   const reduced = Boolean(sysReduced || reducedPref);
-  const dw = digitWidth ?? Math.round(fontSize * 0.47);
-  const cw = colonWidth ?? Math.round(fontSize * 0.23);
+  const fitted = computeFittedClockMetrics(value, fontSize, maxWidth);
+  const effectiveFontSize = fitted.fontSize;
+  const effectiveLineHeight =
+    maxWidth && lineHeight === fontSize ? fitted.fontSize : Math.min(lineHeight, Math.round(fitted.fontSize * (lineHeight / Math.max(1, fontSize))));
+  const dw = digitWidth ? Math.min(digitWidth, fitted.digitWidth) : fitted.digitWidth;
+  const cw = colonWidth ? Math.min(colonWidth, fitted.colonWidth) : fitted.colonWidth;
 
   return (
     <View style={styles.digitsRow} accessibilityLabel={value}>
@@ -226,8 +233,8 @@ export function RollingDigits({
           key={idx}
           char={ch}
           color={color}
-          fontSize={fontSize}
-          lineHeight={lineHeight}
+          fontSize={effectiveFontSize}
+          lineHeight={effectiveLineHeight}
           boxWidth={ch === ':' ? cw : ch === ' ' ? Math.round(cw * 0.7) : dw}
           reduced={reduced}
         />

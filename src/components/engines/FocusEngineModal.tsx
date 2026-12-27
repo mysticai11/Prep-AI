@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -23,7 +24,7 @@ import {
 } from '../primitives';
 import { DrainingClockStage } from './DrainingClockStage';
 import { ChronoDialStage } from './ChronoDialStage';
-import { computeDrainingInkRatio } from '../../core/dayScale';
+import { computeDrainingInkRatio, computeFittedClockMetrics } from '../../core/dayScale';
 import {
   canChangePreset,
   canReplaceActiveTimer,
@@ -61,9 +62,11 @@ function KeepAwakeActive() {
 }
 
 /**
- * Fixed-width digit clock so Android condensed numerals never jitter horizontally.
+ * Fixed-width digit clock so Android condensed numerals never jitter or clip HH:MM:SS.
  */
 function PinnedClock({ value, color }: { value: string; color: string }) {
+  const { width } = useWindowDimensions();
+  const fitted = computeFittedClockMetrics(value, 112, Math.max(180, width - 48));
   return (
     <View style={styles.clockDigitsRow} accessibilityLabel={value}>
       {value.split('').map((ch, i) => {
@@ -71,9 +74,19 @@ function PinnedClock({ value, color }: { value: string; color: string }) {
         return (
           <View
             key={`${i}_${ch}`}
-            style={{ width: isColon ? 26 : 52, alignItems: 'center' }}
+            style={{ width: isColon ? fitted.colonWidth : fitted.digitWidth, alignItems: 'center' }}
           >
-            <Text style={[TYPE.display, { color }]} allowFontScaling={false}>
+            <Text
+              style={[
+                TYPE.display,
+                {
+                  color,
+                  fontSize: fitted.fontSize,
+                  lineHeight: fitted.fontSize,
+                },
+              ]}
+              allowFontScaling={false}
+            >
               {ch}
             </Text>
           </View>

@@ -57,3 +57,33 @@ export function computeDrainingInkRatio(
     isOvertime,
   };
 }
+
+/**
+ * Pure width-fitting math for condensed clock numerals (MM:SS, HH:MM:SS, 100:00:00).
+ * Ensures the rendered digit row total width never exceeds `maxWidth`.
+ */
+export function computeFittedClockMetrics(
+  value: string,
+  maxFontSize: number,
+  maxWidth?: number,
+): { fontSize: number; digitWidth: number; colonWidth: number; totalWidth: number } {
+  const relUnits = value.split('').reduce((sum, ch) => {
+    if (ch === ':') return sum + 0.25;
+    if (ch === ' ') return sum + 0.17;
+    return sum + 0.52;
+  }, 0);
+  const safeMax = Math.max(24, Math.floor(maxFontSize));
+  const fontSize =
+    maxWidth && maxWidth > 0 && relUnits > 0
+      ? Math.max(24, Math.min(safeMax, Math.floor(maxWidth / relUnits)))
+      : safeMax;
+  const digitWidth = Math.round(fontSize * 0.50);
+  const colonWidth = Math.round(fontSize * 0.24);
+  const spaceWidth = Math.round(colonWidth * 0.7);
+  const totalWidth = value.split('').reduce((sum, ch) => {
+    if (ch === ':') return sum + colonWidth;
+    if (ch === ' ') return sum + spaceWidth;
+    return sum + digitWidth;
+  }, 0);
+  return { fontSize, digitWidth, colonWidth, totalWidth };
+}
