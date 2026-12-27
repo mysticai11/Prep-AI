@@ -95,8 +95,8 @@ function formatDayLabel(startDate: string | null | undefined, dayIndex: number):
 const THEME_OPTIONS: ReadonlyArray<{ value: SwissThemeMode; label: string }> = [
   { value: 'SYSTEM', label: 'AUTO' },
   { value: 'LIGHT', label: 'LIGHT' },
-  { value: 'MIDNIGHT', label: 'MID' },
-  { value: 'AMOLED', label: 'OLED' },
+  { value: 'MIDNIGHT', label: 'NAVY' },
+  { value: 'AMOLED', label: 'BLACK' },
 ];
 
 export default function TodayScreen() {
@@ -488,12 +488,24 @@ export default function TodayScreen() {
             {dayCleared ? <Stamp label="CLEARED" compact tone="action" /> : null}
           </View>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2, letterSpacing: 0.6 }]}>
-            {dateLabel} · {doneBlocks.length}/{dayBlocks.length} · {totalMins}M
+            {dateLabel} · {doneBlocks.length} of {dayBlocks.length} done · {totalMins} min
           </Text>
           {startsInDays > 0 ? (
-            <Text style={[TYPE.label, { color: t.nowText, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.6 }]}>
-              STARTS IN {startsInDays}D
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+              <Text style={[TYPE.label, { color: t.nowText, fontSize: 11, lineHeight: 14, letterSpacing: 0.5 }]}>
+                Starts {formatDayLabel(ws?.start_date, 1)}
+              </Text>
+              <Pressable
+                onPress={() => setWorkspaceStartDate(todayIso)}
+                accessibilityRole="button"
+                accessibilityLabel="Start today instead"
+                hitSlop={6}
+              >
+                <Text style={[TYPE.label, { color: t.actionText, fontSize: 11, textDecorationLine: 'underline' }]}>
+                  Start today instead
+                </Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
 
@@ -1017,15 +1029,14 @@ export default function TodayScreen() {
       {/* Settings & Backup Sheet */}
       <Sheet visible={showSettings} title="SETTINGS" onClose={() => setShowSettings(false)}>
         <ScrollView contentContainerStyle={styles.sheetBody}>
-          <Text style={[TYPE.label, { color: t.inkMuted }]}>THEME</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>LOOK</Text>
           <Segmented options={THEME_OPTIONS} value={theme} onChange={setTheme} />
 
           <View style={[styles.settingRow, { borderTopColor: t.hairline }]}>
-            <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>Cel-ink VFX (Sakuga)</Text>
+            <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>Ink animations</Text>
             <OutlineButton
               label={sakugaEnabled ? 'ON' : 'OFF'}
               variant={sakugaEnabled ? 'action' : 'default'}
-              height={40}
               onPress={() => setSakugaEnabled(!sakugaEnabled)}
             />
           </View>
@@ -1035,7 +1046,6 @@ export default function TodayScreen() {
             <OutlineButton
               label={drainingClockEnabled ? 'ON' : 'OFF'}
               variant={drainingClockEnabled ? 'action' : 'default'}
-              height={40}
               onPress={() => setDrainingClockEnabled(!drainingClockEnabled)}
             />
           </View>
@@ -1045,7 +1055,6 @@ export default function TodayScreen() {
             <OutlineButton
               label={dayToScaleEnabled ? 'ON' : 'OFF'}
               variant={dayToScaleEnabled ? 'action' : 'default'}
-              height={40}
               onPress={() => setDayToScaleEnabled(!dayToScaleEnabled)}
             />
           </View>
@@ -1053,16 +1062,16 @@ export default function TodayScreen() {
           <View style={[styles.settingRow, { borderTopColor: t.hairline }]}>
             <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>Sound effects</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <OutlineButton label="TEST" height={40} onPress={previewSfxBurst} />
+              <OutlineButton label="TEST" onPress={previewSfxBurst} />
               <OutlineButton
                 label={sfxEnabled ? 'ON' : 'OFF'}
                 variant={sfxEnabled ? 'action' : 'default'}
-                height={40}
                 onPress={() => setSfxEnabled(!sfxEnabled)}
               />
             </View>
           </View>
 
+          <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 10 }]}>STUDY</Text>
           <View style={[styles.settingRow, { borderTopColor: t.hairline }]}>
             <View style={styles.flex1}>
               <Text style={[TYPE.body, { color: t.fg }]}>Start date</Text>
@@ -1072,7 +1081,6 @@ export default function TodayScreen() {
             </View>
             <OutlineButton
               label="SET TODAY"
-              height={40}
               onPress={() => setWorkspaceStartDate(todayIso)}
             />
           </View>
@@ -1102,8 +1110,8 @@ export default function TodayScreen() {
             }}
           />
 
-          <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 8 }]}>
-            OFFLINE BACKUP (JSON V5)
+          <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 12 }]}>
+            DATA & BACKUP
           </Text>
           <View style={styles.row2}>
             <PrimaryButton

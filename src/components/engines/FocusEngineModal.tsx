@@ -50,9 +50,9 @@ const PRESET_MINS = [15, 25, 45, 60] as const;
 const ACTIVE_TIMER_KEY = 'active_timer_json';
 
 const INSTRUMENT_OPTIONS: ReadonlyArray<{ value: TimerInstrument; label: string }> = [
-  { value: 'VESSEL', label: 'VESSEL' },
-  { value: 'CHRONO', label: 'CHRONO' },
-  { value: 'ZEN', label: 'ZEN' },
+  { value: 'VESSEL', label: 'FILL' },
+  { value: 'CHRONO', label: 'DIAL' },
+  { value: 'ZEN', label: 'FOCUS' },
 ];
 
 function KeepAwakeActive() {
@@ -627,7 +627,7 @@ export function FocusEngineModal({
                           styles.drainFill,
                           {
                             width: `${progressRatio * 100}%`,
-                            backgroundColor: isZero ? t.nowFill : t.actionFill,
+                            backgroundColor: isZero ? t.nowFill : t.railAccent,
                           },
                         ]}
                       />

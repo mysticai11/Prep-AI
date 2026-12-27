@@ -71,7 +71,7 @@ export function FullPaperSyllabusView({
               pdf_page: null,
               subtopics_json: JSON.stringify(u.topics),
               subtopics_done_json: '[]',
-              pyq_frequency_label: `${u.hours}h INC · ${course.courseCode}`,
+              pyq_frequency_label: `${u.hours} hours (INC) · ${course.courseCode}`,
               trap_2026_note: null,
               course_guidance: course.paperBlueprintLabel,
               is_custom: 1,
@@ -274,7 +274,8 @@ export function FullPaperSyllabusView({
                   const prog = computeTopicProgress(unit);
                   const isDone = prog.isStrictlyDone;
                   const isCollapsed = Boolean(collapsedUnitIds[unit.id]);
-                  const hoursLabel = unit.pyq_frequency_label?.split('·')[0]?.trim() ?? '';
+                  const hoursLabelRaw = unit.pyq_frequency_label?.split('·')[0]?.trim() ?? '';
+                  const hoursLabel = hoursLabelRaw.replace(/(\d+)\s*h\s*INC/i, '$1 hours (INC)');
 
                   return (
                     <View
