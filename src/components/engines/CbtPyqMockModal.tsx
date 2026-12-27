@@ -307,7 +307,7 @@ export function CbtPyqMockModal({
   const ss = String(globalSecLeft % 60).padStart(2, '0');
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={confirmExit}>
       {visible && phase === 'RUNNING' ? <KeepAwakeCbt /> : null}
       <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
         <View style={[styles.header, { borderBottomColor: t.rule }]}>

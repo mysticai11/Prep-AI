@@ -241,7 +241,7 @@ export function OmrEngineModal({
     `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={confirmExit}>
       {visible ? <KeepAwakeOmr /> : null}
       <SafeAreaView style={[styles.root, { backgroundColor: t.paper }]}>
         <View style={[styles.header, { borderBottomColor: t.rule }]}>
