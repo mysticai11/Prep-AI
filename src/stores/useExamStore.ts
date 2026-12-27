@@ -39,6 +39,7 @@ import {
   shiftPendingBlocksByDays,
 } from '../core/partialCompletion';
 import { EXTRA_TOPIC_MARKER } from '../core/logStudied';
+import type { NoteProposalAction } from '../core/dailyNotesEngine';
 import { findAffectedWorkspacesForTopicReset } from '../core/resetSafety';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
@@ -100,6 +101,7 @@ import {
   upsertCourseClassBatch,
   upsertCourseClassRow,
   upsertCustomCanonicalTopic,
+  upsertDailyNoteRow,
   upsertExamMilestoneRow,
   upsertFsrsCardRow,
   upsertNursingClinicalLogBatch,
@@ -114,6 +116,7 @@ import {
   type DbCanonicalTopicRow,
   type DbCheatSheetRow,
   type DbCourseClassRow,
+  type DbDailyNoteRow,
   type DbDrillSessionRow,
   type DbExamMilestoneRow,
   type DbFsrsCardRow,
@@ -240,6 +243,7 @@ interface ExamStoreState {
   nursingInternals: DbNursingInternalRow[];
   nursingClinicalLogs: DbNursingClinicalLogRow[];
   studyPlans: DbStudyPlanRow[];
+  dailyNotes: DbDailyNoteRow[];
   vocabDaily: DbVocabDailyRow[];
   cheatSheets: DbCheatSheetRow[];
   fsrsCards: DbFsrsCardRow[];
@@ -308,6 +312,13 @@ interface ExamStoreState {
   }) => { doneBlock: DbStudyBlockRow; continuationBlock: DbStudyBlockRow | null } | null;
   makeBlockNext: (blockId: string) => void;
   takeRestDay: (fromDayIndex?: number) => number;
+  saveAndApplyDailyNote: (payload: {
+    dayIndex: number;
+    dateIso: string;
+    body: string;
+    actions: NoteProposalAction[];
+  }) => { summary: string; note: DbDailyNoteRow };
+  carryForwardWeekBlocks: (fromWeek: number, toDayIndex: number) => number;
   removeStudyPlan: (planId: string) => void;
   clearUpcomingAutoSessionsWithBackup: () => number;
   clearUpcomingPlan: () => number;
@@ -670,6 +681,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   nursingInternals: [],
   nursingClinicalLogs: [],
   studyPlans: [],
+  dailyNotes: [],
   vocabDaily: [],
   cheatSheets: [],
   fsrsCards: [],
@@ -877,6 +889,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       examMilestones: snap.examMilestones ?? [],
       nursingInternals: snap.nursingInternals ?? [],
       nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
+      dailyNotes: snap.dailyNotes ?? [],
     });
   },
 
@@ -4215,6 +4228,200 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     return movedCount;
   },
 
+  saveAndApplyDailyNote: ({ dayIndex, dateIso, body, actions }) => {
+    const s = get();
+    const now = Date.now();
+    const safeDay = Math.max(1, dayIndex);
+    const noteId = `note_${s.activeWorkspaceId}_d${safeDay}`;
+    let loggedCount = 0;
+    let classCount = 0;
+    let revCount = 0;
+    let pushedCount = 0;
+    let reopenedCount = 0;
+
+    for (const act of actions) {
+      if (act.kind === 'COMPLETE_TOPIC' && act.topicId) {
+        if (act.matchedBlockId) {
+          const curBlk = get().studyBlocks.find((b) => b.id === act.matchedBlockId);
+          if (curBlk && curBlk.status === 'PENDING') {
+            get().toggleBlockDone(curBlk.id);
+          }
+        } else {
+          get().logStudiedTopic({
+            dayIndex: safeDay,
+            existingTopicId: act.topicId,
+            title: act.topicTitle ?? act.label,
+            subject: act.subject ?? 'General',
+            mins: act.mins ?? 30,
+            queueRevisions: act.intent !== 'WEAK',
+          });
+        }
+        loggedCount += 1;
+      } else if (act.kind === 'PARTIAL_TOPIC' && act.topicId) {
+        const blk = act.matchedBlockId
+          ? get().studyBlocks.find((b) => b.id === act.matchedBlockId)
+          : undefined;
+        if (blk && blk.status === 'PENDING') {
+          get().completePartialBlock({
+            blockId: blk.id,
+            finishedPoints: [],
+            stoppedAtNote: 'from note',
+            doneMinsOverride: Math.max(10, Math.round((act.mins ?? blk.mins) / 2)),
+            targetDayIndex: safeDay + 1,
+          });
+        } else {
+          const topic = get().canonicalTopics.find((ct) => ct.id === act.topicId);
+          const allPts = topic ? parseStringList(topic.subtopics_json) : [];
+          get().logStudiedTopic({
+            dayIndex: safeDay,
+            existingTopicId: act.topicId,
+            title: act.topicTitle ?? act.label,
+            subject: act.subject ?? 'General',
+            mins: act.mins ?? 30,
+            selectedSubtopics: allPts.length > 0 ? allPts.slice(0, Math.max(1, Math.floor(allPts.length / 2))) : [],
+            queueRevisions: false,
+          });
+        }
+        loggedCount += 1;
+      } else if (act.kind === 'MARK_MH_CLASS' && act.classNumber) {
+        const clsRow = get().courseClasses.find(
+          (c) => c.workspace_id === s.activeWorkspaceId && c.class_number === act.classNumber,
+        );
+        if (clsRow && clsRow.status !== 'DONE') {
+          const nextCls: DbCourseClassRow = {
+            ...clsRow,
+            status: 'DONE',
+            completed_at: now,
+          };
+          upsertCourseClassRow(nextCls);
+          set((st) => ({
+            courseClasses: st.courseClasses.map((c) => (c.id === nextCls.id ? nextCls : c)),
+          }));
+        }
+        if (act.matchedBlockId) {
+          const curBlk = get().studyBlocks.find((b) => b.id === act.matchedBlockId);
+          if (curBlk && curBlk.status === 'PENDING') get().toggleBlockDone(curBlk.id);
+        }
+        classCount += 1;
+      } else if (act.kind === 'ADD_EXTRA_TOPIC') {
+        get().logStudiedTopic({
+          dayIndex: safeDay,
+          existingTopicId: null,
+          title: act.topicTitle ?? act.label.replace(/^Extra:\s*/i, ''),
+          subject: act.subject ?? 'General',
+          mins: act.mins ?? 25,
+          queueRevisions: true,
+        });
+        loggedCount += 1;
+      } else if (act.kind === 'QUEUE_D1_REVIEW' && act.topicId) {
+        const revBlk: DbStudyBlockRow = {
+          id: `nrev_${act.topicId}_d${safeDay + 1}_${now}_${Math.random().toString(36).slice(2, 5)}`,
+          workspace_id: s.activeWorkspaceId,
+          day_index: safeDay + 1,
+          topic_id: act.topicId,
+          title: `D+1 Recall: ${act.topicTitle ?? act.label}`,
+          subject: act.subject ?? 'General',
+          mins: act.mins ?? 20,
+          status: 'PENDING',
+          completed_at: null,
+          pushed_from_day: null,
+          class_number: null,
+          is_custom: 0,
+          block_kind: 'REVISION',
+          revision_step: 1,
+          track_kind: 'PRIMARY',
+        };
+        insertStudyBlockRow(revBlk);
+        set((st) => ({ studyBlocks: [...st.studyBlocks, revBlk] }));
+        revCount += 1;
+      } else if (act.kind === 'REOPEN_AND_REVIEW' && act.topicId) {
+        const topic = get().canonicalTopics.find((ct) => ct.id === act.topicId);
+        if (topic && topic.mastery_status === 'SOLID') {
+          const updated: DbCanonicalTopicRow = { ...topic, mastery_status: 'OKAY' };
+          updateCanonicalTopicRow(updated);
+          set((st) => ({
+            canonicalTopics: st.canonicalTopics.map((ct) => (ct.id === topic.id ? updated : ct)),
+          }));
+          reopenedCount += 1;
+        }
+      } else if (act.kind === 'PUSH_UNTOUCHED') {
+        const untouched = get().studyBlocks.filter(
+          (b) =>
+            b.workspace_id === s.activeWorkspaceId &&
+            b.day_index === safeDay &&
+            b.status === 'PENDING',
+        );
+        for (const blk of untouched) {
+          get().moveBlockToDay(blk.id, safeDay + 1);
+          pushedCount += 1;
+        }
+      }
+    }
+
+    const parts: string[] = [];
+    if (loggedCount > 0) parts.push(`${loggedCount} logged`);
+    if (classCount > 0) parts.push(`${classCount} class${classCount === 1 ? '' : 'es'}`);
+    if (revCount > 0) parts.push(`${revCount} review${revCount === 1 ? '' : 's'}`);
+    if (reopenedCount > 0) parts.push(`${reopenedCount} reopened`);
+    if (pushedCount > 0) parts.push(`${pushedCount} pushed`);
+    const summary = parts.length > 0 ? parts.join(' · ') : 'Saved note';
+
+    const noteRow: DbDailyNoteRow = {
+      id: noteId,
+      workspace_id: s.activeWorkspaceId,
+      day_index: safeDay,
+      date_iso: dateIso,
+      body: body.trim(),
+      applied_summary: summary,
+      updated_at: now,
+    };
+    upsertDailyNoteRow(noteRow);
+    set((st) => ({
+      dailyNotes: [noteRow, ...st.dailyNotes.filter((n) => n.id !== noteId)],
+      toastMessage: parts.length > 0 ? `Note synced: ${summary}.` : 'Note saved.',
+    }));
+    return { summary, note: noteRow };
+  },
+
+  carryForwardWeekBlocks: (fromWeek, toDayIndex) => {
+    const s = get();
+    const wkStart = (fromWeek - 1) * 7 + 1;
+    const wkEnd = wkStart + 6;
+    const prevWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId);
+    let moved = 0;
+    const updatedBlocks = s.studyBlocks.map((b) => {
+      if (
+        b.workspace_id === s.activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        b.day_index >= wkStart &&
+        b.day_index <= wkEnd
+      ) {
+        moved += 1;
+        return {
+          ...b,
+          day_index: toDayIndex,
+          pushed_from_day: b.pushed_from_day ?? b.day_index,
+        };
+      }
+      return b;
+    });
+    if (moved === 0) return 0;
+    upsertStudyBlocksForWorkspace(
+      s.activeWorkspaceId,
+      updatedBlocks.filter((b) => b.workspace_id === s.activeWorkspaceId),
+    );
+    set({
+      studyBlocks: updatedBlocks,
+      toastUndo: {
+        kind: 'RESPREAD_PLAN',
+        workspaceId: s.activeWorkspaceId,
+        prevBlocks: prevWsBlocks,
+      },
+      toastMessage: `Carried forward ${moved} task${moved === 1 ? '' : 's'} from Week ${fromWeek}.`,
+    });
+    return moved;
+  },
+
   removeStudyPlan: (planId) => {
     const s = get();
     const plan = s.studyPlans.find((p) => p.id === planId);
@@ -4443,6 +4650,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       examMilestones: snap.examMilestones ?? [],
       nursingInternals: snap.nursingInternals ?? [],
       nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
+      dailyNotes: snap.dailyNotes ?? [],
       toastMessage: `B.Sc. Nursing (${semSeed.shortLabel}) ready.`,
     });
   },
@@ -4493,6 +4701,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       examMilestones: snap.examMilestones ?? [],
       nursingInternals: snap.nursingInternals ?? [],
       nursingClinicalLogs: snap.nursingClinicalLogs ?? [],
+      dailyNotes: snap.dailyNotes ?? [],
       toastMessage: `Switched to ${semSeed.label}.`,
     });
   },

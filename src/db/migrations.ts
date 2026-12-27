@@ -548,4 +548,25 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 13;
   }
+  if (current < 14) {
+    db.withTransactionSync(() => {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS daily_notes (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          day_index INTEGER NOT NULL,
+          date_iso TEXT NOT NULL,
+          body TEXT NOT NULL,
+          applied_summary TEXT,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_daily_notes_ws_day ON daily_notes (workspace_id, day_index);
+      `);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        14,
+        Date.now(),
+      ]);
+    });
+    current = 14;
+  }
 }

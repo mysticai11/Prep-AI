@@ -182,6 +182,16 @@ export interface DbStudyPlanRow {
   created_at: number;
 }
 
+export interface DbDailyNoteRow {
+  id: string;
+  workspace_id: string;
+  day_index: number;
+  date_iso: string;
+  body: string;
+  applied_summary: string | null;
+  updated_at: number;
+}
+
 export interface DbVocabDailyRow {
   date_iso: string;
   words_count: number;
@@ -358,6 +368,7 @@ export interface FullSqliteSnapshot {
   nursingInternals?: DbNursingInternalRow[];
   nursingClinicalLogs?: DbNursingClinicalLogRow[];
   studyPlans?: DbStudyPlanRow[];
+  dailyNotes?: DbDailyNoteRow[];
 }
 
 export function isDatabaseSeeded(): boolean {
@@ -638,6 +649,7 @@ export function loadFullSnapshot(): FullSqliteSnapshot {
     nursingInternals: db.getAllSync<DbNursingInternalRow>('SELECT * FROM nursing_internals ORDER BY semester ASC, course_code ASC;'),
     nursingClinicalLogs: db.getAllSync<DbNursingClinicalLogRow>('SELECT * FROM nursing_clinical_logs ORDER BY semester ASC, category ASC, procedure_id ASC;'),
     studyPlans: db.getAllSync<DbStudyPlanRow>('SELECT * FROM study_plans ORDER BY created_at DESC;'),
+    dailyNotes: db.getAllSync<DbDailyNoteRow>('SELECT * FROM daily_notes ORDER BY day_index DESC, updated_at DESC;'),
   };
 }
 
@@ -771,6 +783,15 @@ export function updateStudyPlanRow(p: DbStudyPlanRow): void {
 export function deleteStudyPlanRow(planId: string): void {
   const db = getDatabase();
   db.runSync('DELETE FROM study_plans WHERE id = ?;', [planId]);
+}
+
+export function upsertDailyNoteRow(n: DbDailyNoteRow): void {
+  const db = getDatabase();
+  db.runSync(
+    `INSERT OR REPLACE INTO daily_notes (id, workspace_id, day_index, date_iso, body, applied_summary, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?);`,
+    [n.id, n.workspace_id, n.day_index, n.date_iso, n.body, n.applied_summary, n.updated_at],
+  );
 }
 
 export function deleteStudyBlockRow(blockId: string): void {
