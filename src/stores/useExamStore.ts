@@ -556,7 +556,8 @@ interface ExamStoreState {
       minsPerTopic: number;
       includeWeekends: boolean;
     };
-  }) => { workspaceId: string; topicCount: number; subjectCount: number };
+  }) => { workspaceId: string; topicCount: number; subjectCount: number; topicIdBySubjectAndTitle?: Map<string, string> };
+  replaceWorkspaceStudyBlocks: (workspaceId: string, nextBlocks: DbStudyBlockRow[]) => void;
   scheduleSyllabusAcrossDays: (params: {
     startDay: number;
     topicsPerDay: number;
@@ -3464,6 +3465,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const newLinks: DbWorkspaceTopicRow[] = [];
     const newConfigs: DbSubjectConfigRow[] = [];
     const newClasses: DbCourseClassRow[] = [];
+    const topicIdBySubjectAndTitle = new Map<string, string>();
     let topicSeq = 0;
 
     for (const sub of params.subjects) {
@@ -3513,6 +3515,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         linkTopicToWorkspace(targetWsId, tid, 0, 1);
         newTopics.push(row);
         newLinks.push({ workspace_id: targetWsId, topic_id: tid, is_delta: 0, exam_weight: 1 });
+        topicIdBySubjectAndTitle.set(`${subName.toLowerCase()}::${title.toLowerCase()}`, tid);
       }
     }
 
@@ -3566,7 +3569,19 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       workspaceId: targetWsId,
       topicCount: newTopics.length,
       subjectCount: params.subjects.length,
+      topicIdBySubjectAndTitle,
     };
+  },
+
+  replaceWorkspaceStudyBlocks: (workspaceId, nextBlocks) => {
+    const wsOnly = nextBlocks.filter((b) => b.workspace_id === workspaceId);
+    upsertStudyBlocksForWorkspace(workspaceId, wsOnly);
+    set((s) => ({
+      studyBlocks: [
+        ...s.studyBlocks.filter((b) => b.workspace_id !== workspaceId),
+        ...wsOnly,
+      ],
+    }));
   },
 
   scheduleSyllabusAcrossDays: (params) => {

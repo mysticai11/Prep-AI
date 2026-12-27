@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton } from '../primitives';
+import { BreakdownSection } from './BreakdownSection';
 import { buildMicroTargetBlocks } from '../../core/syllabusSearchTarget';
 import { computeTopicProgress } from '../../core/trustAudit';
 import type { DbCanonicalTopicRow } from '../../db/repository';
@@ -45,6 +46,7 @@ export function UnitReaderModal({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const todayDayIndex = useExamStore((s) => s.todayDayIndex);
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
   const cycleTopicMastery = useExamStore((s) => s.cycleTopicMastery);
@@ -346,6 +348,13 @@ export function UnitReaderModal({
                   <Text style={[TYPE.label, { color: t.actionText }]}>ADD SUBTOPIC</Text>
                 </Pressable>
               )}
+
+              <BreakdownSection
+                workspaceId={activeWorkspaceId}
+                syllabusPointId={topic.id}
+                topicTitle={topic.title}
+                subjectName={topic.subject}
+              />
             </>
           ) : (
             <View style={styles.planBody}>

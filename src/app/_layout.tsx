@@ -22,6 +22,7 @@ import { SetupWizardModal } from '../components/onboarding/SetupWizardModal';
 import { Toast } from '../components/primitives';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
+import { useLearningStore } from '../stores/useLearningStore';
 import { ThemeProvider, useTokens } from '../theme/ThemeProvider';
 import { FONTS, GRID, MIDNIGHT_SWISS, MOTION, RADIUS } from '../theme/tokens';
 
@@ -180,6 +181,7 @@ export default function RootLayout() {
   useEffect(() => {
     hydrate();
     hydrateSakuga();
+    useLearningStore.getState().hydrate();
   }, [hydrate, hydrateSakuga]);
 
   useEffect(() => {

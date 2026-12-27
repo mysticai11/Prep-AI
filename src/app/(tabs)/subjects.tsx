@@ -47,7 +47,10 @@ import {
 } from '../../seeds/nursing/incBscNursingCurriculum';
 import { computeSpreadEndDay } from '../../core/syllabusImport/spreadScheduler';
 import { computeTopicProgress } from '../../core/trustAudit';
+import { rollupTopicBreakdown } from '../../core/syllabusIntelligence/masteryEngine';
+import type { SyllabusFilterMode } from '../../core/syllabusIntelligence/types';
 import { useExamStore } from '../../stores/useExamStore';
+import { useLearningStore } from '../../stores/useLearningStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
@@ -84,6 +87,15 @@ export default function SyllabusScreen() {
   const [spreadTopicsPerDay, setSpreadTopicsPerDay] = useState('3');
   const [spreadMins, setSpreadMins] = useState('45');
   const [spreadWeekends, setSpreadWeekends] = useState(false);
+  const [intelFilter, setIntelFilter] = useState<SyllabusFilterMode>('ALL');
+  const [intelQuery, setIntelQuery] = useState('');
+
+  const studyBlocks = useExamStore((s) => s.studyBlocks);
+  const todayDayIndex = useExamStore((s) => s.todayDayIndex);
+  const learnSubtopics = useLearningStore((s) => s.subtopics);
+  const learnConcepts = useLearningStore((s) => s.concepts);
+  const learnPractice = useLearningStore((s) => s.practiceRecords);
+  const learnThresholds = useLearningStore((s) => s.thresholds);
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const isVerified = Boolean(ws?.verified_at);
@@ -127,6 +139,76 @@ export default function SyllabusScreen() {
     () => (isNursing ? countSemesterPoints(nonSkippedAll) : null),
     [isNursing, nonSkippedAll],
   );
+
+  const revisionDueTopicIds = useMemo(() => {
+    const out = new Set<string>();
+    for (const b of studyBlocks) {
+      if (
+        b.workspace_id === activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        b.block_kind === 'REVISION' &&
+        b.day_index <= Math.max(1, todayDayIndex) &&
+        b.topic_id
+      ) {
+        out.add(b.topic_id);
+      }
+    }
+    return out;
+  }, [studyBlocks, activeWorkspaceId, todayDayIndex]);
+
+  const intelResults = useMemo(() => {
+    const q = intelQuery.trim().toLowerCase();
+    if (intelFilter === 'ALL' && !q) return null;
+    return nonSkippedAll.filter((tp) => {
+      const wsSubs = learnSubtopics.filter(
+        (s) => s.workspace_id === activeWorkspaceId && s.syllabus_point_id === tp.id,
+      );
+      const subIdSet = new Set(wsSubs.map((s) => s.id));
+      const wsCons = learnConcepts.filter((c) => subIdSet.has(c.subtopic_id));
+      const rollup = rollupTopicBreakdown({
+        syllabusPointId: tp.id,
+        subtopics: wsSubs,
+        concepts: wsCons,
+        practiceRecords: learnPractice,
+        thresholds: learnThresholds,
+      });
+      const prog = computeTopicProgress(tp);
+      const effectiveStatus =
+        wsSubs.length > 0
+          ? rollup.status
+          : prog.isStrictlyDone
+            ? 'LEARNING'
+            : prog.doneSubtopics > 0
+              ? 'LEARNING'
+              : 'NOT_STARTED';
+
+      if (intelFilter === 'REVISION_DUE' && !revisionDueTopicIds.has(tp.id)) return false;
+      if (
+        intelFilter !== 'ALL' &&
+        intelFilter !== 'REVISION_DUE' &&
+        effectiveStatus !== intelFilter
+      ) {
+        return false;
+      }
+
+      if (!q) return true;
+      if (tp.subject.toLowerCase().includes(q)) return true;
+      if (tp.title.toLowerCase().includes(q)) return true;
+      if (wsSubs.some((s) => s.title.toLowerCase().includes(q))) return true;
+      if (wsCons.some((c) => c.title.toLowerCase().includes(q))) return true;
+      return false;
+    });
+  }, [
+    intelQuery,
+    intelFilter,
+    nonSkippedAll,
+    learnSubtopics,
+    learnConcepts,
+    learnPractice,
+    learnThresholds,
+    activeWorkspaceId,
+    revisionDueTopicIds,
+  ]);
 
   const pendingSpreadCount = useMemo(() => {
     let count = 0;
@@ -225,11 +307,67 @@ export default function SyllabusScreen() {
 
       {!isNursing ? (
         <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+          <View style={styles.intelSearchWrap}>
+            <TextInput
+              value={intelQuery}
+              onChangeText={setIntelQuery}
+              placeholder="Search subject, topic, subtopic, or concept"
+              placeholderTextColor={t.inkMuted}
+              returnKeyType="search"
+              accessibilityLabel="Search syllabus"
+              style={[
+                styles.intelSearchInput,
+                { borderColor: t.hairline, color: t.fg, backgroundColor: t.bg },
+              ]}
+            />
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterChipsRow}
+          >
+            {(
+              [
+                ['ALL', 'All'],
+                ['NOT_STARTED', 'Not started'],
+                ['LEARNING', 'Learning'],
+                ['NEEDS_PRACTICE', 'Needs practice'],
+                ['MASTERED', 'Mastered'],
+                ['REVISION_DUE', 'Revision due'],
+              ] as const
+            ).map(([key, label]) => {
+              const active = intelFilter === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setIntelFilter(key)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.filterChip,
+                    {
+                      borderColor: active ? t.actionFill : t.controlOutline,
+                      backgroundColor: active ? t.actionFill : t.bg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      TYPE.label,
+                      { fontSize: 11, color: active ? t.onFill : t.fg },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
           <Pressable
             onPress={() => openAddStudy()}
             accessibilityRole="button"
             accessibilityLabel="Search and plan units or subtopics"
-            style={[styles.progressStripBtn, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
+            style={[styles.progressStripBtn, { borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline, borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
           >
             <View style={[styles.planBadge, { backgroundColor: t.actionFill }]}>
               <Search size={14} strokeWidth={2.4} color={t.onFill} />
@@ -329,6 +467,57 @@ export default function SyllabusScreen() {
             openAddStudy({ initialSubject: subjectShort, initialTopicId: null });
           }}
         />
+      ) : intelResults !== null ? (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
+          {intelResults.length === 0 ? (
+            <View style={{ padding: GRID.outerMargin, gap: 6 }}>
+              <Text style={[TYPE.body, { color: t.fg }]}>No matching syllabus points</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                Clear the search or pick another filter.
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setIntelQuery('');
+                  setIntelFilter('ALL');
+                }}
+                style={{ paddingVertical: 8, alignSelf: 'flex-start' }}
+              >
+                <Text style={[TYPE.label, { color: t.actionText }]}>RESET FILTERS</Text>
+              </Pressable>
+            </View>
+          ) : (
+            intelResults.map((tp) => {
+              const prog = computeTopicProgress(tp);
+              const subCount = learnSubtopics.filter(
+                (s) => s.workspace_id === activeWorkspaceId && s.syllabus_point_id === tp.id,
+              ).length;
+              return (
+                <Row
+                  key={tp.id}
+                  paddingVertical={14}
+                  ruleColor={prog.isStrictlyDone ? t.actionFill : t.hairline}
+                  left={
+                    <TimeCell
+                      value={`${prog.pct}`}
+                      unit="%"
+                      color={prog.isStrictlyDone ? t.actionText : t.fg}
+                    />
+                  }
+                  right={<ChevronRight size={18} strokeWidth={2} color={t.inkMuted} />}
+                  onPress={() => setActivePaperUnit({ topic: tp, planMode: false })}
+                >
+                  <Text style={[TYPE.label, { color: t.inkMuted }]}>{tp.subject}</Text>
+                  <Text style={[TYPE.body, { color: t.fg, marginTop: 2 }]}>{tp.title}</Text>
+                  {subCount > 0 ? (
+                    <Text style={[TYPE.meta, { color: t.actionText, marginTop: 2 }]}>
+                      {subCount} learning subtopic{subCount === 1 ? '' : 's'}
+                    </Text>
+                  ) : null}
+                </Row>
+              );
+            })
+          )}
+        </ScrollView>
       ) : isTriExamHybrid ? (
         <TriExamSyllabusView profile={wsProfile} linkedTopics={linkedTopics} />
       ) : (
@@ -682,6 +871,31 @@ const styles = StyleSheet.create({
   listScroll: { paddingBottom: 36 },
   progressStrip: {
     borderBottomWidth: GRID.ruleHair,
+  },
+  intelSearchWrap: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  intelSearchInput: {
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 12,
+    minHeight: 42,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+  },
+  filterChipsRow: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingBottom: 10,
+    gap: 8,
+  },
+  filterChip: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 10,
+    minHeight: 36,
+    justifyContent: 'center',
   },
   progressStripBtn: {
     flexDirection: 'row',
