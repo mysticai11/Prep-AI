@@ -44,33 +44,42 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
   }, [nursingInternals, activeWorkspaceId, semester]);
 
   const sgpaInput = useMemo(() => {
-    return semSeed.courses.map((course) => {
+    const entries: Array<{
+      credits: number;
+      gradePoint: number;
+      passed: boolean;
+      isExcludedFromSgpa: boolean;
+    }> = [];
+    for (const course of semSeed.courses) {
       const saved = rowsByCode.get(course.courseCode);
+      if (!saved) continue;
       const internal = computeTheoryInternal({
-        attendancePct: saved?.attendance_pct ?? 85,
-        assignmentsOutOf10: saved?.assignments_score ?? 0,
-        seminarsOutOf12: saved?.seminars_score ?? 0,
-        projectOutOf6: saved?.project_score ?? 0,
+        attendancePct: saved.attendance_pct,
+        assignmentsOutOf10: saved.assignments_score,
+        seminarsOutOf12: saved.seminars_score,
+        projectOutOf6: saved.project_score,
         hasMandatoryModule: Boolean(course.mandatoryModule),
-        mandatoryModuleOutOf10: saved?.mandatory_module_score ?? 0,
-        sessional1OutOf30: saved?.sessional1_score ?? 0,
-        sessional2OutOf30: saved?.sessional2_score ?? 0,
+        mandatoryModuleOutOf10: saved.mandatory_module_score,
+        sessional1OutOf30: saved.sessional1_score,
+        sessional2OutOf30: saved.sessional2_score,
       });
-      const ext = saved?.external_score ?? null;
+      const ext = saved.external_score;
       const totalPct =
         ext !== null
           ? Math.min(100, internal.totalInternalOutOf25 + ext)
           : (internal.totalInternalOutOf25 / 25) * 100;
       const grade = computeCourseGrade(totalPct, course.isExcludedFromSgpa);
-      return {
+      entries.push({
         credits: course.theoryCredits + course.labCredits + course.clinicalCredits,
         gradePoint: grade.gradePoint,
         passed: internal.eligibleForExam && grade.passed,
         isExcludedFromSgpa: course.isExcludedFromSgpa,
-      };
-    });
+      });
+    }
+    return entries;
   }, [semSeed.courses, rowsByCode]);
 
+  const hasAnySaved = rowsByCode.size > 0;
   const sgpa = computeSemesterSgpa(sgpaInput);
 
   const saveField = (
@@ -92,7 +101,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
       semester,
       course_code: courseCode,
       subject_name: subjectName,
-      attendance_pct: patch.attendance_pct ?? existing?.attendance_pct ?? 85,
+      attendance_pct: patch.attendance_pct ?? existing?.attendance_pct ?? 0,
       assignments_score: patch.assignments_score ?? existing?.assignments_score ?? 0,
       seminars_score: patch.seminars_score ?? existing?.seminars_score ?? 0,
       project_score: patch.project_score ?? existing?.project_score ?? 0,
@@ -116,9 +125,26 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
           <Text style={[TYPE.label, { color: t.inkMuted }]}>
             {semSeed.shortLabel} · PROJECTED SGPA
           </Text>
-          <Text style={[TYPE.numeral, { color: sgpa.allPassed ? t.actionText : t.nowText, marginTop: 2 }]}>
-            {sgpa.totalCredits > 0 ? sgpa.sgpa.toFixed(2) : '—'}
+          <Text
+            style={[
+              TYPE.numeral,
+              {
+                color: !hasAnySaved
+                  ? t.inkMuted
+                  : sgpa.allPassed
+                    ? t.actionText
+                    : t.nowText,
+                marginTop: 2,
+              },
+            ]}
+          >
+            {hasAnySaved && sgpa.totalCredits > 0 ? sgpa.sgpa.toFixed(2) : '—'}
           </Text>
+          {!hasAnySaved ? (
+            <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+              No marks yet
+            </Text>
+          ) : null}
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={[TYPE.label, { color: t.inkMuted }]}>INC RULES</Text>
@@ -141,66 +167,82 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
 
       {semSeed.courses.map((course) => {
         const saved = rowsByCode.get(course.courseCode);
-        const evalRes = computeTheoryInternal({
-          attendancePct: saved?.attendance_pct ?? 85,
-          assignmentsOutOf10: saved?.assignments_score ?? 0,
-          seminarsOutOf12: saved?.seminars_score ?? 0,
-          projectOutOf6: saved?.project_score ?? 0,
-          hasMandatoryModule: Boolean(course.mandatoryModule),
-          mandatoryModuleOutOf10: saved?.mandatory_module_score ?? 0,
-          sessional1OutOf30: saved?.sessional1_score ?? 0,
-          sessional2OutOf30: saved?.sessional2_score ?? 0,
-        });
+        const evalRes = saved
+          ? computeTheoryInternal({
+              attendancePct: saved.attendance_pct,
+              assignmentsOutOf10: saved.assignments_score,
+              seminarsOutOf12: saved.seminars_score,
+              projectOutOf6: saved.project_score,
+              hasMandatoryModule: Boolean(course.mandatoryModule),
+              mandatoryModuleOutOf10: saved.mandatory_module_score,
+              sessional1OutOf30: saved.sessional1_score,
+              sessional2OutOf30: saved.sessional2_score,
+            })
+          : null;
         const isOpen = expandedCode === course.courseCode;
-        const attBad = !evalRes.eligibleForExam;
-        const statusText = attBad
-          ? 'LOW ATT.'
-          : evalRes.passedInternal
-            ? 'PASS'
-            : 'BELOW 12.5';
+        const attBad = evalRes ? !evalRes.eligibleForExam : false;
+        const statusText = !evalRes
+          ? 'No marks yet'
+          : attBad
+            ? 'LOW ATT.'
+            : evalRes.passedInternal
+              ? 'PASS'
+              : 'BELOW 12.5';
 
         return (
           <View key={course.courseCode} style={[styles.courseRow, { borderBottomColor: t.hairline }]}>
             <Pressable
               onPress={() => setExpandedCode(isOpen ? null : course.courseCode)}
               accessibilityRole="button"
-              accessibilityLabel={`Edit internal marks for ${course.shortLabel}, ${evalRes.totalInternalOutOf25.toFixed(1)} out of 25, ${statusText}`}
+              accessibilityLabel={
+                evalRes
+                  ? `Edit internal marks for ${course.shortLabel}, ${evalRes.totalInternalOutOf25.toFixed(1)} out of 25, ${statusText}`
+                  : `Add internal marks for ${course.shortLabel}, no marks yet`
+              }
               style={styles.courseHeader}
             >
               <View style={styles.flex1}>
                 <Text style={[TYPE.label, { color: attBad ? t.nowText : t.inkMuted }]}>
-                  {course.courseCode} · ATT {evalRes.attendance.pct}%
+                  {course.courseCode} · ATT {evalRes ? `${evalRes.attendance.pct}%` : '—'}
                 </Text>
                 <Text style={[TYPE.body, { color: t.fg, marginTop: 2 }]}>
                   {course.shortLabel}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end', marginRight: 10 }}>
-                <Text
-                  style={[
-                    TYPE.numeral,
-                    {
-                      fontSize: 22,
-                      lineHeight: 24,
-                      color: evalRes.passedInternal ? t.actionText : t.nowText,
-                    },
-                  ]}
-                  allowFontScaling={false}
-                >
-                  {evalRes.totalInternalOutOf25.toFixed(1)}/25
-                </Text>
-                <Text
-                  style={[
-                    TYPE.label,
-                    {
-                      color: evalRes.passedInternal ? t.actionText : t.nowText,
-                      fontSize: 10,
-                      marginTop: 2,
-                    },
-                  ]}
-                >
-                  {statusText}
-                </Text>
+                {evalRes ? (
+                  <>
+                    <Text
+                      style={[
+                        TYPE.numeral,
+                        {
+                          fontSize: 22,
+                          lineHeight: 24,
+                          color: evalRes.passedInternal ? t.actionText : t.nowText,
+                        },
+                      ]}
+                      allowFontScaling={false}
+                    >
+                      {evalRes.totalInternalOutOf25.toFixed(1)}/25
+                    </Text>
+                    <Text
+                      style={[
+                        TYPE.label,
+                        {
+                          color: evalRes.passedInternal ? t.actionText : t.nowText,
+                          fontSize: 10,
+                          marginTop: 2,
+                        },
+                      ]}
+                    >
+                      {statusText}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                    No marks yet
+                  </Text>
+                )}
               </View>
               {isOpen ? (
                 <ChevronUp size={18} strokeWidth={2} color={t.inkMuted} />
@@ -215,7 +257,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   <ValidatedField
                     label="Attendance %"
                     helper="0–100 (80%+ required)"
-                    initialValue={String(saved?.attendance_pct ?? 85)}
+                    initialValue={saved ? String(saved.attendance_pct) : ''}
                     min={0}
                     max={100}
                     onValidChange={(v) =>
@@ -225,7 +267,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   <ValidatedField
                     label="Assignments /10"
                     helper="2 written tasks"
-                    initialValue={String(saved?.assignments_score ?? 0)}
+                    initialValue={saved ? String(saved.assignments_score) : ''}
                     min={0}
                     max={10}
                     onValidChange={(v) =>
@@ -235,7 +277,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   <ValidatedField
                     label="Seminars /12"
                     helper="2 presentations"
-                    initialValue={String(saved?.seminars_score ?? 0)}
+                    initialValue={saved ? String(saved.seminars_score) : ''}
                     min={0}
                     max={12}
                     onValidChange={(v) =>
@@ -245,7 +287,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   <ValidatedField
                     label="Group Project /6"
                     helper="Max 6 marks"
-                    initialValue={String(saved?.project_score ?? 0)}
+                    initialValue={saved ? String(saved.project_score) : ''}
                     min={0}
                     max={6}
                     onValidChange={(v) =>
@@ -255,7 +297,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   <ValidatedField
                     label="Sessional 1 /30"
                     helper="First college test"
-                    initialValue={String(saved?.sessional1_score ?? 0)}
+                    initialValue={saved ? String(saved.sessional1_score) : ''}
                     min={0}
                     max={30}
                     onValidChange={(v) =>
@@ -265,7 +307,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   <ValidatedField
                     label="Sessional 2 /30"
                     helper="Second college test"
-                    initialValue={String(saved?.sessional2_score ?? 0)}
+                    initialValue={saved ? String(saved.sessional2_score) : ''}
                     min={0}
                     max={30}
                     onValidChange={(v) =>
@@ -276,7 +318,7 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                     <ValidatedField
                       label="Module /10"
                       helper={course.mandatoryModule}
-                      initialValue={String(saved?.mandatory_module_score ?? 0)}
+                      initialValue={saved ? String(saved.mandatory_module_score) : ''}
                       min={0}
                       max={10}
                       onValidChange={(v) =>
@@ -286,7 +328,9 @@ export function InternalsSgpaView({ semester }: { semester: NursingSemesterNumbe
                   ) : null}
                 </View>
                 <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 10 }]}>
-                  Continuous: {evalRes.continuousOutOf10}/10 · Sessional: {evalRes.sessionalOutOf15}/15 · {evalRes.attendance.bandLabel}
+                  {evalRes
+                    ? `Continuous: ${evalRes.continuousOutOf10}/10 · Sessional: ${evalRes.sessionalOutOf15}/15 · ${evalRes.attendance.bandLabel}`
+                    : 'Enter any mark or attendance % above to calculate your internal score.'}
                 </Text>
               </View>
             ) : null}
