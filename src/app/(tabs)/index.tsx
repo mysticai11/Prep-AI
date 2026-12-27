@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import {
   AppState,
@@ -51,7 +51,7 @@ import {
   type BackupPreviewSummary,
 } from '../../core/backup/sqliteBackup';
 import { computeBlockLiveProgress } from '../../core/dayScale';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -167,6 +167,13 @@ export default function TodayScreen() {
   } | null>(null);
 
   const pendingCutTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, []),
+  );
 
   useEffect(() => {
     const timers = pendingCutTimersRef.current;
@@ -401,7 +408,7 @@ export default function TodayScreen() {
       ? canonicalTopics.find((ct) => ct.id === block.topic_id) ?? null
       : null;
     const allSubs = topic ? parseStringList(topic.subtopics_json) : [];
-    const scopedSubs = parseStringList(block.target_subtopics_json ?? undefined);
+    const scopedSubs = parseStringList(block.points_json ?? block.target_subtopics_json ?? undefined);
     return {
       subtopics: scopedSubs.length > 0 ? scopedSubs : allSubs,
       subtopicsDone: topic ? parseStringList(topic.subtopics_done_json) : [],
@@ -568,9 +575,8 @@ export default function TodayScreen() {
               },
             ]}
           >
-            <Text style={[TYPE.label, { color: t.nowText, flex: 1 }]}>
-              {MILESTONE_KIND_LABELS[upcoming.kind]} · {upcoming.title.toUpperCase()} ·{' '}
-              {dLeft >= 0 ? `D−${dLeft}` : 'TODAY'} · {prog.doneUnits}/{prog.totalUnits} UNITS
+            <Text style={[TYPE.bodyMuted, { color: t.nowText, flex: 1, fontFamily: FONTS.semibold }]}>
+              {upcoming.title} {dLeft === 0 ? 'today' : dLeft === 1 ? 'tomorrow' : `in ${dLeft} days`}
             </Text>
             <ChevronRight size={16} strokeWidth={2.2} color={t.inkMuted} />
           </Pressable>
@@ -578,27 +584,44 @@ export default function TodayScreen() {
       })()}
 
       {/* Main Timetable Feed */}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {dayBlocks.length === 0 ? (
-          <View style={styles.emptyWrap}>
-            <Text style={[TYPE.screenTitle, { color: t.fg, textAlign: 'center' }]}>
-              DAY {selectedDayIndex} CLEAR
-            </Text>
-            <Text style={[TYPE.bodyMuted, { color: t.inkMuted, textAlign: 'center' }]}>
-              Add topics from your syllabus, create a custom task, or import a file.
-            </Text>
-            <View style={styles.emptyBtns}>
-              <PrimaryButton
-                label="From syllabus"
-                onPress={() => setShowPickFromSyllabus(true)}
-              />
-              <OutlineButton
-                label="Import file"
-                height={GRID.ctaHeight}
-                onPress={() => setShowImport(true)}
-              />
+          isNursingWorkspaceProfile(parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm)) ? (
+            <View style={styles.emptyWrap}>
+              <Text style={[TYPE.title, { color: t.fg, textAlign: 'center' }]}>
+                What do you want to study today?
+              </Text>
+              <Text style={[TYPE.bodyMuted, { color: t.inkMuted, textAlign: 'center' }]}>
+                Pick a subject, a few units, and a finish date.
+              </Text>
+              <View style={styles.emptyBtns}>
+                <PrimaryButton
+                  label="+ Add study"
+                  onPress={() => setShowMicroTarget(true)}
+                />
+              </View>
             </View>
-          </View>
+          ) : (
+            <View style={styles.emptyWrap}>
+              <Text style={[TYPE.screenTitle, { color: t.fg, textAlign: 'center' }]}>
+                NOTHING PLANNED
+              </Text>
+              <Text style={[TYPE.bodyMuted, { color: t.inkMuted, textAlign: 'center' }]}>
+                Add topics from your syllabus, create a custom task, or import a file.
+              </Text>
+              <View style={styles.emptyBtns}>
+                <PrimaryButton
+                  label="From syllabus"
+                  onPress={() => setShowPickFromSyllabus(true)}
+                />
+                <OutlineButton
+                  label="Import file"
+                  height={GRID.ctaHeight}
+                  onPress={() => setShowImport(true)}
+                />
+              </View>
+            </View>
+          )
         ) : (
           <>
             {/* Single Solid Cobalt Block: NEXT */}
@@ -688,32 +711,46 @@ export default function TodayScreen() {
         )}
       </ScrollView>
 
-      {/* Flat Bottom Utility Bar: From syllabus | Custom task */}
+      {/* Flat Bottom Utility Bar */}
       <View
         style={[
           styles.utilBar,
           { backgroundColor: t.bg, borderTopColor: t.fg },
         ]}
       >
-        <Pressable
-          onPress={() => setShowMicroTarget(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Plan from syllabus"
-          style={styles.utilBtn}
-        >
-          <Plus size={16} strokeWidth={2.2} color={t.actionText} />
-          <Text style={[TYPE.label, { color: t.actionText }]}>PLAN FROM SYLLABUS</Text>
-        </Pressable>
-        <View style={[styles.utilDivider, { backgroundColor: t.hairline }]} />
-        <Pressable
-          onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
-          accessibilityRole="button"
-          accessibilityLabel="Add quick custom task"
-          style={styles.utilBtn}
-        >
-          <Plus size={16} strokeWidth={2.2} color={t.fg} />
-          <Text style={[TYPE.label, { color: t.fg }]}>CUSTOM TASK</Text>
-        </Pressable>
+        {isNursingWorkspaceProfile(parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm)) ? (
+          <Pressable
+            onPress={() => setShowMicroTarget(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Add study"
+            style={styles.utilBtn}
+          >
+            <Plus size={16} strokeWidth={2.2} color={t.actionText} />
+            <Text style={[TYPE.label, { color: t.actionText }]}>ADD STUDY</Text>
+          </Pressable>
+        ) : (
+          <>
+            <Pressable
+              onPress={() => setShowMicroTarget(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Plan from syllabus"
+              style={styles.utilBtn}
+            >
+              <Plus size={16} strokeWidth={2.2} color={t.actionText} />
+              <Text style={[TYPE.label, { color: t.actionText }]}>PLAN FROM SYLLABUS</Text>
+            </Pressable>
+            <View style={[styles.utilDivider, { backgroundColor: t.hairline }]} />
+            <Pressable
+              onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
+              accessibilityRole="button"
+              accessibilityLabel="Add quick custom task"
+              style={styles.utilBtn}
+            >
+              <Plus size={16} strokeWidth={2.2} color={t.fg} />
+              <Text style={[TYPE.label, { color: t.fg }]}>CUSTOM TASK</Text>
+            </Pressable>
+          </>
+        )}
       </View>
 
       {/* Overdue Recovery Sheet */}

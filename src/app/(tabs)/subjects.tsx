@@ -77,6 +77,10 @@ export default function SyllabusScreen() {
     planMode: boolean;
   } | null>(null);
   const [editUnitTopic, setEditUnitTopic] = useState<DbCanonicalTopicRow | null>(null);
+  const [planPreset, setPlanPreset] = useState<{ subject: string | null; topicId: string | null }>({
+    subject: null,
+    topicId: null,
+  });
 
   const [spreadTopicsPerDay, setSpreadTopicsPerDay] = useState('3');
   const [spreadMins, setSpreadMins] = useState('45');
@@ -345,7 +349,13 @@ export default function SyllabusScreen() {
           }}
           onScheduleUnit={(topic) => {
             if (viewingSemester !== activeNursingSem) return;
-            setActivePaperUnit({ topic, planMode: true });
+            setPlanPreset({ subject: null, topicId: topic.id });
+            setShowMicroTarget(true);
+          }}
+          onPlanSubject={(subjectShort) => {
+            if (viewingSemester !== activeNursingSem) return;
+            setPlanPreset({ subject: subjectShort, topicId: null });
+            setShowMicroTarget(true);
           }}
         />
       ) : (
@@ -573,7 +583,15 @@ export default function SyllabusScreen() {
       </Sheet>
 
       <SyllabusImportModal visible={showImport} onClose={() => setShowImport(false)} />
-      <MicroTargetSearchModal visible={showMicroTarget} onClose={() => setShowMicroTarget(false)} />
+      <MicroTargetSearchModal
+        visible={showMicroTarget}
+        initialSubject={planPreset.subject}
+        initialTopicId={planPreset.topicId}
+        onClose={() => {
+          setShowMicroTarget(false);
+          setPlanPreset({ subject: null, topicId: null });
+        }}
+      />
       <ProfileCockpitModal visible={showCockpit} onClose={() => setShowCockpit(false)} />
       <UnitReaderModal
         visible={activePaperUnit !== null}

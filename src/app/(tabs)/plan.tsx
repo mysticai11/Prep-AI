@@ -36,6 +36,11 @@ import {
 } from '../../components/manga/MangaPrimitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { ExamSheetModal } from '../../components/engines/ExamSheetModal';
+import {
+  formatFriendlyDate,
+  SimpleCalendarPicker,
+} from '../../components/primitives/SimpleCalendarPicker';
+import { computePlanProgress } from '../../core/studyPlanEngine';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { auditSyllabusCoverage, computeTopicProgress } from '../../core/trustAudit';
 import type { DbStudyBlockRow } from '../../db/repository';
@@ -98,12 +103,15 @@ export default function PlanScreen() {
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
+  const studyPlans = useExamStore((s) => s.studyPlans);
 
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
   const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
   const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
   const respreadRemainingPlan = useExamStore((s) => s.respreadRemainingPlan);
+  const changeStudyPlanDate = useExamStore((s) => s.changeStudyPlanDate);
+  const removeStudyPlan = useExamStore((s) => s.removeStudyPlan);
 
   const activeWeekInit = Math.max(1, Math.ceil(todayDayIndex / 7));
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
@@ -113,6 +121,8 @@ export default function PlanScreen() {
   const [examDateDraft, setExamDateDraft] = useState('');
   const [respreadDaysDraft, setRespreadDaysDraft] = useState('30');
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
+  const [changeDatePlanId, setChangeDatePlanId] = useState<string | null>(null);
+  const [changeDateDraft, setChangeDateDraft] = useState<string>('');
   const weekScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
@@ -308,6 +318,48 @@ export default function PlanScreen() {
             >
               <Text style={[TYPE.label, { color: t.actionText }]}>THIS WEEK · {wkCount}</Text>
             </Pressable>
+          </View>
+        );
+      })()}
+
+      {/* My Plans Section (when user-created study plans exist) */}
+      {(() => {
+        const wsPlans = studyPlans.filter((p) => p.workspace_id === activeWorkspaceId);
+        if (wsPlans.length === 0) return null;
+        const topicMap = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
+        return (
+          <View style={[styles.myPlansWrap, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+            <Text style={[TYPE.label, { color: t.inkMuted, marginBottom: 6 }]}>MY PLANS</Text>
+            {wsPlans.map((p) => {
+              const pBlocks = wsBlocks.filter((b) => b.plan_id === p.id);
+              const prog = computePlanProgress({ planBlocks: pBlocks, topicsById: topicMap });
+              const isPast = p.target_date < todayIso;
+              return (
+                <View key={p.id} style={[styles.planItem, { borderTopColor: t.hairline }]}>
+                  <Text style={[TYPE.body, { color: t.fg }]}>{p.name}</Text>
+                  <Text style={[TYPE.meta, { color: isPast ? t.nowText : t.inkMuted, marginTop: 2 }]}>
+                    by {formatFriendlyDate(p.target_date)} · {prog.donePoints} of {prog.totalPoints} points
+                    {isPast ? ' · Choose a new date?' : ''}
+                  </Text>
+                  <View style={styles.planBtns}>
+                    <OutlineButton
+                      label="Change date"
+                      height={38}
+                      onPress={() => {
+                        setChangeDateDraft(p.target_date >= todayIso ? p.target_date : todayIso);
+                        setChangeDatePlanId(p.id);
+                      }}
+                    />
+                    <OutlineButton
+                      label="Remove"
+                      variant="now"
+                      height={38}
+                      onPress={() => removeStudyPlan(p.id)}
+                    />
+                  </View>
+                </View>
+              );
+            })}
           </View>
         );
       })()}
@@ -689,6 +741,29 @@ export default function PlanScreen() {
       </Sheet>
 
       <Sheet
+        visible={changeDatePlanId !== null}
+        title="CHANGE TARGET DATE"
+        onClose={() => setChangeDatePlanId(null)}
+      >
+        <View style={styles.sheetBody}>
+          <SimpleCalendarPicker
+            selectedDate={changeDateDraft || todayIso}
+            minDate={todayIso}
+            onSelectDate={(iso) => setChangeDateDraft(iso)}
+          />
+          <PrimaryButton
+            label={`Finish by ${formatFriendlyDate(changeDateDraft || todayIso)}`}
+            onPress={() => {
+              if (changeDatePlanId && changeDateDraft) {
+                changeStudyPlanDate(changeDatePlanId, changeDateDraft);
+              }
+              setChangeDatePlanId(null);
+            }}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
         visible={showTargetSheet}
         title="TARGET EXAM DATE"
         onClose={() => setShowTargetSheet(false)}
@@ -765,6 +840,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRightWidth: GRID.ruleHair,
+  },
+  myPlansWrap: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  planItem: {
+    paddingTop: 10,
+    paddingBottom: 6,
+    borderTopWidth: GRID.ruleHair,
+  },
+  planBtns: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
   },
   coverageBand: {
     flexDirection: 'row',

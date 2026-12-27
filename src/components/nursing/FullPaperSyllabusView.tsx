@@ -31,12 +31,14 @@ export function FullPaperSyllabusView({
   isReadOnlyPreview = false,
   onOpenUnitReader,
   onScheduleUnit,
+  onPlanSubject,
 }: {
   semester: NursingSemesterNumber;
   linkedTopics: readonly DbCanonicalTopicRow[];
   isReadOnlyPreview?: boolean;
   onOpenUnitReader: (topic: DbCanonicalTopicRow) => void;
   onScheduleUnit: (topic: DbCanonicalTopicRow) => void;
+  onPlanSubject?: (subjectShort: string) => void;
 }) {
   const t = useTokens();
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
@@ -46,6 +48,7 @@ export function FullPaperSyllabusView({
   const sectionYRef = useRef<Record<string, number>>({});
   const [activeCourseCode, setActiveCourseCode] = useState<string | null>(null);
   const [collapsedUnitIds, setCollapsedUnitIds] = useState<Record<string, boolean>>({});
+  const [covFilter, setCovFilter] = useState<'ALL' | 'REMAINING' | 'COVERED'>('ALL');
 
   const semSeed = useMemo(() => getNursingSemesterSeed(semester), [semester]);
 
@@ -152,6 +155,39 @@ export function FullPaperSyllabusView({
         })}
       </ScrollView>
 
+      {/* Filter: All | Remaining | Covered */}
+      {!isReadOnlyPreview ? (
+        <View style={[styles.covFilterBar, { borderBottomColor: t.hairline, backgroundColor: t.bg }]}>
+          {(
+            [
+              { id: 'ALL', label: 'All' },
+              { id: 'REMAINING', label: 'Remaining' },
+              { id: 'COVERED', label: 'Covered' },
+            ] as const
+          ).map((f) => {
+            const active = covFilter === f.id;
+            return (
+              <Pressable
+                key={f.id}
+                onPress={() => setCovFilter(f.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.covFilterBtn,
+                  {
+                    borderBottomColor: active ? t.actionFill : 'transparent',
+                  },
+                ]}
+              >
+                <Text style={[TYPE.label, { color: active ? t.actionText : t.inkMuted }]}>
+                  {f.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
       {/* Single Continuous Full Paper Syllabus */}
       <ScrollView
         ref={paperScrollRef}
@@ -204,9 +240,20 @@ export function FullPaperSyllabusView({
                     />
                   </View>
                   <Text style={[TYPE.label, { color: sec.pct === 100 ? t.actionText : t.inkMuted }]}>
-                    {sec.doneTopics}/{sec.totalTopics} ({sec.pct}%)
+                    {sec.doneTopics} covered · {Math.max(0, sec.totalTopics - sec.doneTopics)} remaining
                   </Text>
                 </View>
+                {!isReadOnlyPreview && onPlanSubject ? (
+                  <Pressable
+                    onPress={() => onPlanSubject(course.shortLabel)}
+                    style={[styles.planSubBtn, { borderColor: t.actionFill }]}
+                  >
+                    <CalendarPlus size={13} strokeWidth={2.2} color={t.actionText} />
+                    <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
+                      PLAN THESE
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
 
               {/* Unit-by-Unit Paper Blocks */}
@@ -217,7 +264,13 @@ export function FullPaperSyllabusView({
                   </Text>
                 </View>
               ) : (
-                units.map((unit) => {
+                units
+                  .filter((u) => {
+                    if (covFilter === 'ALL') return true;
+                    const p = computeTopicProgress(u);
+                    return covFilter === 'COVERED' ? p.isStrictlyDone : !p.isStrictlyDone;
+                  })
+                  .map((unit) => {
                   const prog = computeTopicProgress(unit);
                   const isDone = prog.isStrictlyDone;
                   const isCollapsed = Boolean(collapsedUnitIds[unit.id]);
@@ -249,9 +302,9 @@ export function FullPaperSyllabusView({
                           >
                             {hoursLabel ? `${hoursLabel} · ` : ''}
                             {prog.totalSubtopics > 0
-                              ? `${prog.doneSubtopics}/${prog.totalSubtopics} DONE`
+                              ? `${prog.doneSubtopics} of ${prog.totalSubtopics} points`
                               : isDone
-                                ? 'DONE'
+                                ? 'COVERED'
                                 : 'NOT STARTED'}
                           </Text>
                           {prog.subtopics.length > 0 ? (
@@ -278,7 +331,7 @@ export function FullPaperSyllabusView({
                           >
                             <CalendarPlus size={13} strokeWidth={2.3} color={t.actionText} />
                             <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
-                              SCHEDULE
+                              PLAN THESE
                             </Text>
                           </Pressable>
                         ) : null}
@@ -403,6 +456,29 @@ export function FullPaperSyllabusView({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  covFilterBar: {
+    flexDirection: 'row',
+    borderBottomWidth: GRID.ruleHair,
+    paddingHorizontal: GRID.outerMargin,
+  },
+  covFilterBtn: {
+    flex: 1,
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 2.5,
+  },
+  planSubBtn: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 10,
+    minHeight: 36,
+  },
   jumpScroll: {
     flexGrow: 0,
     flexShrink: 0,
