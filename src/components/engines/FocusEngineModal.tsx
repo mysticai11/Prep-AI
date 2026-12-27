@@ -187,14 +187,15 @@ export function FocusEngineModal({
   }, [linkedTopic?.subtopics_json]);
 
   const scopedSubtopics = useMemo<string[]>(() => {
-    if (!activeBlock?.target_subtopics_json) return [];
+    const raw = activeBlock?.points_json ?? activeBlock?.target_subtopics_json;
+    if (!raw) return [];
     try {
-      const parsed = JSON.parse(activeBlock.target_subtopics_json);
+      const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
     } catch {
       return [];
     }
-  }, [activeBlock?.target_subtopics_json]);
+  }, [activeBlock?.points_json, activeBlock?.target_subtopics_json]);
 
   const subtopics = scopedSubtopics.length > 0 ? scopedSubtopics : allTopicSubtopics;
 
@@ -207,6 +208,12 @@ export function FocusEngineModal({
       return [];
     }
   }, [linkedTopic?.subtopics_done_json]);
+
+  const sessionDoneSubtopics = useMemo<string[]>(() => {
+    if (subtopics.length === 0 || doneSubtopics.length === 0) return [];
+    const doneSet = new Set(doneSubtopics);
+    return subtopics.filter((st) => doneSet.has(st));
+  }, [subtopics, doneSubtopics]);
 
   const wakeZenControls = useCallback(() => {
     setZenControlsDimmed(false);
@@ -847,9 +854,9 @@ export function FocusEngineModal({
                   onPress={handleReset}
                   style={styles.flex1}
                 />
-                {linkedTopic && subtopics.length > 0 ? (
+                {linkedTopic && subtopics.length > 1 && activeBlock?.block_kind !== 'REVISION' ? (
                   <OutlineButton
-                    label={`List ${doneSubtopics.length}/${subtopics.length}`}
+                    label={`List ${sessionDoneSubtopics.length}/${subtopics.length}`}
                     height={50}
                     icon={<ChevronUp size={15} strokeWidth={2.2} color={t.fg} />}
                     onPress={() => setShowChecklistSheet(true)}
@@ -870,7 +877,7 @@ export function FocusEngineModal({
             {/* Pull-up Checklist Sheet (keeps timer stage massive and clean) */}
             <Sheet
               visible={showChecklistSheet}
-              title={`Checklist · ${doneSubtopics.length}/${subtopics.length}`}
+              title={`Checklist · ${sessionDoneSubtopics.length}/${subtopics.length}`}
               onClose={() => setShowChecklistSheet(false)}
             >
               <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
