@@ -208,7 +208,7 @@ export function buildMicroTargetBlocks(input: {
 }): MicroTargetBlockDraft[] {
   const { selections, startDayIndex } = input;
   if (selections.length === 0) return [];
-  const safeDays = Math.max(1, Math.min(14, Math.round(input.spreadDays)));
+  const safeDays = Math.max(1, Math.min(365, Math.round(input.spreadDays)));
   const safeMins = Math.max(15, Math.min(180, Math.round(input.minsPerItem)));
   const out: MicroTargetBlockDraft[] = [];
 
