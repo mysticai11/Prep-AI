@@ -134,6 +134,11 @@ export default function PlanScreen() {
   const [blockEditorDay, setBlockEditorDay] = useState<number | null>(null);
   const [changeDatePlanId, setChangeDatePlanId] = useState<string | null>(null);
   const [changeDateDraft, setChangeDateDraft] = useState<string>('');
+  const [activePlanMenu, setActivePlanMenu] = useState<
+    | { kind: 'PLAN'; id: string; name: string; targetDate: string }
+    | { kind: 'GROUP'; label: string; blockIds: string[] }
+    | null
+  >(null);
   const weekScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
@@ -319,6 +324,8 @@ export default function PlanScreen() {
         </Pressable>
       </View>
 
+      {/* Whole-screen ScrollView: Horizon, My plans, Week strip & Days scroll together */}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
       {/* Tomorrow | This Week Horizon Strip */}
       {(() => {
         const tmCount = wsBlocks.filter(
@@ -389,72 +396,79 @@ export default function PlanScreen() {
               const isPast = p.target_date < todayIso;
               return (
                 <View key={p.id} style={[styles.planItem, { borderTopColor: t.hairline }]}>
-                  <Text style={[TYPE.body, { color: t.fg }]}>{p.name}</Text>
-                  <Text style={[TYPE.meta, { color: isPast ? t.nowText : t.inkMuted, marginTop: 2 }]}>
-                    by {formatFriendlyDate(p.target_date)} · {prog.donePoints} of {prog.totalPoints} points
-                    {isPast ? ' · Choose a new date?' : ''}
-                  </Text>
-                  <View style={styles.planBtns}>
-                    <OutlineButton
-                      label="Change date"
-                      height={38}
-                      onPress={() => {
-                        setChangeDateDraft(p.target_date >= todayIso ? p.target_date : todayIso);
-                        setChangeDatePlanId(p.id);
-                      }}
-                    />
-                    <OutlineButton
-                      label="Remove"
-                      variant="now"
-                      height={38}
-                      onPress={() => removeStudyPlan(p.id)}
-                    />
+                  <View style={styles.flex1}>
+                    <Text style={[TYPE.body, { color: t.fg }]}>{p.name}</Text>
+                    <Text style={[TYPE.meta, { color: isPast ? t.nowText : t.inkMuted, marginTop: 2 }]}>
+                      by {formatFriendlyDate(p.target_date)} · {prog.donePoints} of {prog.totalPoints} pts
+                      {isPast ? ' · New date?' : ''}
+                    </Text>
                   </View>
+                  <Pressable
+                    onPress={() =>
+                      setActivePlanMenu({
+                        kind: 'PLAN',
+                        id: p.id,
+                        name: p.name,
+                        targetDate: p.target_date,
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Options for ${p.name}`}
+                    style={styles.planMenuBtn}
+                  >
+                    <MoreHorizontal size={20} strokeWidth={2} color={t.fg} />
+                  </Pressable>
                 </View>
               );
             })}
             {grouped.testGroups.map((tg) => (
               <View key={`tg_${tg.milestoneId}`} style={[styles.planItem, { borderTopColor: t.hairline }]}>
-                <Text style={[TYPE.body, { color: t.fg }]}>{tg.title}</Text>
-                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
-                  {tg.targetDate ? `by ${formatFriendlyDate(tg.targetDate)} · ` : ''}
-                  {tg.blocks.length} unfinished session{tg.blocks.length === 1 ? '' : 's'}
-                </Text>
-                <View style={styles.planBtns}>
-                  <OutlineButton
-                    label="Remove"
-                    variant="now"
-                    height={38}
-                    onPress={() =>
-                      removePendingSessionGroup(
-                        tg.blocks.map((b) => b.id),
-                        tg.title,
-                      )
-                    }
-                  />
+                <View style={styles.flex1}>
+                  <Text style={[TYPE.body, { color: t.fg }]}>{tg.title}</Text>
+                  <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                    {tg.targetDate ? `by ${formatFriendlyDate(tg.targetDate)} · ` : ''}
+                    {tg.blocks.length} unfinished session{tg.blocks.length === 1 ? '' : 's'}
+                  </Text>
                 </View>
+                <Pressable
+                  onPress={() =>
+                    setActivePlanMenu({
+                      kind: 'GROUP',
+                      label: tg.title,
+                      blockIds: tg.blocks.map((b) => b.id),
+                    })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Options for ${tg.title}`}
+                  style={styles.planMenuBtn}
+                >
+                  <MoreHorizontal size={20} strokeWidth={2} color={t.fg} />
+                </Pressable>
               </View>
             ))}
             {grouped.earlierSessions.length > 0 ? (
               <View style={[styles.planItem, { borderTopColor: t.hairline }]}>
-                <Text style={[TYPE.body, { color: t.fg }]}>Earlier sessions</Text>
-                <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
-                  {grouped.earlierSessions.length} unfinished session
-                  {grouped.earlierSessions.length === 1 ? '' : 's'}
-                </Text>
-                <View style={styles.planBtns}>
-                  <OutlineButton
-                    label="Remove"
-                    variant="now"
-                    height={38}
-                    onPress={() =>
-                      removePendingSessionGroup(
-                        grouped.earlierSessions.map((b) => b.id),
-                        'Earlier sessions',
-                      )
-                    }
-                  />
+                <View style={styles.flex1}>
+                  <Text style={[TYPE.body, { color: t.fg }]}>Earlier sessions</Text>
+                  <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                    {grouped.earlierSessions.length} unfinished session
+                    {grouped.earlierSessions.length === 1 ? '' : 's'}
+                  </Text>
                 </View>
+                <Pressable
+                  onPress={() =>
+                    setActivePlanMenu({
+                      kind: 'GROUP',
+                      label: 'Earlier sessions',
+                      blockIds: grouped.earlierSessions.map((b) => b.id),
+                    })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel="Options for Earlier sessions"
+                  style={styles.planMenuBtn}
+                >
+                  <MoreHorizontal size={20} strokeWidth={2} color={t.fg} />
+                </Pressable>
               </View>
             ) : null}
           </View>
@@ -523,7 +537,7 @@ export default function PlanScreen() {
       </View>
 
       {/* Day List Aligned to Shared 64dp Date Column */}
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
+      <View>
         {weekDays.map((day) => {
           const dayBlocks = wsBlocks.filter((b) => b.day_index === day);
           const done = dayBlocks.filter((b) => b.status === 'DONE').length;
@@ -658,7 +672,44 @@ export default function PlanScreen() {
             </View>
           );
         })}
+      </View>
       </ScrollView>
+
+      <Sheet
+        visible={activePlanMenu !== null}
+        title={activePlanMenu?.kind === 'PLAN' ? activePlanMenu.name : activePlanMenu?.label ?? 'PLAN'}
+        contentPadding
+        onClose={() => setActivePlanMenu(null)}
+      >
+        <View style={{ gap: 10 }}>
+          {activePlanMenu?.kind === 'PLAN' ? (
+            <OutlineButton
+              label="Change date"
+              icon={<Calendar size={16} strokeWidth={2} color={t.fg} />}
+              onPress={() => {
+                const target = activePlanMenu;
+                setActivePlanMenu(null);
+                setChangeDateDraft(target.targetDate >= todayIso ? target.targetDate : todayIso);
+                setChangeDatePlanId(target.id);
+              }}
+            />
+          ) : null}
+          <OutlineButton
+            label="Remove"
+            variant="now"
+            onPress={() => {
+              const target = activePlanMenu;
+              setActivePlanMenu(null);
+              if (!target) return;
+              if (target.kind === 'PLAN') {
+                removeStudyPlan(target.id);
+              } else {
+                removePendingSessionGroup(target.blockIds, target.label);
+              }
+            }}
+          />
+        </View>
+      </Sheet>
 
       {/* Coverage Audit Sheet — Subject-Grouped Topic Tally Grid + 64dp Column */}
       <Sheet
@@ -949,9 +1000,18 @@ const styles = StyleSheet.create({
     borderBottomWidth: GRID.ruleHair,
   },
   planItem: {
-    paddingTop: 10,
-    paddingBottom: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
     borderTopWidth: GRID.ruleHair,
+    minHeight: GRID.touchMin,
+  },
+  planMenuBtn: {
+    width: GRID.touchMin,
+    height: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   planBtns: {
     flexDirection: 'row',
