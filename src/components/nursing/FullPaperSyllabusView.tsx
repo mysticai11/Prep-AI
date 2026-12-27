@@ -114,11 +114,13 @@ export function FullPaperSyllabusView({
     });
   }, [semSeed, linkedTopics]);
 
-  const jumpToCourse = (courseCode: string) => {
+  const activeSection =
+    sections.find((sec) => sec.course.courseCode === activeCourseCode) ?? sections[0] ?? null;
+
+  const selectCourse = (courseCode: string) => {
     Haptics.selectionAsync().catch(() => undefined);
     setActiveCourseCode(courseCode);
-    const y = sectionYRef.current[courseCode] ?? 0;
-    paperScrollRef.current?.scrollTo({ y: Math.max(0, y - 4), animated: true });
+    paperScrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   const toggleUnitCollapse = (topicId: string) => {
@@ -137,24 +139,22 @@ export function FullPaperSyllabusView({
 
   return (
     <View style={styles.root}>
-      {/* Fixed-height Subject Jump Bar (flexGrow: 0 so it never crushes the paper list) */}
-      <ScrollView
-        horizontal
-        style={styles.jumpScroll}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[
+      {/* Wrapped Subject Selector (one subject shown at a time with point counts) */}
+      <View
+        style={[
           styles.jumpBar,
           { borderBottomColor: t.hairline, backgroundColor: t.bg },
         ]}
       >
         {sections.map((sec) => {
-          const isAct = (activeCourseCode ?? sections[0]?.course.courseCode) === sec.course.courseCode;
+          const isAct = activeSection?.course.courseCode === sec.course.courseCode;
           return (
             <Pressable
               key={sec.course.courseCode}
-              onPress={() => jumpToCourse(sec.course.courseCode)}
-              accessibilityRole="button"
-              accessibilityLabel={`Jump to ${sec.course.shortLabel}`}
+              onPress={() => selectCourse(sec.course.courseCode)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isAct }}
+              accessibilityLabel={`${sec.course.shortLabel}, ${sec.doneTopics} of ${sec.totalTopics} points`}
               style={[
                 styles.jumpPill,
                 {
@@ -166,16 +166,15 @@ export function FullPaperSyllabusView({
               <Text
                 style={[
                   TYPE.label,
-                  { color: isAct ? t.onFill : t.fg },
+                  { color: isAct ? t.onFill : t.fg, fontSize: 11.5 },
                 ]}
-                allowFontScaling={false}
               >
-                {sec.course.shortLabel} · {sec.doneUnits}/{sec.units.length}
+                {sec.course.shortLabel} · {sec.doneTopics}/{sec.totalTopics} points
               </Text>
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       {/* Filter: All | Remaining | Covered */}
       {!isReadOnlyPreview ? (
@@ -216,22 +215,13 @@ export function FullPaperSyllabusView({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.paperScroll}
       >
-        {sections.map((sec, sIdx) => {
+        {(activeSection ? [activeSection] : []).map((sec) => {
           const { course, units } = sec;
           const totalCr = course.theoryCredits + course.labCredits + course.clinicalCredits;
           return (
             <View
               key={course.courseCode}
-              onLayout={(e) => {
-                sectionYRef.current[course.courseCode] = e.nativeEvent.layout.y;
-              }}
-              style={[
-                styles.courseSection,
-                {
-                  borderTopWidth: sIdx === 0 ? 0 : GRID.ruleThick,
-                  borderTopColor: t.fg,
-                },
-              ]}
+              style={styles.courseSection}
             >
               {/* Course Masthead */}
               <View style={[styles.courseHeader, { backgroundColor: t.plane, borderBottomColor: t.hairline }]}>
@@ -512,12 +502,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     minHeight: 36,
   },
-  jumpScroll: {
-    flexGrow: 0,
-    flexShrink: 0,
-  },
   jumpBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: GRID.outerMargin,
@@ -527,8 +514,8 @@ const styles = StyleSheet.create({
   jumpPill: {
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
-    minHeight: 38,
+    paddingHorizontal: 11,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
