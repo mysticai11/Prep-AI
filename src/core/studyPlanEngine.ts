@@ -257,7 +257,7 @@ export function rebalanceMissedPlanSessions<T extends { id: string; day_index: n
  * Plans never store a duplicate copy of progress.
  */
 export function computePlanProgress(input: {
-  planBlocks: readonly Array<{
+  planBlocks: ReadonlyArray<{
     topic_id: string | null;
     points_json?: string | null;
     target_subtopics_json?: string | null;
