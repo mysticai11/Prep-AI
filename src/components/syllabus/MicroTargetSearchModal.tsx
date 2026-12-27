@@ -473,6 +473,7 @@ export function MicroTargetSearchModal({
                 placeholder="Search units or points..."
                 placeholderTextColor={t.inkMuted}
                 accessibilityLabel="Search units or points"
+                returnKeyType="search"
                 style={[styles.searchInput, { color: t.fg }]}
               />
               {query.length > 0 ? (
@@ -661,6 +662,7 @@ export function MicroTargetSearchModal({
                 placeholder="e.g. Pharma before sessional"
                 placeholderTextColor={t.inkMuted}
                 accessibilityLabel="Plan name"
+                returnKeyType="done"
                 style={[
                   styles.input,
                   { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },

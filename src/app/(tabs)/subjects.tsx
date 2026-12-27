@@ -484,6 +484,8 @@ export default function SyllabusScreen() {
                 value={spreadTopicsPerDay}
                 onChangeText={setSpreadTopicsPerDay}
                 keyboardType="number-pad"
+                returnKeyType="next"
+                accessibilityLabel="Items per day"
                 style={[
                   styles.input,
                   { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
@@ -496,6 +498,8 @@ export default function SyllabusScreen() {
                 value={spreadMins}
                 onChangeText={setSpreadMins}
                 keyboardType="number-pad"
+                returnKeyType="done"
+                accessibilityLabel="Minutes per item"
                 style={[
                   styles.input,
                   { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
@@ -574,6 +578,8 @@ export default function SyllabusScreen() {
             onChangeText={setNewSubjectName}
             placeholder="e.g. Polity, Physics, Banking"
             placeholderTextColor={t.inkMuted}
+            returnKeyType="done"
+            accessibilityLabel="New subject name"
             autoFocus
             style={[
               styles.input,

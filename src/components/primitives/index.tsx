@@ -244,7 +244,9 @@ export function PrimaryButton({
         styles.primaryBtn,
         {
           backgroundColor: bg,
-          height: size === 'lg' ? GRID.ctaHeightLg : GRID.ctaHeight,
+          minHeight: size === 'lg' ? GRID.ctaHeightLg : GRID.ctaHeight,
+          paddingVertical: 10,
+          paddingHorizontal: 14,
           opacity: disabled ? 0.4 : pressed ? 0.84 : 1,
         },
         style,
@@ -315,7 +317,8 @@ export function OutlineButton({
         styles.outlineBtn,
         {
           borderColor,
-          height: Math.max(height, GRID.touchMin),
+          minHeight: Math.max(height, GRID.touchMin),
+          paddingVertical: 8,
           backgroundColor: pressed ? t.plane : 'transparent',
           opacity: disabled ? 0.4 : 1,
         },

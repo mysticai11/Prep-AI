@@ -879,6 +879,8 @@ export default function TodayScreen() {
               onChangeText={setNewBlankName}
               placeholder="New blank syllabus name"
               placeholderTextColor={t.inkMuted}
+              accessibilityLabel="New blank syllabus name"
+              returnKeyType="done"
               style={[
                 styles.input,
                 { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
@@ -1212,6 +1214,8 @@ export default function TodayScreen() {
                 multiline
                 placeholder="Paste backup JSON to preview before restoring"
                 placeholderTextColor={t.inkMuted}
+                accessibilityLabel="Paste backup JSON"
+                returnKeyType="done"
                 style={[
                   styles.backupInput,
                   { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
@@ -1329,6 +1333,7 @@ export default function TodayScreen() {
                     placeholder="Type ERASE to confirm"
                     placeholderTextColor={t.inkMuted}
                     accessibilityLabel="Type ERASE to confirm erasing all data"
+                    returnKeyType="done"
                     style={[
                       styles.backupInput,
                       {

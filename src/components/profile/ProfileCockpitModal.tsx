@@ -242,6 +242,8 @@ export function ProfileCockpitModal({
                 onChangeText={setNameDraft}
                 placeholder="Your name"
                 placeholderTextColor={t.inkMuted}
+                accessibilityLabel="Your name"
+                returnKeyType="next"
                 style={[styles.input, { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.bg }]}
               />
               <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 10, marginBottom: 4 }]}>
@@ -252,6 +254,8 @@ export function ProfileCockpitModal({
                 onChangeText={setSubDraft}
                 placeholder="e.g. B.Sc. Nursing Sem III"
                 placeholderTextColor={t.inkMuted}
+                accessibilityLabel="Goal or subtitle"
+                returnKeyType="done"
                 style={[styles.input, { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.bg }]}
               />
 

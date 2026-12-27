@@ -603,6 +603,8 @@ export function SetupWizardModal({
                     onChangeText={(txt) => updateUserProfile({ displayName: txt || 'Student' })}
                     placeholder="Your name (optional)"
                     placeholderTextColor={t.inkMuted}
+                    accessibilityLabel="Your name"
+                    returnKeyType="next"
                     style={[
                       styles.input,
                       { flex: 1, borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
@@ -849,6 +851,8 @@ export function SetupWizardModal({
                   onChangeText={setRawText}
                   multiline
                   textAlignVertical="top"
+                  accessibilityLabel="Paste syllabus text"
+                  returnKeyType="done"
                   placeholder={`Unit 1 — Operating Systems\n1.1 Processes & Threads: PCB, Scheduling\n1.2 Deadlocks (4 hrs)`}
                   placeholderTextColor={t.inkMuted}
                   style={[
@@ -1278,6 +1282,8 @@ export function SetupWizardModal({
                       }}
                       placeholder="2027-02-24"
                       placeholderTextColor={t.inkMuted}
+                      accessibilityLabel="Exam date"
+                      returnKeyType="done"
                       style={[
                         styles.inputSmall,
                         { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },

@@ -581,9 +581,11 @@ export function CbtPyqMockModal({
                             [curQ.id]: { ...(prev[curQ.id] ?? {}), [idx]: !struck },
                           }));
                         }}
+                        accessibilityRole="button"
+                        accessibilityLabel={struck ? `Restore option ${String.fromCharCode(65 + idx)}` : `Strike out option ${String.fromCharCode(65 + idx)}`}
                         style={{
-                          width: 34,
-                          height: 34,
+                          minWidth: 44,
+                          minHeight: 44,
                           borderWidth: RULE_WIDTH,
                           borderColor: selected ? '#FFFFFF' : t.rule,
                           alignItems: 'center',
@@ -861,9 +863,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: RULE_WIDTH,
   },
   palCell: {
-    minWidth: 42,
-    height: 38,
-    paddingHorizontal: 5,
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
     borderWidth: RULE_WIDTH,
     alignItems: 'center',
     justifyContent: 'center',

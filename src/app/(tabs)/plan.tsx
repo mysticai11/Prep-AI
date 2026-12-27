@@ -826,6 +826,8 @@ export default function PlanScreen() {
                   value={respreadDaysDraft}
                   onChangeText={setRespreadDaysDraft}
                   keyboardType="number-pad"
+                  returnKeyType="done"
+                  accessibilityLabel="Number of days to re-spread plan"
                   placeholder="30"
                   placeholderTextColor={t.inkMuted}
                   style={[

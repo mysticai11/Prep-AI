@@ -84,7 +84,9 @@ export function CustomizeSubjectSheet({
                 value={courseName}
                 onChangeText={setCourseName}
                 placeholder="e.g. Maths Hero"
-                placeholderTextColor={t.soft}
+                placeholderTextColor={t.inkMuted}
+                accessibilityLabel="Course name"
+                returnKeyType="next"
                 style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
               />
             </View>
@@ -264,7 +266,9 @@ export function TopicEditorSheet({
             value={title}
             onChangeText={setTitle}
             placeholder="e.g. J&K Panchayati Raj Act 1989"
-            placeholderTextColor={t.soft}
+            placeholderTextColor={t.inkMuted}
+            accessibilityLabel="Topic title"
+            returnKeyType="next"
             style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
           />
         </View>
