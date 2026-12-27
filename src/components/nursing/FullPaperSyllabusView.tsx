@@ -15,7 +15,7 @@ import {
 } from '../../seeds/nursing/incBscNursingCurriculum';
 import { filterUnitsAndPoints } from '../../core/nursing/nursingCounts';
 import { computeTopicProgress } from '../../core/trustAudit';
-import type { DbCanonicalTopicRow } from '../../db/repository';
+import { getPref, setPref, type DbCanonicalTopicRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
@@ -26,6 +26,18 @@ import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
  * - Course header: code, credits/hours, exam blueprint, progress bar
  * - Unit-by-unit paper blocks with direct `Schedule` button & checkable INC topics
  */
+const EXPANDED_UNITS_PREF_KEY = 'nursing_expanded_units_json';
+
+function loadExpandedUnitIds(): Record<string, boolean> {
+  try {
+    const raw = getPref(EXPANDED_UNITS_PREF_KEY, '{}');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function FullPaperSyllabusView({
   semester,
   linkedTopics,
@@ -48,7 +60,7 @@ export function FullPaperSyllabusView({
   const paperScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const sectionYRef = useRef<Record<string, number>>({});
   const [activeCourseCode, setActiveCourseCode] = useState<string | null>(null);
-  const [collapsedUnitIds, setCollapsedUnitIds] = useState<Record<string, boolean>>({});
+  const [expandedUnitIds, setExpandedUnitIds] = useState<Record<string, boolean>>(loadExpandedUnitIds);
   const [covFilter, setCovFilter] = useState<'ALL' | 'REMAINING' | 'COVERED'>('ALL');
 
   const semSeed = useMemo(() => getNursingSemesterSeed(semester), [semester]);
@@ -111,7 +123,16 @@ export function FullPaperSyllabusView({
 
   const toggleUnitCollapse = (topicId: string) => {
     Haptics.selectionAsync().catch(() => undefined);
-    setCollapsedUnitIds((prev) => ({ ...prev, [topicId]: !prev[topicId] }));
+    setExpandedUnitIds((prev) => {
+      const next = { ...prev, [topicId]: !prev[topicId] };
+      if (!next[topicId]) delete next[topicId];
+      try {
+        setPref(EXPANDED_UNITS_PREF_KEY, JSON.stringify(next));
+      } catch {
+        // non-fatal
+      }
+      return next;
+    });
   };
 
   return (
@@ -283,7 +304,7 @@ export function FullPaperSyllabusView({
                   return filteredEntries.map(({ unit, visiblePoints }) => {
                   const prog = computeTopicProgress(unit);
                   const isDone = prog.isStrictlyDone;
-                  const isCollapsed = Boolean(collapsedUnitIds[unit.id]);
+                  const isCollapsed = !expandedUnitIds[unit.id];
                   const hoursLabelRaw = unit.pyq_frequency_label?.split('·')[0]?.trim() ?? '';
                   const hoursLabel = hoursLabelRaw.replace(/(\d+)\s*h\s*INC/i, '$1 hours (INC)');
 
