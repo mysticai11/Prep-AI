@@ -13,6 +13,7 @@ import {
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../../seeds/nursing/incBscNursingCurriculum';
+import { filterUnitsAndPoints } from '../../core/nursing/nursingCounts';
 import { computeTopicProgress } from '../../core/trustAudit';
 import type { DbCanonicalTopicRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
@@ -264,13 +265,22 @@ export function FullPaperSyllabusView({
                   </Text>
                 </View>
               ) : (
-                units
-                  .filter((u) => {
-                    if (covFilter === 'ALL') return true;
-                    const p = computeTopicProgress(u);
-                    return covFilter === 'COVERED' ? p.isStrictlyDone : !p.isStrictlyDone;
-                  })
-                  .map((unit) => {
+                (() => {
+                  const filteredEntries = filterUnitsAndPoints(units, covFilter);
+                  if (filteredEntries.length === 0) {
+                    return (
+                      <View style={styles.emptyUnitWrap}>
+                        <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
+                          {covFilter === 'COVERED'
+                            ? 'No covered points in this subject yet.'
+                            : covFilter === 'REMAINING'
+                              ? 'Every point in this subject is covered.'
+                              : 'No units loaded yet.'}
+                        </Text>
+                      </View>
+                    );
+                  }
+                  return filteredEntries.map(({ unit, visiblePoints }) => {
                   const prog = computeTopicProgress(unit);
                   const isDone = prog.isStrictlyDone;
                   const isCollapsed = Boolean(collapsedUnitIds[unit.id]);
@@ -386,7 +396,7 @@ export function FullPaperSyllabusView({
                         </Pressable>
                       ) : !isCollapsed ? (
                         <View style={styles.topicList}>
-                          {prog.subtopics.map((sub, idx) => {
+                          {visiblePoints.map((sub, idx) => {
                             const checked = prog.doneList.includes(sub);
                             return (
                               <Pressable
@@ -435,13 +445,14 @@ export function FullPaperSyllabusView({
                           style={styles.collapsedHint}
                         >
                           <Text style={[TYPE.meta, { color: t.inkMuted }]}>
-                            {prog.subtopics.length} topics hidden · Tap to expand
+                            {visiblePoints.length} point{visiblePoints.length === 1 ? '' : 's'} hidden · Tap to expand
                           </Text>
                         </Pressable>
                       )}
                     </View>
                   );
-                })
+                });
+                })()
               )}
             </View>
           );
