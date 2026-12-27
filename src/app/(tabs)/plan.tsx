@@ -666,8 +666,20 @@ export default function PlanScreen() {
                       showKuonAlert('Invalid days', 'Enter a number between 7 and 365.');
                       return;
                     }
-                    respreadRemainingPlan({ totalDays: days });
-                    setShowAuditSheet(false);
+                    showKuonAlert(
+                      'Re-spread remaining plan?',
+                      `Rewrites upcoming unfinished auto-scheduled sessions across ${days} days. Done and custom sessions stay untouched, and you can Undo immediately after.`,
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Re-spread',
+                          onPress: () => {
+                            respreadRemainingPlan({ totalDays: days });
+                            setShowAuditSheet(false);
+                          },
+                        },
+                      ],
+                    );
                   }}
                 />
               </View>

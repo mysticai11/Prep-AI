@@ -1135,7 +1135,12 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       workspaces: s.workspaces.map((w) =>
         w.id === ws.id ? { ...w, profile_json: nextProfileJson } : w,
       ),
-      toastMessage: `Re-spread remaining topics over ${safeDays} days (DONE blocks kept).`,
+      toastUndo: {
+        kind: 'RESPREAD_PLAN',
+        workspaceId: ws.id,
+        prevBlocks: existingWsBlocks,
+      },
+      toastMessage: `Re-spread remaining topics over ${safeDays} days (done and manual kept).`,
     });
     return { endDay: compiled.endDay, totalBlocks: compiled.totalBlocks };
   },
