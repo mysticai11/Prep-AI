@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { DbStudyBlockRow } from '../db/repository';
+import type { PlanPointItem } from '../core/studyPlanEngine';
 
 export interface FocusModalParams {
   block: DbStudyBlockRow | null;
@@ -10,6 +11,9 @@ export interface AddStudyModalParams {
   initialSubject?: string | null;
   initialTopicId?: string | null;
   initialTargetDateIso?: string | null;
+  initialPickedPoints?: PlanPointItem[] | null;
+  initialStep?: 1 | 2 | 3 | null;
+  initialPlanName?: string | null;
   onWriteOwn?: () => void;
 }
 

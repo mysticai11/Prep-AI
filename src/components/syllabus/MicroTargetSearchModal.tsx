@@ -66,6 +66,9 @@ export function MicroTargetSearchModal({
   initialSubject = null,
   initialTopicId = null,
   initialTargetDateIso = null,
+  initialPickedPoints = null,
+  initialStep = null,
+  initialPlanName = null,
   onWriteOwn,
   onClose,
 }: {
@@ -73,6 +76,9 @@ export function MicroTargetSearchModal({
   initialSubject?: string | null;
   initialTopicId?: string | null;
   initialTargetDateIso?: string | null;
+  initialPickedPoints?: PlanPointItem[] | null;
+  initialStep?: 1 | 2 | 3 | null;
+  initialPlanName?: string | null;
   onWriteOwn?: () => void;
   onClose: () => void;
 }) {
@@ -139,6 +145,23 @@ export function MicroTargetSearchModal({
     setStudyWeekdays([1, 2, 3, 4, 5, 6, 0]);
     setMinsPerPoint(15);
 
+    if (initialPickedPoints && initialPickedPoints.length > 0) {
+      const map: Record<string, PlanPointItem> = {};
+      const subjSet: Record<string, boolean> = {};
+      const expSet: Record<string, boolean> = {};
+      for (const item of initialPickedPoints) {
+        map[`${item.topicId}::${item.point}`] = item;
+        subjSet[item.subject] = true;
+        expSet[item.topicId] = true;
+      }
+      setSelectedSubjects(subjSet);
+      setExpandedUnitIds(expSet);
+      setPickedPointsMap(map);
+      setPlanName(initialPlanName ?? `Do First (${Object.keys(expSet).length} topics)`);
+      setStep(initialStep ?? 3);
+      return;
+    }
+
     if (initialTopicId) {
       const tp = activeTopics.find((x) => x.id === initialTopicId);
       if (tp) {
@@ -179,7 +202,7 @@ export function MicroTargetSearchModal({
     setPlanName('');
     setStep(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, initialSubject, initialTopicId]);
+  }, [visible, initialSubject, initialTopicId, initialPickedPoints, initialStep, initialPlanName]);
 
   const chosenSubjectsList = useMemo(
     () => Object.keys(selectedSubjects).filter((k) => selectedSubjects[k]),

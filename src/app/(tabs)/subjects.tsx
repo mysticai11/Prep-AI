@@ -24,6 +24,7 @@ import {
   Upload,
 } from 'lucide-react-native';
 import { UnitReaderModal } from '../../components/syllabus/UnitReaderModal';
+import { TriExamSyllabusView } from '../../components/syllabus/TriExamSyllabusView';
 import { FullPaperSyllabusView } from '../../components/nursing/FullPaperSyllabusView';
 import { TopicEditorSheet } from '../../components/subjects/SubjectEditors';
 import { useModalHostStore } from '../../stores/useModalHostStore';
@@ -91,6 +92,9 @@ export default function SyllabusScreen() {
     [ws?.profile_json, ws?.typing_benchmark_wpm],
   );
   const isNursing = isNursingWorkspaceProfile(wsProfile);
+  const isTriExamHybrid =
+    ws?.id === 'tri_exam_hybrid' ||
+    Boolean(wsProfile.lockedExamIds && wsProfile.lockedExamIds.length > 0);
   const activeNursingSem = (wsProfile.nursingSemester ?? 3) as NursingSemesterNumber;
   const [viewingSemester, setViewingSemester] = useState<NursingSemesterNumber>(activeNursingSem);
 
@@ -325,6 +329,8 @@ export default function SyllabusScreen() {
             openAddStudy({ initialSubject: subjectShort, initialTopicId: null });
           }}
         />
+      ) : isTriExamHybrid ? (
+        <TriExamSyllabusView profile={wsProfile} linkedTopics={linkedTopics} />
       ) : (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScroll}>
         {subjects.map((sub) => {
