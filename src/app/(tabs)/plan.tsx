@@ -38,6 +38,8 @@ import {
   type MatrixCellItem,
 } from '../../components/manga/MangaPrimitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
+import { WeeklyReviewCard } from '../../components/plan/WeeklyReviewCard';
+import { computeWeeklyTruthReview } from '../../core/analytics/weeklyReview';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import {
   formatFriendlyDate,
@@ -113,6 +115,7 @@ export default function PlanScreen() {
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
   const studyPlans = useExamStore((s) => s.studyPlans);
+  const dailyNotes = useExamStore((s) => s.dailyNotes);
   const examMilestones = useExamStore((s) => s.examMilestones);
 
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
@@ -232,6 +235,19 @@ export default function PlanScreen() {
       (b) => b.status === 'PENDING' && b.day_index >= sDay && b.day_index <= eDay,
     );
   }, [prevWeekNum, wsBlocks]);
+
+  const weeklyReview = useMemo(
+    () =>
+      computeWeeklyTruthReview({
+        workspaceId: activeWorkspaceId,
+        weekNumber: safeWeek,
+        todayDayIndex,
+        blocks: studyBlocks,
+        dailyNotes,
+        topics: canonicalTopics,
+      }),
+    [activeWorkspaceId, safeWeek, todayDayIndex, studyBlocks, dailyNotes, canonicalTopics],
+  );
 
   const activeWeekStats = useMemo(() => {
     const sDay = (safeWeek - 1) * 7 + 1;
@@ -576,6 +592,8 @@ export default function PlanScreen() {
             />
           </View>
         ) : null}
+
+        {planViewMode === 'WEEK' ? <WeeklyReviewCard review={weeklyReview} /> : null}
 
         {prevWeekNum >= 1 &&
         prevWeekUnfinished.length > 0 &&

@@ -65,7 +65,11 @@ import {
 import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { findAffectedWorkspacesForTopicReset } from '../../core/resetSafety';
 import { auditSyllabusCoverage, computeTopicProgress, parseStringList } from '../../core/trustAudit';
-import { setPref, type DbStudyBlockRow } from '../../db/repository';
+import { setPref, getPref, type DbStudyBlockRow } from '../../db/repository';
+import {
+  cancelStudyReminders,
+  enableStudyReminders,
+} from '../../core/native/studyReminders';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -171,6 +175,9 @@ export default function TodayScreen() {
   const [wsStartDraft, setWsStartDraft] = useState('');
   const [showLogStudied, setShowLogStudied] = useState(false);
   const [showDailyNotes, setShowDailyNotes] = useState(false);
+  const [remindersEnabled, setRemindersEnabled] = useState(
+    () => getPref('study_reminders_enabled', '0') === '1',
+  );
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
   const [showPasteBackup, setShowPasteBackup] = useState(false);
@@ -1194,6 +1201,34 @@ export default function TodayScreen() {
                 onPress={() => setSfxEnabled(!sfxEnabled)}
               />
             </View>
+          </View>
+
+          <View style={[styles.settingRow, { borderTopColor: t.hairline }]}>
+            <View style={styles.flex1}>
+              <Text style={[TYPE.body, { color: t.fg }]}>Daily reminders</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                8:30 AM plan · 9:00 PM note
+              </Text>
+            </View>
+            <OutlineButton
+              label={remindersEnabled ? 'ON' : 'OFF'}
+              variant={remindersEnabled ? 'action' : 'default'}
+              onPress={async () => {
+                if (remindersEnabled) {
+                  await cancelStudyReminders();
+                  setPref('study_reminders_enabled', '0');
+                  setRemindersEnabled(false);
+                } else {
+                  const res = await enableStudyReminders();
+                  if (!res.ok) {
+                    showKuonAlert('Reminders unavailable', res.message);
+                    return;
+                  }
+                  setPref('study_reminders_enabled', '1');
+                  setRemindersEnabled(true);
+                }
+              }}
+            />
           </View>
 
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 10 }]}>STUDY</Text>

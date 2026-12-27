@@ -15,6 +15,7 @@ export const USER_PREF_KEYS = [
   'tri_exam_expanded_json',
   'tri_exam_pst_pet_json',
   'plan_dismissed_carry_week',
+  'study_reminders_enabled',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
