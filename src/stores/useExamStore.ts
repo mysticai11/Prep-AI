@@ -20,6 +20,7 @@ import {
   type OverdueRecoveryMode,
 } from '../core/trustAudit';
 import { addDays, getLogicalStudyDate } from '../core/time/studyDate';
+import { findAffectedWorkspacesForTopicReset } from '../core/resetSafety';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
   computePendingRevisionIdsToDelete,
@@ -34,7 +35,9 @@ import {
   deleteCustomWorkspaceCascade,
   deleteExamMilestoneRow,
   deleteStudyBlockRow,
+  deleteStudyBlocksBatch,
   deleteStudyPlanRow,
+  eraseAllUserDataInDb,
   insertStudyPlanRow,
   updateStudyPlanRow,
   getPref,
@@ -52,6 +55,7 @@ import {
   loadFullSnapshot,
   applyPhase2HonestySync,
   renameSubjectInDb,
+  resetWorkspaceProgressInDb,
   restoreFullSnapshot,
   seedInitialDatabase,
   setPref,
@@ -202,6 +206,7 @@ interface ExamStoreState {
     | { kind: 'DELETE_BLOCK'; block: DbStudyBlockRow }
     | { kind: 'REMOVE_PLAN'; plan: DbStudyPlanRow; removedBlocks: DbStudyBlockRow[] }
     | { kind: 'RESPREAD_PLAN'; workspaceId: string; prevBlocks: DbStudyBlockRow[] }
+    | { kind: 'CLEAR_UPCOMING'; workspaceId: string; removedBlocks: DbStudyBlockRow[] }
     | null;
   toastMessage: string | null;
 
@@ -269,6 +274,10 @@ interface ExamStoreState {
   ) => void;
   removeStudyPlan: (planId: string) => void;
   clearUpcomingAutoSessionsWithBackup: () => number;
+  clearUpcomingPlan: () => number;
+  removePendingSessionGroup: (blockIds: string[], label: string) => number;
+  resetWorkspaceProgress: () => void;
+  eraseAllUserData: () => void;
   activateNursingWorkspace: (
     initialSemester?: NursingSemesterNumber,
     toggles?: Partial<
@@ -1658,6 +1667,17 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         ],
         toastUndo: null,
         toastMessage: 'Previous schedule restored.',
+      });
+    } else if (action.kind === 'CLEAR_UPCOMING') {
+      for (const b of action.removedBlocks) insertStudyBlockRow(b);
+      const restoredIds = new Set(action.removedBlocks.map((b) => b.id));
+      set({
+        studyBlocks: [
+          ...s.studyBlocks.filter((b) => !restoredIds.has(b.id)),
+          ...action.removedBlocks,
+        ],
+        toastUndo: null,
+        toastMessage: 'Upcoming sessions restored.',
       });
     }
   },
@@ -3585,6 +3605,89 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       toastMessage: `Backup saved. Cleared ${toRemove.length} upcoming session${toRemove.length === 1 ? '' : 's'}.`,
     });
     return toRemove.length;
+  },
+
+  clearUpcomingPlan: () => {
+    const s = get();
+    const removedBlocks = s.studyBlocks.filter(
+      (b) => b.workspace_id === s.activeWorkspaceId && b.status === 'PENDING',
+    );
+    if (removedBlocks.length === 0) {
+      set({ toastMessage: 'No unfinished sessions to clear.' });
+      return 0;
+    }
+    const dropIds = removedBlocks.map((b) => b.id);
+    const dropSet = new Set(dropIds);
+    deleteStudyBlocksBatch(dropIds);
+    set({
+      studyBlocks: s.studyBlocks.filter((b) => !dropSet.has(b.id)),
+      toastUndo: {
+        kind: 'CLEAR_UPCOMING',
+        workspaceId: s.activeWorkspaceId,
+        removedBlocks,
+      },
+      toastMessage: `Cleared ${removedBlocks.length} unfinished session${removedBlocks.length === 1 ? '' : 's'}.`,
+    });
+    return removedBlocks.length;
+  },
+
+  removePendingSessionGroup: (blockIds, label) => {
+    const s = get();
+    if (blockIds.length === 0) return 0;
+    const idSet = new Set(blockIds);
+    const removedBlocks = s.studyBlocks.filter(
+      (b) =>
+        b.workspace_id === s.activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        idSet.has(b.id),
+    );
+    if (removedBlocks.length === 0) return 0;
+    const dropIds = removedBlocks.map((b) => b.id);
+    const dropSet = new Set(dropIds);
+    deleteStudyBlocksBatch(dropIds);
+    set({
+      studyBlocks: s.studyBlocks.filter((b) => !dropSet.has(b.id)),
+      toastUndo: {
+        kind: 'CLEAR_UPCOMING',
+        workspaceId: s.activeWorkspaceId,
+        removedBlocks,
+      },
+      toastMessage: `Removed ${label} (${removedBlocks.length} session${removedBlocks.length === 1 ? '' : 's'}).`,
+    });
+    return removedBlocks.length;
+  },
+
+  resetWorkspaceProgress: () => {
+    const s = get();
+    const backup = get().exportBackupJson();
+    setPref('p3_pre_reset_backup_json', backup);
+    const affected = findAffectedWorkspacesForTopicReset({
+      activeWorkspaceId: s.activeWorkspaceId,
+      workspaces: s.workspaces,
+      workspaceTopics: s.workspaceTopics,
+    });
+    resetWorkspaceProgressInDb(s.activeWorkspaceId, affected.topicIds);
+    set({ hydrated: false });
+    get().hydrate();
+    set({
+      toastUndo: null,
+      lastUndoPush: null,
+      toastMessage: 'Backup saved. Progress reset.',
+    });
+  },
+
+  eraseAllUserData: () => {
+    const backup = get().exportBackupJson();
+    eraseAllUserDataInDb(backup);
+    set({ hydrated: false });
+    get().hydrate();
+    set({
+      showSetupWizard: true,
+      onboardingCompleted: false,
+      toastUndo: null,
+      lastUndoPush: null,
+      toastMessage: 'Backup saved. All user data erased.',
+    });
   },
 
   activateNursingWorkspace: (initialSemester = 3, toggles) => {
