@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -118,12 +118,21 @@ function RootShell() {
   const showSetupWizard = useExamStore((s) => s.showSetupWizard);
   const setupWizardCanDismiss = useExamStore((s) => s.setupWizardCanDismiss);
   const dismissSetupWizard = useExamStore((s) => s.dismissSetupWizard);
+  const pathname = usePathname();
+  const prevPathRef = useRef(pathname);
+
+  useEffect(() => {
+    if (prevPathRef.current !== pathname) {
+      prevPathRef.current = pathname;
+      clearToast();
+    }
+  }, [pathname, clearToast]);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const id = setTimeout(clearToast, toastUndo ? 6000 : MOTION.toastMs);
+    const id = setTimeout(clearToast, 4000);
     return () => clearTimeout(id);
-  }, [toastMessage, toastUndo, clearToast]);
+  }, [toastMessage, clearToast]);
 
   return (
     <View style={[styles.flex, { backgroundColor: t.bg }]}>
