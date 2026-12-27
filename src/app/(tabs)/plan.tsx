@@ -890,8 +890,8 @@ export default function PlanScreen() {
 
       <Sheet
         visible={showStartDateSheet}
-        title="PLAN START DATE"
-        subtitle="Shifts Day 1 cleanly. All DONE logs stay intact."
+        title="Start date"
+        subtitle="Shifts Day 1. Done logs stay."
         onClose={() => setShowStartDateSheet(false)}
       >
         <ScrollView contentContainerStyle={styles.sheetBody}>

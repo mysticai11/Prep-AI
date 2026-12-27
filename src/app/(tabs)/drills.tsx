@@ -119,7 +119,7 @@ export default function DrillsScreen() {
                 Focused on your syllabus
               </Text>
               <Text style={[TYPE.bodyMuted, { color: t.inkMuted, marginTop: 6 }]}>
-                Speed Maths & Reasoning drills are turned off for this plan so the app stays uncluttered.
+                Drills are turned off for this plan.
               </Text>
             </View>
             <View style={styles.ctaWrap}>
@@ -164,7 +164,7 @@ export default function DrillsScreen() {
             ]}
           >
             <Text style={[TYPE.numeral, { color: t.fg, fontSize: 28, lineHeight: 30 }]}>
-              NO SPRINTS YET
+              No sprints yet
             </Text>
             <Text style={[TYPE.bodyMuted, { color: t.inkMuted, marginTop: 4 }]}>
               Run a 2-minute sprint to start tracking speed and accuracy.

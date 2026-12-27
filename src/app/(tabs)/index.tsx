@@ -38,6 +38,7 @@ import {
 } from '../../components/primitives';
 import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeBlock';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
+import { LogStudiedSheet } from '../../components/subjects/LogStudiedSheet';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -167,6 +168,7 @@ export default function TodayScreen() {
   const [queueExpanded, setQueueExpanded] = useState(false);
   const [showStartDatePicker, setShowStartDatePicker] = useState(false);
   const [wsStartDraft, setWsStartDraft] = useState('');
+  const [showLogStudied, setShowLogStudied] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
   const [showPasteBackup, setShowPasteBackup] = useState(false);
@@ -763,7 +765,7 @@ export default function TodayScreen() {
                     ]}
                   >
                     <Text style={[TYPE.label, { color: t.actionText }]}>
-                      {queueExpanded ? 'SHOW LESS' : `SHOW ${hiddenQueuedCount} MORE`}
+                      {queueExpanded ? 'Show less' : `Show ${hiddenQueuedCount} more`}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -842,17 +844,17 @@ export default function TodayScreen() {
               style={styles.utilBtn}
             >
               <Plus size={16} strokeWidth={2.2} color={t.actionText} />
-              <Text style={[TYPE.label, { color: t.actionText }]}>ADD STUDY</Text>
+              <Text style={[TYPE.body, { color: t.actionText, fontSize: 15 }]}>Add study</Text>
             </Pressable>
             <View style={[styles.utilDivider, { backgroundColor: t.hairline }]} />
             <Pressable
-              onPress={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
+              onPress={() => setShowLogStudied(true)}
               accessibilityRole="button"
-              accessibilityLabel="Add quick task"
+              accessibilityLabel="Log something you studied"
               style={styles.utilBtn}
             >
               <Plus size={16} strokeWidth={2.2} color={t.fg} />
-              <Text style={[TYPE.label, { color: t.fg }]}>QUICK TASK</Text>
+              <Text style={[TYPE.body, { color: t.fg, fontSize: 15 }]}>Log studied</Text>
             </Pressable>
           </>
         )}
@@ -861,8 +863,8 @@ export default function TodayScreen() {
       {/* Overdue Recovery Sheet */}
       <Sheet
         visible={showOverdueSheet}
-        title={`${audit.overdueBlocks.length} OVERDUE`}
-        subtitle="Recover without losing any topic"
+        title={`${audit.overdueBlocks.length} overdue`}
+        subtitle="Pick where to move them"
         onClose={() => setShowOverdueSheet(false)}
       >
         <ScrollView contentContainerStyle={styles.sheetBody}>
@@ -1225,7 +1227,7 @@ export default function TodayScreen() {
           ) : null}
 
           <OutlineButton
-            label="Missed a day? Take rest day (+1d)"
+            label="Take rest day (+1 day)"
             onPress={() => {
               takeRestDay(todayDayIndex);
               setShowSettings(false);
@@ -1502,6 +1504,12 @@ export default function TodayScreen() {
         subjects={wsSubjects}
         block={blockEditor.block}
         onClose={() => setBlockEditor((prev) => ({ ...prev, visible: false }))}
+      />
+      <LogStudiedSheet
+        visible={showLogStudied}
+        dayIndex={selectedDayIndex}
+        subjects={wsSubjects}
+        onClose={() => setShowLogStudied(false)}
       />
     </SafeAreaView>
   );

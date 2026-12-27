@@ -16,6 +16,7 @@ import {
 } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, SectionRule } from '../primitives';
 import { getPref, setPref, type DbCanonicalTopicRow } from '../../db/repository';
+import { partitionOfficialAndExtraTopics } from '../../core/logStudied';
 import {
   isJkpSiAdvMathsDelta,
   MATHS_HERO_TOTAL_CLASSES,
@@ -78,6 +79,11 @@ export function TriExamSyllabusView({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pstChecks, setPstChecks] = useState<Record<string, boolean>>(() =>
     loadStringRecord(PST_PET_PREF_KEY),
+  );
+
+  const { extra: extraTopics } = useMemo(
+    () => partitionOfficialAndExtraTopics(linkedTopics),
+    [linkedTopics],
   );
 
   const topicRowById = useMemo(
@@ -214,12 +220,12 @@ export function TriExamSyllabusView({
           <View style={styles.chipWrap}>
             {(
               [
-                { key: 'ALL', label: 'ALL EXAMS' },
+                { key: 'ALL', label: 'All' },
                 ...lockedExams.map((id) => ({
                   key: id,
                   label: TRI_EXAM_BLUEPRINTS[id].shortCode,
                 })),
-                { key: 'TIER1', label: 'TIER 1 HIGH-ROI' },
+                { key: 'TIER1', label: 'Tier 1' },
               ] as ReadonlyArray<{ key: 'ALL' | 'TIER1' | TriExamId; label: string }>
             ).map((opt) => {
               const active = examFilter === opt.key;
@@ -390,57 +396,23 @@ export function TriExamSyllabusView({
                     style={styles.topicMain}
                   >
                     <Text style={[TYPE.body, { color: t.fg }]}>{tp.title}</Text>
-                    <View style={styles.badgeRow}>
-                      {tp.exams
-                        .filter((e) => examSet.has(e))
-                        .map((e) => (
-                          <View
-                            key={e}
-                            style={[styles.badge, { borderColor: t.controlOutline }]}
-                          >
-                            <Text style={[TYPE.label, { color: t.fg, fontSize: 10 }]}>
-                              {TRI_EXAM_BLUEPRINTS[e].shortCode}
-                            </Text>
-                          </View>
-                        ))}
-                      <View
-                        style={[
-                          styles.badge,
-                          {
-                            borderColor: tp.tier === 1 ? t.nowFill : t.hairline,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            TYPE.label,
-                            {
-                              color: tp.tier === 1 ? t.nowText : t.inkMuted,
-                              fontSize: 10,
-                            },
-                          ]}
-                        >
-                          TIER {tp.tier}
-                        </Text>
-                      </View>
-                      {tp.mathsHeroStatus === 'COVERED' ? (
-                        <View style={[styles.badge, { borderColor: t.actionFill }]}>
-                          <Text style={[TYPE.label, { color: t.actionText, fontSize: 10 }]}>
-                            MATHS HERO
-                          </Text>
-                        </View>
-                      ) : null}
-                      {isDelta || tp.mathsHeroStatus === 'BEYOND_MH' ? (
-                        <View style={[styles.badge, { borderColor: t.nowFill }]}>
-                          <Text style={[TYPE.label, { color: t.nowText, fontSize: 10 }]}>
-                            BEYOND MH
-                          </Text>
-                        </View>
-                      ) : null}
-                      <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>
-                        {doneCount}/{allPts.length} PTS
-                      </Text>
-                    </View>
+                    <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                      {[
+                        tp.exams
+                          .filter((e) => examSet.has(e))
+                          .map((e) => TRI_EXAM_BLUEPRINTS[e].shortCode)
+                          .join(' / '),
+                        `Tier ${tp.tier}`,
+                        tp.mathsHeroStatus === 'COVERED'
+                          ? 'Maths Hero'
+                          : isDelta || tp.mathsHeroStatus === 'BEYOND_MH'
+                            ? 'Advance Maths'
+                            : null,
+                        `${doneCount}/${allPts.length}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -507,14 +479,14 @@ export function TriExamSyllabusView({
                         { backgroundColor: t.plane, borderLeftColor: t.nowFill },
                       ]}
                     >
-                      <Text style={[TYPE.label, { color: t.nowText, fontSize: 10 }]}>
-                        BEYOND SYLLABUS / PYQ TRAP
+                      <Text style={[TYPE.meta, { color: t.nowText }]}>
+                        Exam notes
                       </Text>
                       <Text style={[TYPE.meta, { color: t.fg, marginTop: 3 }]}>
                         {tp.beyondSyllabusNote}
                       </Text>
-                      <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10, marginTop: 4 }]}>
-                        SOURCE: {tp.sourceLabel}
+                      <Text style={[TYPE.meta, { color: t.inkMuted, fontSize: 12, marginTop: 4 }]}>
+                        Source: {tp.sourceLabel}
                       </Text>
                     </View>
 
@@ -532,6 +504,29 @@ export function TriExamSyllabusView({
             );
           })}
         </View>
+
+        {/* Extra topics logged outside official syllabus */}
+        {extraTopics.length > 0 ? (
+          <View style={[styles.padH, { marginTop: 24 }]}>
+            <SectionRule label={`Extra studied (${extraTopics.length})`} topSpacing={0} />
+            <View style={{ borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline }}>
+              {extraTopics.map((ex) => (
+                <View
+                  key={ex.id}
+                  style={[styles.pstRow, { borderBottomColor: t.hairline }]}
+                >
+                  <Check size={16} strokeWidth={2.2} color={t.actionText} style={{ marginTop: 3 }} />
+                  <View style={styles.flex1}>
+                    <Text style={[TYPE.body, { color: t.fg }]}>{ex.title}</Text>
+                    <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                      {ex.subject} · Extra
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
 
         {/* Simple flat PST/PET Qualifying Checklist (JKP SI only, zero run-time logging) */}
         {showPstPet ? (

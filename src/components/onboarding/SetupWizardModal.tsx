@@ -67,8 +67,8 @@ const DAYS_PER_WEEK_OPTIONS: ReadonlyArray<{ value: '5' | '6' | '7'; label: stri
   { value: '7', label: '7D / WK' },
 ];
 const SCOPE_OPTIONS: ReadonlyArray<{ value: 'FULL' | 'SLICE'; label: string }> = [
-  { value: 'FULL', label: 'FULL HYBRID PLAN' },
-  { value: 'SLICE', label: 'DO FIRST SLICE' },
+  { value: 'FULL', label: 'All topics' },
+  { value: 'SLICE', label: 'Pick topics first' },
 ];
 const WEEKDAY_CHIPS: ReadonlyArray<{ dow: number; label: string }> = [
   { dow: 1, label: 'M' },
@@ -568,8 +568,8 @@ export function SetupWizardModal({
                 {/* Live Priority Order */}
                 <View style={[styles.priorityBox, { backgroundColor: t.plane, borderColor: t.hairline }]}>
                   <View style={styles.priorityHead}>
-                    <Text style={[TYPE.label, { color: t.fg, flex: 1 }]}>
-                      LIVE PRIORITY ORDER
+                    <Text style={[TYPE.meta, { color: t.fg, flex: 1 }]}>
+                      Priority order
                     </Text>
                     {selectedExams.length >= 2 ? (
                       <Pressable
@@ -624,7 +624,7 @@ export function SetupWizardModal({
             {step === 2 ? (
               <View style={styles.sectionGap}>
                 <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
-                  Every course and tool option is visible here — nothing is hidden behind collapsed menus.
+                  Courses and tools for your selected exams.
                 </Text>
 
                 {/* Maths Hero 2026/27 Card */}
@@ -1066,8 +1066,8 @@ export function SetupWizardModal({
                     ]}
                   >
                     {previewPlan.trustReport.isZeroDrop
-                      ? `ZERO-DROP VERIFIED · ${previewPlan.trustReport.scheduledTopicsCount}/${previewPlan.trustReport.totalEligibleTopics} TOPICS FIT`
-                      : `${previewPlan.trustReport.unscheduledTopicIds.length + previewPlan.trustReport.partiallyScheduledTopicIds.length} TOPIC${previewPlan.trustReport.unscheduledTopicIds.length + previewPlan.trustReport.partiallyScheduledTopicIds.length === 1 ? '' : 'S'} WON'T FIT`}
+                      ? `All ${previewPlan.trustReport.scheduledTopicsCount} of ${previewPlan.trustReport.totalEligibleTopics} topics fit`
+                      : `${previewPlan.trustReport.unscheduledTopicIds.length + previewPlan.trustReport.partiallyScheduledTopicIds.length} topic${previewPlan.trustReport.unscheduledTopicIds.length + previewPlan.trustReport.partiallyScheduledTopicIds.length === 1 ? '' : 's'} won't fit`}
                   </Text>
                   <Text style={[TYPE.meta, { color: t.fg, marginTop: 4 }]}>
                     {previewPlan.trustReport.totalChunksCreated} focused sessions (40–60m) ·{' '}
@@ -1103,11 +1103,10 @@ export function SetupWizardModal({
                   ) : null}
                 </View>
 
-                {/* Neuroscience Preview */}
-                <SectionRule label="NEUROSCIENCE PLAN PREVIEW" topSpacing={4} />
+                <SectionRule label="Plan preview" topSpacing={4} />
                 <View style={[styles.priorityBox, { backgroundColor: t.plane, borderColor: t.hairline }]}>
-                  <Text style={[TYPE.label, { color: t.actionText }]}>
-                    WAVE #1 PRIORITY SPLIT
+                  <Text style={[TYPE.meta, { color: t.actionText }]}>
+                    Priority split
                   </Text>
                   <Text style={[TYPE.body, { color: t.fg, marginTop: 4 }]}>
                     {previewPlan.weights.active
@@ -1150,7 +1149,7 @@ export function SetupWizardModal({
                 <View style={[styles.lockNote, { borderColor: t.controlOutline, backgroundColor: t.plane }]}>
                   <Lock size={16} strokeWidth={2} color={t.actionText} />
                   <Text style={[TYPE.meta, { color: t.fg, flex: 1 }]}>
-                    Your profile locks strictly to these exams and tools. You can edit anytime in Settings → Edit My Exam Profile without losing completed blocks.
+                    Only selected exams stay visible. You can edit anytime in Settings.
                   </Text>
                 </View>
               </View>
