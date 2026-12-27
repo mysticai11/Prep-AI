@@ -2,14 +2,26 @@ import { create } from 'zustand';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
 import {
+  compileHybridTriExamPlan,
   compileIntelligentPlan,
   type SpreaderTopicInput,
 } from '../core/onboarding/intelligentSpreader';
 import {
   parseWorkspaceProfile,
   shouldLaunchOnboardingOnStartup,
+  type TriExamEnabledModules,
+  type TriExamId,
   type WorkspaceProfileConfig,
 } from '../core/onboarding/onboardingGuard';
+import {
+  DEFAULT_MATHS_HERO_WEEKDAYS,
+  MATHS_HERO_TOTAL_CLASSES,
+} from '../core/onboarding/hybridPriority';
+import {
+  TRI_EXAM_BLUEPRINTS,
+  TRI_EXAM_SUBJECTS,
+  TRI_EXAM_TOPICS,
+} from '../seeds/triExam/triExamSeed';
 import {
   applyOverdueRecovery,
   buildRevisionBlocksForTopic,
@@ -336,6 +348,25 @@ interface ExamStoreState {
     dailyMinutes?: number;
     includeMocks?: boolean;
   }) => { endDay: number; totalBlocks: number };
+  activateTriExamHybridWorkspace: (payload: {
+    lockedExamIds: TriExamId[];
+    examDates: Record<string, string | null>;
+    manualExamOrder: TriExamId[];
+    mathsHeroEnabled: boolean;
+    mathsHeroWeekdays: number[];
+    mathsHeroStartClass: number;
+    enabledModules: TriExamEnabledModules;
+    dailyMinutes: number;
+    studyDaysPerWeek: 5 | 6 | 7;
+    totalDays: number;
+    selectedTopicIds?: string[] | null;
+  }) => {
+    workspaceId: string;
+    totalTopics: number;
+    totalBlocks: number;
+    suppressedMathsHeroCount: number;
+    preservedDoneCount: number;
+  };
   clearToast: () => void;
   setTheme: (mode: SwissThemeMode) => void;
   setIfThenCue: (cue: string) => void;
@@ -1179,6 +1210,245 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       toastMessage: `Re-spread remaining topics over ${safeDays} days (done and manual kept).`,
     });
     return { endDay: compiled.endDay, totalBlocks: compiled.totalBlocks };
+  },
+
+  activateTriExamHybridWorkspace: (payload) => {
+    const s = get();
+    const workspaceId = 'tri_exam_hybrid';
+    const todayIso = getLogicalStudyDate(Date.now());
+    const now = Date.now();
+    const lockedExamIds = Array.from(new Set(payload.lockedExamIds));
+    const safeDays = Math.max(7, Math.min(365, Math.round(payload.totalDays)));
+    const existingWs = s.workspaces.find((w) => w.id === workspaceId);
+    const examSet = new Set(lockedExamIds);
+
+    const activeSubjects = TRI_EXAM_SUBJECTS.filter((sub) =>
+      TRI_EXAM_TOPICS.some((tp) => tp.subject === sub && tp.exams.some((e) => examSet.has(e))),
+    );
+    const subjectList = payload.mathsHeroEnabled
+      ? ['Maths Hero', ...activeSubjects]
+      : [...activeSubjects];
+
+    const workspaceName =
+      lockedExamIds.length === 1
+        ? TRI_EXAM_BLUEPRINTS[lockedExamIds[0]].shortName
+        : lockedExamIds.map((id) => TRI_EXAM_BLUEPRINTS[id].shortCode).join(' + ') + ' Hybrid';
+
+    // Pick earliest upcoming exam date for workspace metadata, fallback to today + safeDays - 1
+    const upcomingDates = lockedExamIds
+      .map((id) => payload.examDates[id] ?? null)
+      .filter((d): d is string => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= todayIso))
+      .sort();
+    const examDate = upcomingDates[0] ?? addDays(todayIso, safeDays - 1);
+
+    const profile: WorkspaceProfileConfig = {
+      goalCategory: 'COMPETITIVE',
+      enableMocks: payload.enabledModules.pyqMocks,
+      enableSpeedDrills: payload.enabledModules.speedDrills,
+      enableTyping: payload.enabledModules.typingLab,
+      dailyMinutes: Math.max(60, Math.min(720, Math.round(payload.dailyMinutes))),
+      sideTrackDailyMinutes: 0,
+      studyDaysPerWeek: payload.studyDaysPerWeek,
+      sideTrackSubjects: [],
+      totalPlannedDays: safeDays,
+      depth: 'STANDARD',
+      profileLocked: true,
+      lockedExamIds,
+      examDates: payload.examDates,
+      manualExamOrder: payload.manualExamOrder,
+      mathsHeroEnabled: payload.mathsHeroEnabled,
+      mathsHeroWeekdays:
+        payload.mathsHeroWeekdays.length > 0
+          ? payload.mathsHeroWeekdays
+          : [...DEFAULT_MATHS_HERO_WEEKDAYS],
+      mathsHeroStartClass: Math.max(
+        1,
+        Math.min(MATHS_HERO_TOTAL_CLASSES, Math.floor(payload.mathsHeroStartClass || 1)),
+      ),
+      enabledModules: payload.enabledModules,
+    };
+
+    const primaryBp = TRI_EXAM_BLUEPRINTS[lockedExamIds[0] ?? 'jkbank_ba'];
+    const nextWs: DbWorkspaceRow = {
+      id: workspaceId,
+      name: workspaceName,
+      is_dated: 1,
+      start_date: existingWs?.start_date ?? todayIso,
+      exam_date: examDate,
+      pace_weeks: Math.max(1, Math.ceil(safeDays / 7)),
+      emergency_mode: 0,
+      taper_days: Math.max(3, Math.min(14, Math.round(safeDays * 0.1))),
+      total_questions: primaryBp.totalQuestions,
+      max_marks: primaryBp.maxMarks,
+      pos_mark: primaryBp.id === 'jkpsi' ? 2 : 1,
+      neg_mark: primaryBp.id === 'jkpsi' ? 0.5 : 0.25,
+      target_cutoff: existingWs?.target_cutoff ?? Math.round(primaryBp.maxMarks * 0.7),
+      typing_benchmark_wpm: payload.enabledModules.typingLab ? 35 : 0,
+      subjects_json: JSON.stringify(subjectList),
+      ncc_bonus: existingWs?.ncc_bonus ?? 0,
+      urdu_paper2_enabled: 0,
+      is_custom: 1,
+      is_customized: 1,
+      source_filename: 'Verified 2026 Official Syllabi',
+      imported_at: existingWs?.imported_at ?? now,
+      verified_at: now,
+      verified_source: 'Official JKSSB / J&K Bank 2026 Syllabi',
+      revision_days_json: '[1,3,7,14]',
+      profile_json: JSON.stringify(profile),
+    };
+    insertWorkspaceRow(nextWs);
+
+    // Reuse existing canonical_topics IDs and NEVER overwrite user progress fields (Guardrail #1)
+    const existingTopicById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+    const existingLinkKeys = new Set(
+      s.workspaceTopics.map((wt) => `${wt.workspace_id}::${wt.topic_id}`),
+    );
+    const addedTopics: DbCanonicalTopicRow[] = [];
+    const addedLinks: DbWorkspaceTopicRow[] = [];
+    let order = 1;
+
+    for (const tp of TRI_EXAM_TOPICS) {
+      if (!tp.exams.some((e) => examSet.has(e))) continue;
+      if (!existingTopicById.has(tp.id)) {
+        const row: DbCanonicalTopicRow = {
+          id: tp.id,
+          title: tp.title,
+          subject: tp.subject,
+          yield_marks: tp.yieldMarks,
+          est_hours: tp.estHours,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: JSON.stringify(tp.subtopics),
+          subtopics_done_json: '[]',
+          pyq_frequency_label: `Tier ${tp.tier}`,
+          trap_2026_note: tp.beyondSyllabusNote,
+          course_guidance: tp.sourceLabel,
+          is_custom: 0,
+          is_customized: 0,
+          is_high_yield: tp.tier === 1 ? 1 : 0,
+          priority_order: order,
+        };
+        upsertCustomCanonicalTopic(row, workspaceId, 0, tp.tier === 1 ? 2 : 1);
+        addedTopics.push(row);
+        addedLinks.push({
+          workspace_id: workspaceId,
+          topic_id: tp.id,
+          is_delta: 0,
+          exam_weight: tp.tier === 1 ? 2 : 1,
+        });
+      } else {
+        const key = `${workspaceId}::${tp.id}`;
+        if (!existingLinkKeys.has(key)) {
+          linkTopicToWorkspace(workspaceId, tp.id, 0, tp.tier === 1 ? 2 : 1);
+          addedLinks.push({
+            workspace_id: workspaceId,
+            topic_id: tp.id,
+            is_delta: 0,
+            exam_weight: tp.tier === 1 ? 2 : 1,
+          });
+        }
+      }
+      order += 1;
+    }
+
+    // Maths Hero 83-class tracker (preserves any completed classes)
+    let nextSubjectConfigs = s.subjectConfigs;
+    let nextCourseClasses = s.courseClasses;
+    if (payload.mathsHeroEnabled) {
+      const cfg: DbSubjectConfigRow = {
+        workspace_id: workspaceId,
+        subject_id: 'Maths Hero',
+        tracking_mode: 'class_based',
+        course_name: 'Maths Hero',
+        total_classes: MATHS_HERO_TOTAL_CLASSES,
+        classes_per_day: 1,
+      };
+      upsertSubjectConfigRow(cfg);
+      const existingWsClasses = s.courseClasses.filter(
+        (c) => c.workspace_id === workspaceId && c.subject_id === 'Maths Hero',
+      );
+      const clsRows = buildInitialCourseClasses(cfg, existingWsClasses);
+      upsertCourseClassBatch(clsRows);
+      nextSubjectConfigs = [
+        ...s.subjectConfigs.filter(
+          (c) => !(c.workspace_id === workspaceId && c.subject_id === 'Maths Hero'),
+        ),
+        cfg,
+      ];
+      nextCourseClasses = [
+        ...s.courseClasses.filter(
+          (c) => !(c.workspace_id === workspaceId && c.subject_id === 'Maths Hero'),
+        ),
+        ...clsRows,
+      ];
+    }
+
+    // Preserve ALL existing DONE blocks on re-edit (Guardrail #1)
+    const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === workspaceId);
+    const preservedDoneCount = existingWsBlocks.filter((b) => b.status === 'DONE').length;
+    const computedDayIdx = existingWs
+      ? Math.max(1, computeTodayDayIndex(existingWs.start_date, todayIso).todayDay)
+      : 1;
+
+    const compiled = compileHybridTriExamPlan({
+      workspaceId,
+      lockedExamIds,
+      examDates: payload.examDates,
+      manualExamOrder: payload.manualExamOrder,
+      todayIso,
+      topics: TRI_EXAM_TOPICS,
+      selectedTopicIds: payload.selectedTopicIds ?? null,
+      existingBlocks: existingWsBlocks,
+      startDay: computedDayIdx,
+      totalDays: safeDays,
+      dailyMinutes: profile.dailyMinutes,
+      studyDaysPerWeek: profile.studyDaysPerWeek,
+      mathsHeroEnabled: payload.mathsHeroEnabled,
+      mathsHeroWeekdays: profile.mathsHeroWeekdays,
+      mathsHeroStartClass: profile.mathsHeroStartClass,
+      includeMocks: payload.enabledModules.pyqMocks,
+      nowStamp: now,
+    });
+    upsertStudyBlocksForWorkspace(workspaceId, compiled.blocks);
+
+    setPref('onboarding_completed', '1');
+    setPref('active_workspace', workspaceId);
+    setPref('selected_day', String(computedDayIdx));
+
+    const nextWorkspaces = existingWs
+      ? s.workspaces.map((w) => (w.id === workspaceId ? nextWs : w))
+      : [...s.workspaces, nextWs];
+
+    set({
+      workspaces: nextWorkspaces,
+      canonicalTopics: [...s.canonicalTopics, ...addedTopics],
+      workspaceTopics: [...s.workspaceTopics, ...addedLinks],
+      subjectConfigs: nextSubjectConfigs,
+      courseClasses: nextCourseClasses,
+      studyBlocks: [
+        ...s.studyBlocks.filter((b) => b.workspace_id !== workspaceId),
+        ...compiled.blocks,
+      ],
+      activeWorkspaceId: workspaceId,
+      selectedDayIndex: computedDayIdx,
+      todayDayIndex: computedDayIdx,
+      startsInDays: 0,
+      onboardingCompleted: true,
+      showSetupWizard: false,
+      toastMessage: existingWs
+        ? `Updated ${workspaceName} (${preservedDoneCount} done preserved, ${compiled.scheduledTopicIds.length} topics rebuilt).`
+        : `Locked ${workspaceName} · ${compiled.scheduledTopicIds.length} topics over ${safeDays}d.`,
+    });
+    get().rebuildSearchIndex();
+    return {
+      workspaceId,
+      totalTopics: compiled.scheduledTopicIds.length,
+      totalBlocks: compiled.blocks.length,
+      suppressedMathsHeroCount: compiled.suppressedMathsHeroCount,
+      preservedDoneCount,
+    };
   },
 
   setIfThenCue: (cue) => {

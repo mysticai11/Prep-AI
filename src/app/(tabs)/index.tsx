@@ -275,8 +275,21 @@ export default function TodayScreen() {
       .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
   }, [canonicalTopics, workspaceTopics, activeWorkspaceId]);
 
-  const customWorkspaces = workspaces.filter((w) => (w.is_custom ?? 0) === 1);
-  const starterWorkspaces = workspaces.filter((w) => (w.is_custom ?? 0) !== 1);
+  const activeProfile = useMemo(
+    () => parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
+    [ws?.profile_json, ws?.typing_benchmark_wpm],
+  );
+  const isProfileLocked = Boolean(activeProfile.profileLocked);
+  const showTypingShortcut = isProfileLocked
+    ? Boolean(activeProfile.enabledModules?.typingLab)
+    : true;
+
+  const customWorkspaces = isProfileLocked
+    ? workspaces.filter((w) => w.id === activeWorkspaceId)
+    : workspaces.filter((w) => (w.is_custom ?? 0) === 1);
+  const starterWorkspaces = isProfileLocked
+    ? []
+    : workspaces.filter((w) => (w.is_custom ?? 0) !== 1);
 
   const affectedResetWorkspaces = useMemo(
     () =>
@@ -855,39 +868,68 @@ export default function TodayScreen() {
         onClose={() => setShowSwitcher(false)}
       >
         <ScrollView contentContainerStyle={styles.sheetBody}>
-          <PrimaryButton
-            label="Import Word or text file"
-            icon={<Upload size={16} strokeWidth={2} color={t.onFill} />}
-            onPress={() => {
-              setShowSwitcher(false);
-              openImport();
-            }}
-          />
+          {isProfileLocked ? (
+            <View
+              style={{
+                borderWidth: GRID.ruleHair,
+                borderColor: t.controlOutline,
+                backgroundColor: t.plane,
+                padding: 12,
+                gap: 6,
+              }}
+            >
+              <Text style={[TYPE.label, { color: t.actionText }]}>
+                PROFILE LOCKED
+              </Text>
+              <Text style={[TYPE.meta, { color: t.fg }]}>
+                Only your selected exam(s) are shown here. To change exams or modules, use Settings → Edit My Exam Profile.
+              </Text>
+              <OutlineButton
+                label="Edit My Exam Profile"
+                variant="action"
+                onPress={() => {
+                  setShowSwitcher(false);
+                  openSetupWizard();
+                }}
+              />
+            </View>
+          ) : (
+            <>
+              <PrimaryButton
+                label="Import Word or text file"
+                icon={<Upload size={16} strokeWidth={2} color={t.onFill} />}
+                onPress={() => {
+                  setShowSwitcher(false);
+                  openImport();
+                }}
+              />
 
-          <PrimaryButton
-            label="New study plan (wizard)"
-            icon={<Plus size={16} strokeWidth={2.4} color={t.onFill} />}
-            onPress={() => {
-              setShowSwitcher(false);
-              openSetupWizard();
-            }}
-          />
+              <PrimaryButton
+                label="New study plan (wizard)"
+                icon={<Plus size={16} strokeWidth={2.4} color={t.onFill} />}
+                onPress={() => {
+                  setShowSwitcher(false);
+                  openSetupWizard();
+                }}
+              />
 
-          <View style={styles.inlineCreate}>
-            <TextInput
-              value={newBlankName}
-              onChangeText={setNewBlankName}
-              placeholder="New blank syllabus name"
-              placeholderTextColor={t.inkMuted}
-              accessibilityLabel="New blank syllabus name"
-              returnKeyType="done"
-              style={[
-                styles.input,
-                { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-              ]}
-            />
-            <OutlineButton label="Add" height={48} onPress={handleCreateBlank} />
-          </View>
+              <View style={styles.inlineCreate}>
+                <TextInput
+                  value={newBlankName}
+                  onChangeText={setNewBlankName}
+                  placeholder="New blank syllabus name"
+                  placeholderTextColor={t.inkMuted}
+                  accessibilityLabel="New blank syllabus name"
+                  returnKeyType="done"
+                  style={[
+                    styles.input,
+                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                  ]}
+                />
+                <OutlineButton label="Add" height={48} onPress={handleCreateBlank} />
+              </View>
+            </>
+          )}
 
           {customWorkspaces.length > 0 ? (
             <View>
@@ -941,41 +983,45 @@ export default function TodayScreen() {
             </View>
           ) : null}
 
-          <Pressable
-            onPress={() => {
-              useExamStore.getState().activateNursingWorkspace(3);
-              setShowSwitcher(false);
-            }}
-            style={[
-              styles.wsRow,
-              {
-                borderBottomColor: t.hairline,
-                backgroundColor: activeWorkspaceId === 'bsc_nursing_inc' ? t.plane : t.bg,
-              },
-            ]}
-          >
-            <ShieldCheck size={15} strokeWidth={2} color={t.nowText} />
-            <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>
-              B.Sc. Nursing (INC / JU · Sem III)
-            </Text>
-            <Text style={[TYPE.label, { color: t.nowText }]}>
-              ALL 8 SEMS
-            </Text>
-          </Pressable>
+          {!isProfileLocked ? (
+            <Pressable
+              onPress={() => {
+                useExamStore.getState().activateNursingWorkspace(3);
+                setShowSwitcher(false);
+              }}
+              style={[
+                styles.wsRow,
+                {
+                  borderBottomColor: t.hairline,
+                  backgroundColor: activeWorkspaceId === 'bsc_nursing_inc' ? t.plane : t.bg,
+                },
+              ]}
+            >
+              <ShieldCheck size={15} strokeWidth={2} color={t.nowText} />
+              <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>
+                B.Sc. Nursing (INC / JU · Sem III)
+              </Text>
+              <Text style={[TYPE.label, { color: t.nowText }]}>
+                ALL 8 SEMS
+              </Text>
+            </Pressable>
+          ) : null}
 
-          <Pressable
-            onPress={() => setShowTemplates((v) => !v)}
-            style={styles.templatesToggle}
-          >
-            <Text style={[TYPE.label, { color: t.inkMuted }]}>
-              STARTER TEMPLATES ({starterWorkspaces.length})
-            </Text>
-            {showTemplates ? (
-              <ChevronUp size={16} strokeWidth={2} color={t.inkMuted} />
-            ) : (
-              <ChevronDown size={16} strokeWidth={2} color={t.inkMuted} />
-            )}
-          </Pressable>
+          {!isProfileLocked ? (
+            <Pressable
+              onPress={() => setShowTemplates((v) => !v)}
+              style={styles.templatesToggle}
+            >
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>
+                STARTER TEMPLATES ({starterWorkspaces.length})
+              </Text>
+              {showTemplates ? (
+                <ChevronUp size={16} strokeWidth={2} color={t.inkMuted} />
+              ) : (
+                <ChevronDown size={16} strokeWidth={2} color={t.inkMuted} />
+              )}
+            </Pressable>
+          ) : null}
 
           {showTemplates
             ? starterWorkspaces.map((w) => {
@@ -1114,13 +1160,15 @@ export default function TodayScreen() {
             />
           </View>
 
-          <OutlineButton
-            label="Typing score log"
-            onPress={() => {
-              setShowSettings(false);
-              openTypingLog();
-            }}
-          />
+          {showTypingShortcut ? (
+            <OutlineButton
+              label="Typing score log"
+              onPress={() => {
+                setShowSettings(false);
+                openTypingLog();
+              }}
+            />
+          ) : null}
 
           <OutlineButton
             label="Exam sheet poster"
@@ -1131,7 +1179,7 @@ export default function TodayScreen() {
           />
 
           <OutlineButton
-            label="Run setup wizard"
+            label={isProfileLocked ? 'Edit My Exam Profile' : 'Run setup wizard'}
             variant="action"
             onPress={() => {
               setShowSettings(false);

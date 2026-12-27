@@ -74,6 +74,16 @@ export default function DrillsScreen() {
   const speedDecks = DRILL_DECK_CATALOG.filter((d) => d.tag === 'Speed');
   const reasDecks = DRILL_DECK_CATALOG.filter((d) => d.tag === 'Reas');
   const latestTyping = typingSessions.find((x) => x.net_wpm > 0) ?? null;
+  const isProfileLocked = Boolean(profile.profileLocked);
+  const showSpeedDrills = isProfileLocked
+    ? (profile.enabledModules?.speedDrills ?? profile.enableSpeedDrills)
+    : profile.enableSpeedDrills;
+  const showTyping = isProfileLocked
+    ? (profile.enabledModules?.typingLab ?? profile.enableTyping)
+    : profile.enableTyping;
+  const showPyqMocks = isProfileLocked
+    ? (profile.enabledModules?.pyqMocks ?? profile.enableMocks)
+    : true;
 
   const headerSub = !summary.hasAnyHistory
     ? 'NO SPRINTS YET'
@@ -89,15 +99,15 @@ export default function DrillsScreen() {
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top']}>
       <View style={[styles.header, { borderBottomColor: t.hairline }]}>
         <Text style={[TYPE.screenTitle, { color: t.fg }]}>
-          {profile.enableSpeedDrills ? 'DRILLS' : 'PRACTICE'}
+          {showSpeedDrills ? 'DRILLS' : 'PRACTICE'}
         </Text>
-        <Text style={[TYPE.label, { color: profile.enableSpeedDrills ? headerSubColor : t.inkMuted, marginTop: 2 }]}>
-          {profile.enableSpeedDrills ? headerSub : activeWs?.name ?? 'FOCUSED STUDY MODE'}
+        <Text style={[TYPE.label, { color: showSpeedDrills ? headerSubColor : t.inkMuted, marginTop: 2 }]}>
+          {showSpeedDrills ? headerSub : activeWs?.name ?? 'FOCUSED STUDY MODE'}
         </Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {!profile.enableSpeedDrills ? (
+        {!showSpeedDrills ? (
           <>
             <View
               style={[
@@ -122,11 +132,25 @@ export default function DrillsScreen() {
                 label="Open exam sheet poster"
                 onPress={() => openExamSheet()}
               />
-              <OutlineButton
-                label="Enable speed drills for this plan"
-                variant="action"
-                onPress={() => updateWorkspaceProfile({ enableSpeedDrills: true })}
-              />
+              {showTyping ? (
+                <OutlineButton
+                  label="Typing score log"
+                  onPress={() => openTypingLog()}
+                />
+              ) : null}
+              {showPyqMocks ? (
+                <OutlineButton
+                  label="CBT PYQ Mock"
+                  onPress={() => setShowCbt(true)}
+                />
+              ) : null}
+              {!isProfileLocked ? (
+                <OutlineButton
+                  label="Enable speed drills for this plan"
+                  variant="action"
+                  onPress={() => updateWorkspaceProfile({ enableSpeedDrills: true })}
+                />
+              ) : null}
             </View>
           </>
         ) : (
@@ -245,7 +269,7 @@ export default function DrillsScreen() {
           </Pressable>
         ))}
 
-        {profile.enableTyping ? (
+        {showTyping ? (
           <>
             <SectionRule label="TYPING LOG" topSpacing={20} />
             <Pressable
@@ -274,8 +298,12 @@ export default function DrillsScreen() {
         <SectionRule label="EXAM TOOLS" topSpacing={20} />
         {(
           [
-            ['CBT PYQ Mock', 'Timed mock with elimination & EV', () => setShowCbt(true)],
-            ['OMR Sheet', '2-pass offline sheet & percentile log', () => setShowOmr(true)],
+            ...(showPyqMocks
+              ? ([
+                  ['CBT PYQ Mock', 'Timed mock with elimination & EV', () => setShowCbt(true)],
+                  ['OMR Sheet', '2-pass offline sheet & percentile log', () => setShowOmr(true)],
+                ] as const)
+              : ([] as const)),
             ['Mistake Recall', 'FSRS spaced repetition & safe cram', () => setShowRecall(true)],
             ['Vault Search', 'Search topics, notes & PYQs offline', () => setShowSearch(true)],
           ] as const
