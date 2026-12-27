@@ -12,6 +12,7 @@ import type {
   DbSubjectConfigRow,
 } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
+import { useLearningStore } from '../../stores/useLearningStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, TYPE } from '../../theme/tokens';
 
@@ -441,10 +442,16 @@ export function StudyBlockEditorSheet({
   const moveBlockToDay = useExamStore((s) => s.moveBlockToDay);
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const updateBlockMeta = useLearningStore((s) => s.updateBlockMeta);
+  const recordPractice = useLearningStore((s) => s.recordPractice);
 
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState(subjects[0] ?? 'Computers');
   const [mins, setMins] = useState('45');
+  const [actualMins, setActualMins] = useState('');
+  const [isLocked, setIsLocked] = useState(false);
+  const [pracAttempted, setPracAttempted] = useState('');
+  const [pracCorrect, setPracCorrect] = useState('');
   const [dayIndex, setDayIndex] = useState(String(defaultDayIndex));
   const [showPartial, setShowPartial] = useState(false);
   const [showPickDay, setShowPickDay] = useState(false);
@@ -463,11 +470,19 @@ export function StudyBlockEditorSheet({
       setTitle(block.title);
       setSubject(block.subject);
       setMins(String(block.mins));
+      setActualMins(block.actual_mins ? String(block.actual_mins) : '');
+      setIsLocked((block.is_locked ?? 0) === 1);
+      setPracAttempted('');
+      setPracCorrect('');
       setDayIndex(String(block.day_index));
     } else {
       setTitle('');
       setSubject(subjects[0] ?? 'Computers');
       setMins('45');
+      setActualMins('');
+      setIsLocked(false);
+      setPracAttempted('');
+      setPracCorrect('');
       setDayIndex(String(defaultDayIndex));
     }
   }, [visible, mode, block, defaultDayIndex, subjects]);
@@ -620,6 +635,71 @@ export function StudyBlockEditorSheet({
           ))}
         </View>
 
+        {mode === 'EDIT' && block ? (
+          <View style={styles.field}>
+            <Text style={[TYPE.meta, { color: t.soft }]}>Execution & lock</Text>
+            <View style={styles.row}>
+              <View style={[styles.field, styles.flex1]}>
+                <Text style={[TYPE.meta, { color: t.inkMuted }]}>Actual mins</Text>
+                <TextInput
+                  value={actualMins}
+                  onChangeText={setActualMins}
+                  keyboardType="number-pad"
+                  placeholder="Optional"
+                  placeholderTextColor={t.inkMuted}
+                  returnKeyType="done"
+                  style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                />
+              </View>
+              <Pressable
+                onPress={() => setIsLocked((v) => !v)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: isLocked }}
+                style={[
+                  styles.chip,
+                  {
+                    alignSelf: 'flex-end',
+                    minHeight: 46,
+                    justifyContent: 'center',
+                    borderColor: isLocked ? t.actionFill : t.rule,
+                    backgroundColor: isLocked ? t.actionFill : 'transparent',
+                  },
+                ]}
+              >
+                <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: isLocked ? t.onFill : t.text }}>
+                  {isLocked ? 'Locked' : 'Lock task'}
+                </Text>
+              </Pressable>
+            </View>
+            {block.topic_id ? (
+              <View style={styles.row}>
+                <View style={[styles.field, styles.flex1]}>
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>Q attempted</Text>
+                  <TextInput
+                    value={pracAttempted}
+                    onChangeText={setPracAttempted}
+                    keyboardType="number-pad"
+                    placeholder="0"
+                    placeholderTextColor={t.inkMuted}
+                    style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                  />
+                </View>
+                <View style={[styles.field, styles.flex1]}>
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>Q correct</Text>
+                  <TextInput
+                    value={pracCorrect}
+                    onChangeText={setPracCorrect}
+                    keyboardType="number-pad"
+                    placeholder="0"
+                    placeholderTextColor={t.inkMuted}
+                    style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                  />
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         <Pressable
           onPress={() => {
             if (mode === 'EDIT' && block) {
@@ -630,6 +710,35 @@ export function StudyBlockEditorSheet({
                 mins: Number(mins) || block.mins,
                 dayIndex: Number(dayIndex) || block.day_index,
               });
+              const parsedActual = parseInt(actualMins, 10);
+              const nextActual = Number.isFinite(parsedActual) && parsedActual > 0 ? parsedActual : null;
+              const nextLocked = isLocked ? 1 : 0;
+              updateBlockMeta(block.id, {
+                actualMins: nextActual,
+                isLocked: nextLocked,
+                isManualEdit: 1,
+              });
+              useExamStore.setState((st) => ({
+                studyBlocks: st.studyBlocks.map((b) =>
+                  b.id === block.id
+                    ? { ...b, actual_mins: nextActual, is_locked: nextLocked, is_manual_edit: 1 }
+                    : b,
+                ),
+              }));
+              const att = parseInt(pracAttempted, 10);
+              const cor = parseInt(pracCorrect, 10);
+              if (Number.isFinite(att) && att > 0 && block.topic_id) {
+                recordPractice({
+                  workspaceId: block.workspace_id,
+                  syllabusPointId: block.topic_id,
+                  subtopicId: block.subtopic_id ?? null,
+                  conceptId: block.concept_id ?? null,
+                  sourceKind: 'PRACTICE_TASK',
+                  attempted: att,
+                  correct: Number.isFinite(cor) ? cor : 0,
+                  timeSpentSec: (Number.isFinite(parsedActual) && parsedActual > 0 ? parsedActual : Number(mins) || 0) * 60,
+                });
+              }
             } else {
               addCustomStudyBlock({
                 dayIndex: Number(dayIndex) || defaultDayIndex,

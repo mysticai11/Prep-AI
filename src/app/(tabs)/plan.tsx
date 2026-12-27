@@ -39,7 +39,10 @@ import {
 } from '../../components/manga/MangaPrimitives';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { WeeklyReviewCard } from '../../components/plan/WeeklyReviewCard';
+import { MasteryDashboardCard } from '../../components/analytics/MasteryDashboardCard';
+import { AdaptivePlanSheet } from '../../components/plan/AdaptivePlanSheet';
 import { computeWeeklyTruthReview } from '../../core/analytics/weeklyReview';
+import { EMPTY_LOCKED_DAYS, useLearningStore } from '../../stores/useLearningStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import {
   formatFriendlyDate,
@@ -136,7 +139,11 @@ export default function PlanScreen() {
     Number(getPref('plan_dismissed_carry_week', '0')) || 0,
   );
   const [showAuditSheet, setShowAuditSheet] = useState(false);
+  const [showAdaptiveSheet, setShowAdaptiveSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
+  const lockedDays = useLearningStore(
+    (s) => s.lockedDaysByWorkspace[activeWorkspaceId] ?? EMPTY_LOCKED_DAYS,
+  );
   const [showStartDateSheet, setShowStartDateSheet] = useState(false);
   const [wsStartDraft, setWsStartDraft] = useState('');
   const [showPlanMenu, setShowPlanMenu] = useState(false);
@@ -594,6 +601,13 @@ export default function PlanScreen() {
         ) : null}
 
         {planViewMode === 'WEEK' ? <WeeklyReviewCard review={weeklyReview} /> : null}
+        <MasteryDashboardCard />
+        <OutlineButton
+          label="Adaptive planner & thresholds"
+          variant="action"
+          height={42}
+          onPress={() => setShowAdaptiveSheet(true)}
+        />
 
         {prevWeekNum >= 1 &&
         prevWeekUnfinished.length > 0 &&
@@ -767,6 +781,9 @@ export default function PlanScreen() {
                       {formatWeekdayMonth(ws?.start_date, day)}
                     </Text>
                     {isCleared ? <Stamp label="CLEARED" compact tone="action" /> : null}
+                    {lockedDays.includes(day) ? (
+                      <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>LOCKED</Text>
+                    ) : null}
                   </View>
                   <View style={styles.dayHeadRight}>
                     <Text
@@ -1187,6 +1204,11 @@ export default function PlanScreen() {
         subjects={subjects}
         block={null}
         onClose={() => setBlockEditorDay(null)}
+      />
+
+      <AdaptivePlanSheet
+        visible={showAdaptiveSheet}
+        onClose={() => setShowAdaptiveSheet(false)}
       />
     </SafeAreaView>
   );

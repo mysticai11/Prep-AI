@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { showKuonAlert } from './useDialogStore';
+import { useLearningStore } from './useLearningStore';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
 import {
@@ -3919,6 +3920,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
     try {
       restoreFullSnapshot(validated.data);
+      useLearningStore.getState().hydrate();
       const snap = loadFullSnapshot();
       const theme = getThemePref();
       const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
@@ -4552,6 +4554,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       resetWorkspaceProgressInDb(s.activeWorkspaceId, affected.topicIds);
       set({ hydrated: false });
       get().hydrate();
+      useLearningStore.getState().hydrate();
       set({
         toastUndo: null,
         lastUndoPush: null,
@@ -4569,6 +4572,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       eraseAllUserDataInDb(backup);
       set({ hydrated: false });
       get().hydrate();
+      useLearningStore.getState().hydrate();
       set({
         showSetupWizard: true,
         onboardingCompleted: false,

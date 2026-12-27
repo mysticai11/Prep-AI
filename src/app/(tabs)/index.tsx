@@ -73,6 +73,8 @@ import {
   enableStudyReminders,
 } from '../../core/native/studyReminders';
 import { useExamStore } from '../../stores/useExamStore';
+import { useLearningStore } from '../../stores/useLearningStore';
+import { buildSubtopicRevisionBlocks } from '../../core/syllabusIntelligence/revisionAdapter';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import {
@@ -336,6 +338,30 @@ export default function TodayScreen() {
       const timerId = setTimeout(() => {
         pendingCutTimersRef.current.delete(blockId);
         const res = toggleBlockDone(blockId);
+        if (blk.topic_id && blk.subtopic_id) {
+          const subRow = useLearningStore
+            .getState()
+            .subtopics.find((x) => x.id === blk.subtopic_id);
+          const revBlocks = buildSubtopicRevisionBlocks({
+            workspaceId: blk.workspace_id,
+            topicId: blk.topic_id,
+            subtopicId: blk.subtopic_id,
+            subject: blk.subject,
+            title: subRow?.title ?? blk.title,
+            completedOnDay: res.dayIndex,
+            accuracyPct: subRow?.mastery_pct ?? null,
+            existingBlocks: useExamStore.getState().studyBlocks,
+            thresholds: useLearningStore.getState().thresholds,
+          });
+          if (revBlocks.length > 0) {
+            useExamStore
+              .getState()
+              .replaceWorkspaceStudyBlocks(blk.workspace_id, [
+                ...useExamStore.getState().studyBlocks.filter((b) => b.workspace_id === blk.workspace_id),
+                ...revBlocks,
+              ]);
+          }
+        }
         scrollRef.current?.scrollTo({ y: 0, animated: true });
         if (res.allDayDone) {
           triggerSakuga({
@@ -348,6 +374,30 @@ export default function TodayScreen() {
       pendingCutTimersRef.current.set(blockId, timerId);
     } else {
       const res = toggleBlockDone(blockId);
+      if (blk.status === 'PENDING' && blk.topic_id && blk.subtopic_id) {
+        const subRow = useLearningStore
+          .getState()
+          .subtopics.find((x) => x.id === blk.subtopic_id);
+        const revBlocks = buildSubtopicRevisionBlocks({
+          workspaceId: blk.workspace_id,
+          topicId: blk.topic_id,
+          subtopicId: blk.subtopic_id,
+          subject: blk.subject,
+          title: subRow?.title ?? blk.title,
+          completedOnDay: res.dayIndex,
+          accuracyPct: subRow?.mastery_pct ?? null,
+          existingBlocks: useExamStore.getState().studyBlocks,
+          thresholds: useLearningStore.getState().thresholds,
+        });
+        if (revBlocks.length > 0) {
+          useExamStore
+            .getState()
+            .replaceWorkspaceStudyBlocks(blk.workspace_id, [
+              ...useExamStore.getState().studyBlocks.filter((b) => b.workspace_id === blk.workspace_id),
+              ...revBlocks,
+            ]);
+        }
+      }
       if (blk.status === 'PENDING') {
         scrollRef.current?.scrollTo({ y: 0, animated: true });
         if (res.allDayDone) {

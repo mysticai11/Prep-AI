@@ -14,6 +14,7 @@ import {
 } from '../../core/drills';
 import { getLogicalStudyDate } from '../../core/time/studyDate';
 import { useExamStore } from '../../stores/useExamStore';
+import { useLearningStore } from '../../stores/useLearningStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
@@ -41,6 +42,13 @@ export function MicroDrillsModal({
   const t = useTokens();
   const triggerSakuga = useSakugaStore((s) => s.trigger);
   const logDrillSession = useExamStore((s) => s.logDrillSession);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const workspaceTopics = useExamStore((s) => s.workspaceTopics);
+  const drillTopicLinks = useLearningStore((s) => s.drillTopicLinks);
+  const setDrillTopicLink = useLearningStore((s) => s.setDrillTopicLink);
+  const recordPractice = useLearningStore((s) => s.recordPractice);
+  const [showTopicPicker, setShowTopicPicker] = useState(false);
 
   const [deckId, setDeckId] = useState<DrillDeckId>(initialDeck);
   const [inputMode, setInputMode] = useState<DrillInputMode>(initialInputMode);
@@ -97,8 +105,10 @@ export function MicroDrillsModal({
     setSaved(true);
     if (!shouldPersistDrillRun(attempted)) return;
     const total = Math.max(1, Math.min(cards.length, attempted));
+    const drillId = `drl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const link = drillTopicLinks[deckId] ?? null;
     logDrillSession({
-      id: `drl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: drillId,
       date_iso: getLogicalStudyDate(Date.now()),
       deck_id: deckId,
       taken_at: Date.now(),
@@ -107,7 +117,22 @@ export function MicroDrillsModal({
       elapsed_sec: elapsed,
       avg_sec: Number((elapsed / total).toFixed(1)),
       input_mode: inputMode,
+      syllabus_point_id: link?.topicId ?? null,
+      subtopic_id: link?.subtopicId ?? null,
     });
+    if (link) {
+      recordPractice({
+        workspaceId: activeWorkspaceId,
+        syllabusPointId: link.topicId,
+        subtopicId: link.subtopicId ?? null,
+        sourceKind: 'DRILL',
+        deckId,
+        attempted: total,
+        correct: correctCount,
+        timeSpentSec: elapsed,
+        drillSessionId: drillId,
+      });
+    }
   }, [
     visible,
     done,
@@ -119,6 +144,9 @@ export function MicroDrillsModal({
     elapsed,
     inputMode,
     logDrillSession,
+    drillTopicLinks,
+    recordPractice,
+    activeWorkspaceId,
   ]);
 
   const useKeypad = inputMode === 'KEYPAD' && Boolean(card?.isNumericAnswer);
@@ -308,6 +336,53 @@ export function MicroDrillsModal({
             <Text style={[TYPE.label, { color: t.inkMuted }]}>
               SAVED · AVG {avgSec}S / QUESTION
             </Text>
+            <View style={{ width: '100%', gap: 6 }}>
+              <OutlineButton
+                label={
+                  drillTopicLinks[deckId]
+                    ? `Linked: ${canonicalTopics.find((ct) => ct.id === drillTopicLinks[deckId]?.topicId)?.title ?? 'Topic'}`
+                    : 'Link to syllabus topic (optional)'
+                }
+                height={42}
+                onPress={() => setShowTopicPicker((v) => !v)}
+              />
+              {showTopicPicker ? (
+                <ScrollView
+                  style={{ maxHeight: 150, borderWidth: GRID.ruleHair, borderColor: t.hairline }}
+                >
+                  <Pressable
+                    onPress={() => {
+                      setDrillTopicLink(deckId, null);
+                      setShowTopicPicker(false);
+                    }}
+                    style={{ padding: 10, borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }}
+                  >
+                    <Text style={[TYPE.meta, { color: t.inkMuted }]}>Unlinked (keep unmapped)</Text>
+                  </Pressable>
+                  {canonicalTopics
+                    .filter((ct) =>
+                      workspaceTopics.some(
+                        (wt) => wt.workspace_id === activeWorkspaceId && wt.topic_id === ct.id,
+                      ),
+                    )
+                    .slice(0, 40)
+                    .map((ct) => (
+                      <Pressable
+                        key={ct.id}
+                        onPress={() => {
+                          setDrillTopicLink(deckId, { topicId: ct.id, subtopicId: null });
+                          setShowTopicPicker(false);
+                        }}
+                        style={{ padding: 10, borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }}
+                      >
+                        <Text style={[TYPE.meta, { color: t.fg }]}>
+                          {ct.subject} · {ct.title}
+                        </Text>
+                      </Pressable>
+                    ))}
+                </ScrollView>
+              ) : null}
+            </View>
             <View style={styles.doneActions}>
               <PrimaryButton label="Practice again" onPress={restartSprint} style={styles.flex1} />
               <OutlineButton
