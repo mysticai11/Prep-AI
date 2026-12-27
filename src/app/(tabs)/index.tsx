@@ -39,6 +39,7 @@ import {
 import { SwissSwipeBlock, type MeasuredRect } from '../../components/SwissSwipeBlock';
 import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors';
 import { LogStudiedSheet } from '../../components/subjects/LogStudiedSheet';
+import { DailyNotesSheet } from '../../components/subjects/DailyNotesSheet';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -169,6 +170,7 @@ export default function TodayScreen() {
   const [showStartDatePicker, setShowStartDatePicker] = useState(false);
   const [wsStartDraft, setWsStartDraft] = useState('');
   const [showLogStudied, setShowLogStudied] = useState(false);
+  const [showDailyNotes, setShowDailyNotes] = useState(false);
   const [newBlankName, setNewBlankName] = useState('');
   const [backupDraft, setBackupDraft] = useState('');
   const [showPasteBackup, setShowPasteBackup] = useState(false);
@@ -856,6 +858,15 @@ export default function TodayScreen() {
               <Plus size={16} strokeWidth={2.2} color={t.fg} />
               <Text style={[TYPE.body, { color: t.fg, fontSize: 15 }]}>Log studied</Text>
             </Pressable>
+            <View style={[styles.utilDivider, { backgroundColor: t.hairline }]} />
+            <Pressable
+              onPress={() => setShowDailyNotes(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Open daily study notes"
+              style={styles.utilBtn}
+            >
+              <Text style={[TYPE.body, { color: t.fg, fontSize: 15 }]}>Notes</Text>
+            </Pressable>
           </>
         )}
       </View>
@@ -1510,6 +1521,12 @@ export default function TodayScreen() {
         dayIndex={selectedDayIndex}
         subjects={wsSubjects}
         onClose={() => setShowLogStudied(false)}
+      />
+      <DailyNotesSheet
+        visible={showDailyNotes}
+        initialDayIndex={selectedDayIndex}
+        subjects={wsSubjects}
+        onClose={() => setShowDailyNotes(false)}
       />
     </SafeAreaView>
   );

@@ -26,10 +26,12 @@ import {
 import {
   OutlineButton,
   PrimaryButton,
+  Segmented,
   Sheet,
   Stamp,
   type TallyCellState,
 } from '../../components/primitives';
+import { getPref, setPref } from '../../db/repository';
 import {
   MangaHalftoneBand,
   SkiaMasteryMatrix,
@@ -120,11 +122,16 @@ export default function PlanScreen() {
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
   const respreadRemainingPlan = useExamStore((s) => s.respreadRemainingPlan);
   const changeStudyPlanDates = useExamStore((s) => s.changeStudyPlanDates);
+  const carryForwardWeekBlocks = useExamStore((s) => s.carryForwardWeekBlocks);
   const removeStudyPlan = useExamStore((s) => s.removeStudyPlan);
   const removePendingSessionGroup = useExamStore((s) => s.removePendingSessionGroup);
 
   const activeWeekInit = Math.max(1, Math.ceil(todayDayIndex / 7));
+  const [planViewMode, setPlanViewMode] = useState<'WEEK' | 'ALL'>('WEEK');
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
+  const [dismissedCarryWeek, setDismissedCarryWeek] = useState<number>(() =>
+    Number(getPref('plan_dismissed_carry_week', '0')) || 0,
+  );
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
   const [showStartDateSheet, setShowStartDateSheet] = useState(false);
@@ -204,11 +211,38 @@ export default function PlanScreen() {
   const safeWeek = Math.min(selectedWeek, weekCount);
   const weekDays = Array.from({ length: 7 }, (_, i) => (safeWeek - 1) * 7 + 1 + i);
 
+  // Auto-advance straight to the current week when today rolls into a new week
+  useEffect(() => {
+    setSelectedWeek(Math.max(1, Math.ceil(todayDayIndex / 7)));
+  }, [todayDayIndex]);
+
   // Auto-scroll active week cell into view
   useEffect(() => {
     const x = Math.max(0, (safeWeek - 2) * (WEEK_CELL_WIDTH + WEEK_CELL_GAP));
     weekScrollRef.current?.scrollTo({ x, animated: false });
   }, [safeWeek]);
+
+  const currentWeekNum = Math.max(1, Math.ceil(todayDayIndex / 7));
+  const prevWeekNum = currentWeekNum - 1;
+  const prevWeekUnfinished = useMemo(() => {
+    if (prevWeekNum < 1) return [];
+    const sDay = (prevWeekNum - 1) * 7 + 1;
+    const eDay = sDay + 6;
+    return wsBlocks.filter(
+      (b) => b.status === 'PENDING' && b.day_index >= sDay && b.day_index <= eDay,
+    );
+  }, [prevWeekNum, wsBlocks]);
+
+  const activeWeekStats = useMemo(() => {
+    const sDay = (safeWeek - 1) * 7 + 1;
+    const eDay = sDay + 6;
+    const list = wsBlocks.filter((b) => b.day_index >= sDay && b.day_index <= eDay);
+    const done = list.filter((b) => b.status === 'DONE').length;
+    const remMins = list
+      .filter((b) => b.status === 'PENDING')
+      .reduce((acc, b) => acc + b.mins, 0);
+    return { total: list.length, done, remMins };
+  }, [safeWeek, wsBlocks]);
 
   // Subject-grouped topic Tally data for Coverage audit sheet
   const subjectTallyGroups = useMemo(() => {
@@ -495,7 +529,93 @@ export default function PlanScreen() {
         );
       })()}
 
-      {/* Equal-Cell W1–Wn Week Strip with Bottom Progress Fill */}
+      {/* Weekly Plan Mode Switch + Calm Carryover Card */}
+      <View
+        style={{
+          paddingHorizontal: GRID.outerMargin,
+          paddingVertical: 10,
+          borderBottomWidth: GRID.ruleHair,
+          borderBottomColor: t.hairline,
+          gap: 10,
+        }}
+      >
+        <Segmented
+          options={[
+            { value: 'WEEK', label: 'This week' },
+            { value: 'ALL', label: 'All weeks' },
+          ]}
+          value={planViewMode}
+          onChange={setPlanViewMode}
+        />
+
+        {planViewMode === 'WEEK' ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <OutlineButton
+              label="Prev"
+              height={40}
+              disabled={safeWeek <= 1}
+              onPress={() => setSelectedWeek((w) => Math.max(1, w - 1))}
+            />
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text style={[TYPE.body, { color: t.fg }]}>
+                Week {safeWeek}
+                {safeWeek === currentWeekNum ? ' · Now' : ''}
+              </Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                {activeWeekStats.done} of {activeWeekStats.total} done
+                {activeWeekStats.remMins > 0
+                  ? ` · ${Math.floor(activeWeekStats.remMins / 60)}h ${activeWeekStats.remMins % 60}m left`
+                  : ''}
+              </Text>
+            </View>
+            <OutlineButton
+              label="Next"
+              height={40}
+              disabled={safeWeek >= weekCount}
+              onPress={() => setSelectedWeek((w) => Math.min(weekCount, w + 1))}
+            />
+          </View>
+        ) : null}
+
+        {prevWeekNum >= 1 &&
+        prevWeekUnfinished.length > 0 &&
+        dismissedCarryWeek !== prevWeekNum ? (
+          <View
+            style={{
+              borderWidth: GRID.ruleHair,
+              borderLeftWidth: 3,
+              borderColor: t.hairline,
+              borderLeftColor: t.actionFill,
+              backgroundColor: t.plane,
+              padding: 10,
+              gap: 8,
+            }}
+          >
+            <Text style={[TYPE.meta, { color: t.fg }]}>
+              Week {prevWeekNum} ended with {prevWeekUnfinished.length} unfinished task
+              {prevWeekUnfinished.length === 1 ? '' : 's'}.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <PrimaryButton
+                label="Carry forward"
+                onPress={() => carryForwardWeekBlocks(prevWeekNum, todayDayIndex)}
+                style={styles.flex1}
+              />
+              <OutlineButton
+                label="Dismiss"
+                height={GRID.ctaHeight}
+                onPress={() => {
+                  setPref('plan_dismissed_carry_week', String(prevWeekNum));
+                  setDismissedCarryWeek(prevWeekNum);
+                }}
+              />
+            </View>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Equal-Cell W1–Wn Week Strip (only when viewing All weeks) */}
+      {planViewMode === 'ALL' ? (
       <View style={[styles.weekStripWrap, { borderBottomColor: t.fg }]}>
         <ScrollView
           ref={weekScrollRef}
@@ -555,6 +675,7 @@ export default function PlanScreen() {
           })}
         </ScrollView>
       </View>
+      ) : null}
 
       {/* Day List Aligned to Shared 64dp Date Column */}
       <View>
