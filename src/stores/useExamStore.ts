@@ -34,6 +34,9 @@ import {
   deleteCustomWorkspaceCascade,
   deleteExamMilestoneRow,
   deleteStudyBlockRow,
+  deleteStudyPlanRow,
+  insertStudyPlanRow,
+  updateStudyPlanRow,
   getPref,
   getThemePref,
   insertDrillSessionRow,
@@ -99,6 +102,7 @@ import {
   type DbPyqPassageRow,
   type DbPyqQuestionRow,
   type DbStudyBlockRow,
+  type DbStudyPlanRow,
   type DbSubjectConfigRow,
   type DbTelemetrySessionRow,
   type DbTypingSessionRow,
@@ -125,6 +129,10 @@ import {
   inferLegacyBlockPoints,
   reconcilePendingSessionsOnManualPointTick,
 } from '../core/pointSync';
+import {
+  buildPointStudyPlan,
+  type PlanPointItem,
+} from '../core/studyPlanEngine';
 import {
   buildMilestoneStudyPlan,
   removePendingMilestoneBlocks,
@@ -192,6 +200,7 @@ interface ExamStoreState {
     | { kind: 'TICK_BLOCK'; blockId: string }
     | { kind: 'TICK_TOPIC'; topicId: string }
     | { kind: 'DELETE_BLOCK'; block: DbStudyBlockRow }
+    | { kind: 'REMOVE_PLAN'; plan: DbStudyPlanRow; removedBlocks: DbStudyBlockRow[] }
     | { kind: 'RESPREAD_PLAN'; workspaceId: string; prevBlocks: DbStudyBlockRow[] }
     | null;
   toastMessage: string | null;
@@ -206,6 +215,7 @@ interface ExamStoreState {
   examMilestones: DbExamMilestoneRow[];
   nursingInternals: DbNursingInternalRow[];
   nursingClinicalLogs: DbNursingClinicalLogRow[];
+  studyPlans: DbStudyPlanRow[];
   vocabDaily: DbVocabDailyRow[];
   cheatSheets: DbCheatSheetRow[];
   fsrsCards: DbFsrsCardRow[];
@@ -245,6 +255,20 @@ interface ExamStoreState {
     minsPerDay: number;
     startDayIndex?: number;
   }) => number;
+  createStudyPlan: (payload: {
+    name: string;
+    targetDateIso: string;
+    studyWeekdays: number[];
+    minsPerPoint: number;
+    points: PlanPointItem[];
+  }) => { plan: DbStudyPlanRow; blockCount: number };
+  changeStudyPlanDate: (
+    planId: string,
+    newTargetDateIso: string,
+    studyWeekdays?: number[],
+  ) => void;
+  removeStudyPlan: (planId: string) => void;
+  clearUpcomingAutoSessionsWithBackup: () => number;
   activateNursingWorkspace: (
     initialSemester?: NursingSemesterNumber,
     toggles?: Partial<
@@ -570,6 +594,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   examMilestones: [],
   nursingInternals: [],
   nursingClinicalLogs: [],
+  studyPlans: [],
   vocabDaily: [],
   cheatSheets: [],
   fsrsCards: [],
@@ -1614,6 +1639,15 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         studyBlocks: [...s.studyBlocks.filter((b) => b.id !== action.block.id), action.block],
         toastUndo: null,
         toastMessage: 'Session restored.',
+      });
+    } else if (action.kind === 'REMOVE_PLAN') {
+      insertStudyPlanRow(action.plan);
+      for (const b of action.removedBlocks) insertStudyBlockRow(b);
+      set({
+        studyPlans: [action.plan, ...s.studyPlans.filter((p) => p.id !== action.plan.id)],
+        studyBlocks: [...s.studyBlocks, ...action.removedBlocks],
+        toastUndo: null,
+        toastMessage: 'Plan restored.',
       });
     } else if (action.kind === 'RESPREAD_PLAN') {
       upsertStudyBlocksForWorkspace(action.workspaceId, action.prevBlocks);
@@ -3369,6 +3403,190 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
   },
 
+  createStudyPlan: (payload) => {
+    const s = get();
+    const todayIso = getLogicalStudyDate(Date.now());
+    const now = Date.now();
+    const planId = `plan_${now}_${Math.random().toString(36).slice(2, 6)}`;
+    const planRow: DbStudyPlanRow = {
+      id: planId,
+      workspace_id: s.activeWorkspaceId,
+      name: payload.name.trim() || 'Study Plan',
+      target_date: payload.targetDateIso,
+      study_weekdays: JSON.stringify(payload.studyWeekdays),
+      created_at: now,
+    };
+
+    const built = buildPointStudyPlan({
+      items: payload.points,
+      startDateIso: todayIso,
+      targetDateIso: payload.targetDateIso,
+      startDayIndex: s.todayDayIndex,
+      studyWeekdays: payload.studyWeekdays,
+      minsPerPoint: payload.minsPerPoint,
+    });
+
+    const newBlocks: DbStudyBlockRow[] = built.sessions.map((sess, idx) => {
+      const ptsJson = JSON.stringify(sess.points);
+      return {
+        id: `pb_${planId}_${idx}_${now}`,
+        workspace_id: s.activeWorkspaceId,
+        day_index: sess.dayIndex,
+        topic_id: sess.topicId,
+        title: sess.title,
+        subject: sess.subject,
+        mins: sess.mins,
+        status: 'PENDING',
+        completed_at: null,
+        pushed_from_day: null,
+        block_kind: 'STUDY',
+        track_kind: 'PRIMARY',
+        is_custom: 1,
+        points_json: ptsJson,
+        target_subtopics_json: ptsJson,
+        plan_id: planId,
+      };
+    });
+
+    insertStudyPlanRow(planRow);
+    for (const b of newBlocks) insertStudyBlockRow(b);
+
+    set({
+      studyPlans: [planRow, ...s.studyPlans],
+      studyBlocks: [...s.studyBlocks, ...newBlocks],
+      toastMessage: `Created "${planRow.name}" (${built.totalPoints} point${built.totalPoints === 1 ? '' : 's'}).`,
+    });
+    return { plan: planRow, blockCount: newBlocks.length };
+  },
+
+  changeStudyPlanDate: (planId, newTargetDateIso, studyWeekdaysOverride) => {
+    const s = get();
+    const plan = s.studyPlans.find((p) => p.id === planId);
+    if (!plan) return;
+    let weekdays: number[] = [0, 1, 2, 3, 4, 5, 6];
+    if (studyWeekdaysOverride && studyWeekdaysOverride.length > 0) {
+      weekdays = studyWeekdaysOverride;
+    } else {
+      try {
+        const parsed = JSON.parse(plan.study_weekdays);
+        if (Array.isArray(parsed) && parsed.length > 0) weekdays = parsed;
+      } catch {
+        weekdays = [0, 1, 2, 3, 4, 5, 6];
+      }
+    }
+
+    const pendingOfPlan = s.studyBlocks.filter(
+      (b) => b.plan_id === planId && b.status === 'PENDING',
+    );
+    const topicById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+    const items: PlanPointItem[] = [];
+    let totalMins = 0;
+    let totalPts = 0;
+    for (const b of pendingOfPlan) {
+      if (!b.topic_id) continue;
+      const pts = getBlockPoints(b) ?? [];
+      const tp = topicById.get(b.topic_id);
+      const doneSet = new Set(tp ? parseStringList(tp.subtopics_done_json) : []);
+      const rem = pts.filter((p) => !doneSet.has(p));
+      totalMins += b.mins;
+      totalPts += pts.length;
+      for (const pt of rem) {
+        items.push({
+          topicId: b.topic_id,
+          subject: b.subject,
+          unitTitle: tp?.title ?? b.title,
+          point: pt,
+        });
+      }
+    }
+    const avgMinsPerPoint = totalPts > 0 ? Math.max(5, Math.round(totalMins / totalPts)) : 15;
+    const todayIso = getLogicalStudyDate(Date.now());
+    const now = Date.now();
+    const built = buildPointStudyPlan({
+      items,
+      startDateIso: todayIso,
+      targetDateIso: newTargetDateIso,
+      startDayIndex: s.todayDayIndex,
+      studyWeekdays: weekdays,
+      minsPerPoint: avgMinsPerPoint,
+    });
+
+    const newBlocks: DbStudyBlockRow[] = built.sessions.map((sess, idx) => {
+      const ptsJson = JSON.stringify(sess.points);
+      return {
+        id: `pb_${planId}_${idx}_${now}`,
+        workspace_id: plan.workspace_id,
+        day_index: sess.dayIndex,
+        topic_id: sess.topicId,
+        title: sess.title,
+        subject: sess.subject,
+        mins: sess.mins,
+        status: 'PENDING',
+        completed_at: null,
+        pushed_from_day: null,
+        block_kind: 'STUDY',
+        track_kind: 'PRIMARY',
+        is_custom: 1,
+        points_json: ptsJson,
+        target_subtopics_json: ptsJson,
+        plan_id: planId,
+      };
+    });
+
+    const updatedPlan: DbStudyPlanRow = {
+      ...plan,
+      target_date: newTargetDateIso,
+      study_weekdays: JSON.stringify(weekdays),
+    };
+    updateStudyPlanRow(updatedPlan);
+    const oldIds = new Set(pendingOfPlan.map((b) => b.id));
+    for (const id of oldIds) deleteStudyBlockRow(id);
+    for (const b of newBlocks) insertStudyBlockRow(b);
+
+    set({
+      studyPlans: s.studyPlans.map((p) => (p.id === planId ? updatedPlan : p)),
+      studyBlocks: [...s.studyBlocks.filter((b) => !oldIds.has(b.id)), ...newBlocks],
+      toastMessage: `Updated "${plan.name}" to finish by ${newTargetDateIso}.`,
+    });
+  },
+
+  removeStudyPlan: (planId) => {
+    const s = get();
+    const plan = s.studyPlans.find((p) => p.id === planId);
+    if (!plan) return;
+    const removedBlocks = s.studyBlocks.filter(
+      (b) => b.plan_id === planId && b.status === 'PENDING',
+    );
+    const dropIds = new Set(removedBlocks.map((b) => b.id));
+    for (const id of dropIds) deleteStudyBlockRow(id);
+    deleteStudyPlanRow(planId);
+    set({
+      studyPlans: s.studyPlans.filter((p) => p.id !== planId),
+      studyBlocks: s.studyBlocks.filter((b) => !dropIds.has(b.id)),
+      toastUndo: { kind: 'REMOVE_PLAN', plan, removedBlocks },
+      toastMessage: `Removed "${plan.name}" (finished work kept).`,
+    });
+  },
+
+  clearUpcomingAutoSessionsWithBackup: () => {
+    const s = get();
+    const backup = get().exportBackupJson();
+    setPref('p2_pre_clear_backup_json', backup);
+    const toRemove = s.studyBlocks.filter(
+      (b) =>
+        b.workspace_id === s.activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        !b.plan_id,
+    );
+    const dropIds = new Set(toRemove.map((b) => b.id));
+    for (const id of dropIds) deleteStudyBlockRow(id);
+    set({
+      studyBlocks: s.studyBlocks.filter((b) => !dropIds.has(b.id)),
+      toastMessage: `Backup saved. Cleared ${toRemove.length} upcoming session${toRemove.length === 1 ? '' : 's'}.`,
+    });
+    return toRemove.length;
+  },
+
   activateNursingWorkspace: (initialSemester = 3, toggles) => {
     const wsId = 'bsc_nursing_inc';
     const semSeed = getNursingSemesterSeed(initialSemester);
@@ -3449,33 +3667,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }));
     upsertNursingClinicalLogBatch(procRows);
 
-    // Seed initial Day 1–3 study blocks only if workspace has no blocks yet
-    const existingWsBlocks = get().studyBlocks.filter((b) => b.workspace_id === wsId);
-    if (existingWsBlocks.length === 0) {
-      const initialBlocks: DbStudyBlockRow[] = [];
-      let dayCursor = 1;
-      semSeed.courses.slice(0, 4).forEach((course, idx) => {
-        const u = course.units[0];
-        if (!u) return;
-        const topicId = buildNursingUnitTopicId(initialSemester, course.courseCode, u.unitNumber);
-        initialBlocks.push({
-          id: `nurs_init_${initialSemester}_${idx}_${now}`,
-          workspace_id: wsId,
-          day_index: dayCursor,
-          topic_id: topicId,
-          title: `Unit ${u.unitNumber} — ${u.title}`,
-          subject: course.shortLabel,
-          mins: 45,
-          status: 'PENDING',
-          completed_at: null,
-          pushed_from_day: null,
-          block_kind: 'STUDY',
-          track_kind: 'PRIMARY',
-        });
-        if (idx === 2) dayCursor += 1;
-      });
-      upsertStudyBlocksForWorkspace(wsId, initialBlocks);
-    }
+    // Phase 2: Nothing is auto-scheduled for B.Sc. Nursing until she chooses what to study.
 
     const snap = loadFullSnapshot();
     const todayInfo = computeTodayDayIndex(wsRow.start_date, todayIso);
