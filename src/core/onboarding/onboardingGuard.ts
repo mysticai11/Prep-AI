@@ -3,6 +3,15 @@ import type { PhaseBreakdown, SyllabusDepth } from './durationRecommender';
 
 export type WorkspaceGoalCategory = 'COMPETITIVE' | 'SEMESTER' | 'TECH_SKILL' | 'CUSTOM';
 
+export type TriExamId = 'jkbank_ba' | 'jkssb_ja' | 'jkpsi';
+
+export interface TriExamEnabledModules {
+  typingLab: boolean;
+  petPstChecklist: boolean;
+  pyqMocks: boolean;
+  speedDrills: boolean;
+}
+
 export interface WorkspaceProfileConfig {
   goalCategory: WorkspaceGoalCategory;
   enableMocks: boolean;
@@ -20,6 +29,15 @@ export interface WorkspaceProfileConfig {
   enableNursingPyqVault?: boolean;
   enableNursingInternals?: boolean;
   enableNursingClinicalLogbook?: boolean;
+  // Hybrid 3-exam planner & strict profile lock-in (all optional & additive)
+  profileLocked?: boolean;
+  lockedExamIds?: TriExamId[];
+  examDates?: Record<string, string | null>;
+  manualExamOrder?: TriExamId[];
+  mathsHeroEnabled?: boolean;
+  mathsHeroWeekdays?: number[];
+  mathsHeroStartClass?: number;
+  enabledModules?: TriExamEnabledModules;
 }
 
 export function isNursingWorkspaceProfile(profile: WorkspaceProfileConfig): boolean {
@@ -77,6 +95,39 @@ export function parseWorkspaceProfile(
         : undefined;
     const isNursing = nursingSemester !== undefined;
 
+    const validExamId = (v: unknown): v is TriExamId =>
+      v === 'jkbank_ba' || v === 'jkssb_ja' || v === 'jkpsi';
+    const lockedExamIds = Array.isArray(parsed.lockedExamIds)
+      ? parsed.lockedExamIds.filter(validExamId)
+      : undefined;
+    const manualExamOrder = Array.isArray(parsed.manualExamOrder)
+      ? parsed.manualExamOrder.filter(validExamId)
+      : undefined;
+    const examDates =
+      parsed.examDates && typeof parsed.examDates === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.examDates).filter(
+              ([k, v]) =>
+                validExamId(k) &&
+                (v === null || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v))),
+            ),
+          )
+        : undefined;
+    const mathsHeroWeekdays = Array.isArray(parsed.mathsHeroWeekdays)
+      ? parsed.mathsHeroWeekdays.filter(
+          (d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6,
+        )
+      : undefined;
+    const enabledModules =
+      parsed.enabledModules && typeof parsed.enabledModules === 'object'
+        ? {
+            typingLab: Boolean(parsed.enabledModules.typingLab),
+            petPstChecklist: Boolean(parsed.enabledModules.petPstChecklist),
+            pyqMocks: Boolean(parsed.enabledModules.pyqMocks),
+            speedDrills: Boolean(parsed.enabledModules.speedDrills),
+          }
+        : undefined;
+
     return {
       goalCategory,
       enableMocks: typeof parsed.enableMocks === 'boolean' ? parsed.enableMocks : base.enableMocks,
@@ -105,6 +156,23 @@ export function parseWorkspaceProfile(
           : base.totalPlannedDays,
       depth,
       phases: parsed.phases,
+      ...(typeof parsed.profileLocked === 'boolean'
+        ? { profileLocked: parsed.profileLocked }
+        : {}),
+      ...(lockedExamIds && lockedExamIds.length > 0 ? { lockedExamIds } : {}),
+      ...(examDates ? { examDates } : {}),
+      ...(manualExamOrder && manualExamOrder.length > 0 ? { manualExamOrder } : {}),
+      ...(typeof parsed.mathsHeroEnabled === 'boolean'
+        ? { mathsHeroEnabled: parsed.mathsHeroEnabled }
+        : {}),
+      ...(mathsHeroWeekdays && mathsHeroWeekdays.length > 0 ? { mathsHeroWeekdays } : {}),
+      ...(typeof parsed.mathsHeroStartClass === 'number' &&
+      Number.isInteger(parsed.mathsHeroStartClass) &&
+      parsed.mathsHeroStartClass >= 1 &&
+      parsed.mathsHeroStartClass <= 83
+        ? { mathsHeroStartClass: parsed.mathsHeroStartClass }
+        : {}),
+      ...(enabledModules ? { enabledModules } : {}),
       ...(isNursing
         ? {
             nursingSemester,

@@ -1,4 +1,15 @@
 // Pure TypeScript 3-Phase Multi-Track Intelligent Syllabus Spreader (zero RN / Expo imports).
+import {
+  computeHybridExamWeights,
+  DEFAULT_MATHS_HERO_WEEKDAYS,
+  isJkpSiAdvMathsDelta,
+  isMathsHeroCoveredTopic,
+  MATHS_HERO_TOTAL_CLASSES,
+  type HybridWeightsResult,
+} from './hybridPriority';
+import type { TriExamId } from './onboardingGuard';
+import { addDays } from '../time/studyDate';
+import type { StudyDate } from '../../types/schema';
 import type { DbStudyBlockRow } from '../../db/repository';
 import {
   computePhaseBreakdown,
@@ -347,5 +358,342 @@ export function compileIntelligentPlan(params: SpreaderParams): SpreaderResult {
     sideTopicsScheduled: pendingSide.length,
     totalBlocks: generated.length,
     day1Preview,
+  };
+}
+
+export interface HybridTopicInput {
+  id: string;
+  title: string;
+  subject: string;
+  exams: readonly TriExamId[];
+  tier: 1 | 2 | 3;
+  estHours: number;
+  yieldMarks: number;
+  mathsHeroStatus?: 'COVERED' | 'BEYOND_MH';
+  cognitiveKind: 'ANALYTICAL' | 'DECLARATIVE';
+  subtopics: readonly string[];
+}
+
+export interface HybridSpreaderParams {
+  workspaceId: string;
+  lockedExamIds: readonly TriExamId[];
+  examDates?: Record<string, string | null>;
+  manualExamOrder?: readonly TriExamId[];
+  todayIso: string;
+  topics: readonly HybridTopicInput[];
+  selectedTopicIds?: readonly string[] | null; // null/empty = full hybrid syllabus
+  existingBlocks?: readonly DbStudyBlockRow[];
+  startDay?: number;
+  totalDays: number;
+  dailyMinutes: number;
+  studyDaysPerWeek?: 5 | 6 | 7;
+  mathsHeroEnabled?: boolean;
+  mathsHeroWeekdays?: readonly number[];
+  mathsHeroStartClass?: number;
+  includeMocks?: boolean;
+  nowStamp?: number;
+}
+
+export interface HybridSpreaderResult {
+  blocks: DbStudyBlockRow[];
+  weights: HybridWeightsResult;
+  scheduledTopicIds: string[];
+  suppressedMathsHeroCount: number;
+  mathsHeroClassesScheduled: number;
+  day1Preview: DbStudyBlockRow[];
+  acquisitionMinsAvg: number;
+  retrievalMinsAvg: number;
+}
+
+function getWeekdayForDate(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0).getDay();
+}
+
+/**
+ * Pure-TS Hybrid 3-Exam Date-Priority Neuroscience Spreader:
+ * - Canonical deduplication: shared topics schedule once, credited to all bound exams.
+ * - Dynamic exam-date weighting: 60/25/15 (3 exams), 70/30 (2), 100 (1); ramps to 85%/100% near exam;
+ *   if ALL dates have passed, falls back cleanly to manualExamOrder.
+ * - Interleaving: never places two consecutive blocks from the same subject on the same day.
+ * - Cognitive order: ANALYTICAL blocks first (Maths Hero / Puzzles / Adv Maths), DECLARATIVE second.
+ * - 65/35 split: ~65% acquisition (capped 45–60 min), ~35% D+1/D+3/D+7/D+14 spaced retrieval.
+ * - Maths Hero delta filter: places sequential Class 01..83 on chosen 4 weekdays, suppresses
+ *   duplicate Banking/JA/JKP SI Arithmetic topics, keeps ONLY the 4 JKP SI Adv Maths delta units.
+ * - Guardrail: preserves all existing DONE blocks and never deletes user history.
+ */
+export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSpreaderResult {
+  const startDay = Math.max(1, params.startDay ?? 1);
+  const totalDays = Math.max(7, Math.min(365, Math.round(params.totalDays)));
+  const dailyMinutes = Math.max(60, Math.min(720, Math.round(params.dailyMinutes)));
+  const studyDaysPerWeek = params.studyDaysPerWeek ?? 6;
+  const mathsHeroEnabled = Boolean(params.mathsHeroEnabled);
+  const mhWeekdays = new Set(
+    params.mathsHeroWeekdays && params.mathsHeroWeekdays.length > 0
+      ? params.mathsHeroWeekdays
+      : DEFAULT_MATHS_HERO_WEEKDAYS,
+  );
+  const includeMocks = params.includeMocks ?? true;
+  const nowStamp = params.nowStamp ?? Date.now();
+  const examSet = new Set(params.lockedExamIds);
+
+  const weights = computeHybridExamWeights({
+    lockedExamIds: params.lockedExamIds,
+    examDates: params.examDates,
+    manualExamOrder: params.manualExamOrder,
+    todayIso: params.todayIso,
+  });
+
+  // Preserve completed history (guardrail #1)
+  const preserved: DbStudyBlockRow[] = (params.existingBlocks ?? []).filter(
+    (b) => b.workspace_id === params.workspaceId && b.status === 'DONE',
+  );
+  const doneTopicIds = new Set(
+    preserved
+      .filter((b) => b.block_kind !== 'REVISION' && b.topic_id)
+      .map((b) => b.topic_id as string),
+  );
+
+  // Filter & deduplicate canonical topics matching active exams (and partial slice if given)
+  const sliceSet =
+    params.selectedTopicIds && params.selectedTopicIds.length > 0
+      ? new Set(params.selectedTopicIds)
+      : null;
+
+  const seenIds = new Set<string>();
+  const eligible: HybridTopicInput[] = [];
+  let suppressedMathsHeroCount = 0;
+
+  for (const tp of params.topics) {
+    if (seenIds.has(tp.id)) continue;
+    const matchesAnyExam = tp.exams.some((e) => examSet.has(e));
+    if (!matchesAnyExam) continue;
+    if (sliceSet && !sliceSet.has(tp.id)) continue;
+    if (doneTopicIds.has(tp.id)) continue;
+
+    // Maths Hero delta filter: suppress arithmetic topics covered by Maths Hero, keep 4 SI delta units
+    if (mathsHeroEnabled && isMathsHeroCoveredTopic(tp.mathsHeroStatus) && !isJkpSiAdvMathsDelta(tp.id)) {
+      suppressedMathsHeroCount += 1;
+      continue;
+    }
+
+    seenIds.add(tp.id);
+    eligible.push(tp);
+  }
+
+  // Score topics by dynamic exam-date weight × multi-exam overlap × tier bonus
+  const scored = eligible
+    .map((tp) => {
+      const boundWeightSum = tp.exams.reduce(
+        (sum, e) => sum + (weights.weightsByExam[e] ?? 0),
+        0,
+      );
+      const overlapCount = tp.exams.filter((e) => examSet.has(e)).length;
+      const tierBoost = tp.tier === 1 ? 1.35 : tp.tier === 2 ? 1.0 : 0.78;
+      // Ensure shared-core topics get priority across exams
+      const score = (boundWeightSum + (overlapCount - 1) * 0.25) * tierBoost;
+      return { tp, score };
+    })
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return b.tp.yieldMarks - a.tp.yieldMarks;
+    })
+    .map((x) => x.tp);
+
+  const acqBudget = Math.max(45, Math.round(dailyMinutes * 0.65));
+  const retBudget = Math.max(30, dailyMinutes - acqBudget);
+
+  // Split topics into ANALYTICAL vs DECLARATIVE queues for cognitive ordering
+  const analyticalQ = scored.filter((tp) => tp.cognitiveKind === 'ANALYTICAL');
+  const declarativeQ = scored.filter((tp) => tp.cognitiveKind === 'DECLARATIVE');
+
+  const generated: DbStudyBlockRow[] = [];
+  let seq = 0;
+  const push = (
+    dayIndex: number,
+    subject: string,
+    title: string,
+    mins: number,
+    blockKind: 'STUDY' | 'REVISION',
+    topicId: string | null = null,
+    classNumber: number | null = null,
+    revisionStep: number | null = null,
+    points: string[] | null = null,
+  ) => {
+    seq += 1;
+    const ptsJson = points && points.length > 0 ? JSON.stringify(points) : null;
+    generated.push({
+      id: `hyb_${params.workspaceId}_d${dayIndex}_${seq}_${nowStamp}`,
+      workspace_id: params.workspaceId,
+      day_index: dayIndex,
+      topic_id: topicId,
+      title,
+      subject,
+      mins: Math.max(15, Math.min(60, Math.round(mins))),
+      status: 'PENDING',
+      completed_at: null,
+      pushed_from_day: null,
+      class_number: classNumber,
+      is_custom: 0,
+      block_kind: blockKind,
+      revision_step: revisionStep,
+      track_kind: 'PRIMARY',
+      points_json: ptsJson,
+      target_subtopics_json: ptsJson,
+    });
+  };
+
+  // Track Maths Hero class cursor (Class 01..83)
+  let nextMhClass = Math.max(1, Math.min(MATHS_HERO_TOTAL_CLASSES, params.mathsHeroStartClass ?? 1));
+  let mathsHeroClassesScheduled = 0;
+  const scheduledTopicIds: string[] = [];
+  const revDueByDay = new Map<number, Array<{ topic: HybridTopicInput; step: number }>>();
+
+  const queueRevisions = (studiedDay: number, topic: HybridTopicInput) => {
+    for (const offset of [1, 3, 7, 14]) {
+      const targetDay = studiedDay + offset;
+      if (targetDay < startDay + totalDays) {
+        const list = revDueByDay.get(targetDay) ?? [];
+        list.push({ topic, step: offset });
+        revDueByDay.set(targetDay, list);
+      }
+    }
+  };
+
+  const endDay = startDay + totalDays - 1;
+  let totalAcqMins = 0;
+  let totalRetMins = 0;
+  let activeDays = 0;
+
+  for (let d = startDay; d <= endDay; d++) {
+    const dow1to7 = ((d - 1) % 7) + 1;
+    const dateIso = addDays(params.todayIso as StudyDate, d - startDay);
+    const weekday = getWeekdayForDate(dateIso);
+
+    // Weekly mock day on Sunday (if enabled)
+    if (includeMocks && totalDays >= 14 && dow1to7 === 7 && d !== startDay) {
+      const nearest = weights.active[0]?.examId ?? params.lockedExamIds[0];
+      const mockLabel =
+        nearest === 'jkbank_ba'
+          ? 'J&K Bank BA Full Mock (60m)'
+          : nearest === 'jkssb_ja'
+            ? 'JKSSB JA Full Mock (80m)'
+            : 'JKP SI Full Mock (120m)';
+      push(d, 'Mock Test', mockLabel, 60, 'STUDY');
+      push(d, 'Mock Review', 'Error Autopsy & Weak Spots', 45, 'REVISION');
+      totalAcqMins += 60;
+      totalRetMins += 45;
+      activeDays += 1;
+      continue;
+    }
+
+    if (isRestDay(d, studyDaysPerWeek, includeMocks)) continue;
+
+    activeDays += 1;
+    let usedAcq = 0;
+    let lastSubject = '';
+    const dayBlocksCountBefore = generated.length;
+
+    // 1. Place Maths Hero sequential class on selected batch weekdays FIRST (analytical slot)
+    if (mathsHeroEnabled && mhWeekdays.has(weekday) && nextMhClass <= MATHS_HERO_TOTAL_CLASSES && usedAcq + 45 <= acqBudget + 15) {
+      push(
+        d,
+        'Maths Hero',
+        `Maths Hero — Class ${String(nextMhClass).padStart(2, '0')}`,
+        60,
+        'STUDY',
+        null,
+        nextMhClass,
+      );
+      nextMhClass += 1;
+      mathsHeroClassesScheduled += 1;
+      usedAcq += 60;
+      lastSubject = 'Maths Hero';
+    }
+
+    // 2. Interleaved ANALYTICAL blocks (capped 45–60 min), avoiding consecutive same subject
+    while (usedAcq + 45 <= acqBudget && analyticalQ.length > 0) {
+      const pickIdx = analyticalQ.findIndex((x) => x.subject !== lastSubject);
+      const idx = pickIdx >= 0 ? pickIdx : 0;
+      const tp = analyticalQ.splice(idx, 1)[0];
+      const mins = Math.min(60, Math.max(45, Math.round(tp.estHours * 20)));
+      push(d, tp.subject, tp.title, mins, 'STUDY', tp.id, null, null, [...tp.subtopics]);
+      scheduledTopicIds.push(tp.id);
+      queueRevisions(d, tp);
+      usedAcq += mins;
+      lastSubject = tp.subject;
+    }
+
+    // 3. Interleaved DECLARATIVE blocks second (J&K GK / English / Computers)
+    while (usedAcq + 45 <= acqBudget && declarativeQ.length > 0) {
+      const pickIdx = declarativeQ.findIndex((x) => x.subject !== lastSubject);
+      const idx = pickIdx >= 0 ? pickIdx : 0;
+      const tp = declarativeQ.splice(idx, 1)[0];
+      const mins = Math.min(60, Math.max(45, Math.round(tp.estHours * 20)));
+      push(d, tp.subject, tp.title, mins, 'STUDY', tp.id, null, null, [...tp.subtopics]);
+      scheduledTopicIds.push(tp.id);
+      queueRevisions(d, tp);
+      usedAcq += mins;
+      lastSubject = tp.subject;
+    }
+
+    // Fallback: if one queue is empty while the other still has items and budget remains
+    while (usedAcq + 45 <= acqBudget && (analyticalQ.length > 0 || declarativeQ.length > 0)) {
+      const pool = analyticalQ.length > 0 ? analyticalQ : declarativeQ;
+      const pickIdx = pool.findIndex((x) => x.subject !== lastSubject);
+      const idx = pickIdx >= 0 ? pickIdx : 0;
+      const tp = pool.splice(idx, 1)[0];
+      const mins = Math.min(60, Math.max(45, Math.round(tp.estHours * 20)));
+      push(d, tp.subject, tp.title, mins, 'STUDY', tp.id, null, null, [...tp.subtopics]);
+      scheduledTopicIds.push(tp.id);
+      queueRevisions(d, tp);
+      usedAcq += mins;
+      lastSubject = tp.subject;
+    }
+
+    totalAcqMins += usedAcq;
+
+    // 4. Retrieval / Spaced Revision (~35% daily budget: D+1, D+3, D+7, D+14)
+    let usedRet = 0;
+    const dueRevs = revDueByDay.get(d) ?? [];
+    for (const rv of dueRevs) {
+      if (usedRet + 20 > retBudget) break;
+      const revMins = rv.step === 1 ? 20 : 25;
+      push(
+        d,
+        rv.topic.subject,
+        `D+${rv.step} Recall: ${rv.topic.title}`,
+        revMins,
+        'REVISION',
+        rv.topic.id,
+        null,
+        rv.step,
+      );
+      usedRet += revMins;
+    }
+    // Always fill retrieval slot with active recall drill if no D+N reviews due yet
+    if (usedRet === 0 && generated.length > dayBlocksCountBefore) {
+      push(
+        d,
+        'Active Recall',
+        'Timed Retrieval Drill & Mistake Check',
+        Math.min(45, Math.max(25, retBudget)),
+        'REVISION',
+      );
+      usedRet += Math.min(45, Math.max(25, retBudget));
+    }
+    totalRetMins += usedRet;
+  }
+
+  const allBlocks = [...preserved, ...generated].sort((a, b) => a.day_index - b.day_index);
+  return {
+    blocks: allBlocks,
+    weights,
+    scheduledTopicIds,
+    suppressedMathsHeroCount,
+    mathsHeroClassesScheduled,
+    day1Preview: allBlocks.filter((b) => b.day_index === startDay),
+    acquisitionMinsAvg: activeDays > 0 ? Math.round(totalAcqMins / activeDays) : 0,
+    retrievalMinsAvg: activeDays > 0 ? Math.round(totalRetMins / activeDays) : 0,
   };
 }
