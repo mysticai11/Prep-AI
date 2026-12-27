@@ -1369,7 +1369,11 @@ export default function TodayScreen() {
       <TypingLabModal visible={showTypingLog} onClose={() => setShowTypingLog(false)} />
       <ExamSheetModal visible={showExamSheet} onClose={() => setShowExamSheet(false)} />
       <ProfileCockpitModal visible={showProfileCockpit} onClose={() => setShowProfileCockpit(false)} />
-      <MicroTargetSearchModal visible={showMicroTarget} onClose={() => setShowMicroTarget(false)} />
+      <MicroTargetSearchModal
+        visible={showMicroTarget}
+        onWriteOwn={() => setBlockEditor({ visible: true, mode: 'CREATE', block: null })}
+        onClose={() => setShowMicroTarget(false)}
+      />
     </SafeAreaView>
   );
 }

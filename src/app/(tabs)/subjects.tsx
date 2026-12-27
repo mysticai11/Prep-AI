@@ -186,8 +186,8 @@ export default function SyllabusScreen() {
           <Text style={[TYPE.screenTitle, { color: t.fg }]}>SYLLABUS</Text>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
             {isNursing
-              ? `SEM ${activeNursingSem} · ${doneAll}/${nonSkippedAll.length} UNITS DONE`
-              : `${doneAll}/${nonSkippedAll.length} DONE · ${subjects.length} SUBJECTS`}
+              ? `Sem ${activeNursingSem} · ${doneAll} of ${nonSkippedAll.length} units done`
+              : `${doneAll} of ${nonSkippedAll.length} done · ${subjects.length} subjects`}
           </Text>
         </View>
         <View style={styles.headerIcons}>
@@ -246,32 +246,9 @@ export default function SyllabusScreen() {
         </View>
       ) : null}
 
-      {!isVerified && !isNursing ? (
-        <Pressable
-          onPress={() => verifyAndLockWorkspace()}
-          style={[
-            styles.draftStrip,
-            {
-              backgroundColor: t.plane,
-              borderLeftColor: t.nowFill,
-              borderBottomColor: t.hairline,
-            },
-          ]}
-        >
-          <ShieldAlert size={15} strokeWidth={2} color={t.nowText} />
-          <Text style={[TYPE.label, { color: t.fg, flex: 1 }]}>
-            STARTER DRAFT · TAP TO LOCK
-          </Text>
-          <Text style={[TYPE.label, { color: t.actionText }]}>LOCK</Text>
-        </Pressable>
-      ) : null}
-
       {isNursing ? (
-        <ScrollView
-          horizontal
-          style={styles.semRibbonScroll}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[
+        <View
+          style={[
             styles.semRibbon,
             { borderBottomColor: t.hairline, backgroundColor: t.plane },
           ]}
@@ -296,13 +273,14 @@ export default function SyllabusScreen() {
                 ]}
               >
                 <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
+                  {active ? '• ' : ''}
                   {sem.shortLabel}
-                  {sem.semester === activeNursingSem ? ' •' : ''}
+                  {sem.semester === activeNursingSem ? ' ✓' : ''}
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       ) : null}
 
       {isNursing && viewingSemester !== activeNursingSem ? (
@@ -495,7 +473,7 @@ export default function SyllabusScreen() {
               <ShieldCheck size={18} strokeWidth={1.9} color={t.actionText} />
             )}
             <Text style={[TYPE.body, { color: t.fg }]}>
-              {isVerified ? 'Unlock as draft' : 'Lock & verify syllabus'}
+              {isVerified ? 'Mark syllabus as draft' : 'Mark syllabus as checked'}
             </Text>
           </Pressable>
         </View>
@@ -690,6 +668,7 @@ const styles = StyleSheet.create({
   },
   semRibbon: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
@@ -699,7 +678,7 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
     paddingHorizontal: 12,
-    minHeight: 40,
+    minHeight: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
   },

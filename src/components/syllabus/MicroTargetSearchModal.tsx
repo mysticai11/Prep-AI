@@ -65,11 +65,13 @@ export function MicroTargetSearchModal({
   visible,
   initialSubject = null,
   initialTopicId = null,
+  onWriteOwn,
   onClose,
 }: {
   visible: boolean;
   initialSubject?: string | null;
   initialTopicId?: string | null;
+  onWriteOwn?: () => void;
   onClose: () => void;
 }) {
   const t = useTokens();
@@ -408,6 +410,17 @@ export function MicroTargetSearchModal({
                 </Pressable>
               );
             })}
+            {onWriteOwn ? (
+              <View style={{ paddingTop: 16 }}>
+                <OutlineButton
+                  label="Write my own task"
+                  onPress={() => {
+                    resetAndClose();
+                    onWriteOwn();
+                  }}
+                />
+              </View>
+            ) : null}
           </ScrollView>
         ) : null}
 
