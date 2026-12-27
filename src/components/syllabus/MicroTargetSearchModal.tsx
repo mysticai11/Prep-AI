@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,10 +9,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import {
   ArrowLeft,
   ArrowRight,
+  Calendar,
   Check,
   ChevronDown,
   ChevronUp,
@@ -22,59 +22,77 @@ import {
 import * as Haptics from 'expo-haptics';
 import { OutlineButton, PrimaryButton } from '../primitives';
 import {
-  buildMicroTargetBlocks,
-  type SyllabusSearchHit,
-} from '../../core/syllabusSearchTarget';
+  formatFriendlyDate,
+  SimpleCalendarPicker,
+} from '../primitives/SimpleCalendarPicker';
 import {
-  isNursingWorkspaceProfile,
-  parseWorkspaceProfile,
-} from '../../core/onboarding/onboardingGuard';
+  buildPointStudyPlan,
+  type PlanPointItem,
+} from '../../core/studyPlanEngine';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
-import { parseStringList } from '../../core/trustAudit';
-import type { NursingSemesterNumber } from '../../seeds/nursing/incBscNursingCurriculum';
+import { computeTopicProgress, parseStringList } from '../../core/trustAudit';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 import type { StudyDate } from '../../types/schema';
 
-const DURATION_OPTIONS = [30, 45, 60, 90] as const;
-const SPREAD_OPTIONS = [1, 2, 3, 5, 7, 14] as const;
+const TIME_PER_POINT_OPTIONS = [10, 15, 20, 30, 45, 60] as const;
+const DATE_PRESETS = [
+  { label: 'Today', days: 0 },
+  { label: '3 days', days: 2 },
+  { label: '1 week', days: 6 },
+  { label: '2 weeks', days: 13 },
+  { label: '1 month', days: 29 },
+] as const;
+const WEEKDAY_CHIPS = [
+  { day: 1, label: 'M' },
+  { day: 2, label: 'T' },
+  { day: 3, label: 'W' },
+  { day: 4, label: 'T' },
+  { day: 5, label: 'F' },
+  { day: 6, label: 'S' },
+  { day: 0, label: 'S' },
+] as const;
 
+/**
+ * 3-Step "Add study" planner:
+ *  1 of 3  Which subjects?
+ *  2 of 3  Which units? (open any unit to pick single points; done points excluded unless revision toggled)
+ *  3 of 3  Finish by when? (presets + in-app calendar + weekdays + 10..60 min/point + load preview)
+ */
 export function MicroTargetSearchModal({
   visible,
+  initialSubject = null,
+  initialTopicId = null,
   onClose,
 }: {
   visible: boolean;
+  initialSubject?: string | null;
+  initialTopicId?: string | null;
   onClose: () => void;
 }) {
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
-  const workspaces = useExamStore((s) => s.workspaces);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const todayDayIndex = useExamStore((s) => s.todayDayIndex);
-  const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
-  const createMicroTargetFromSearch = useExamStore((s) => s.createMicroTargetFromSearch);
-  const createExamMilestone = useExamStore((s) => s.createExamMilestone);
+  const createStudyPlan = useExamStore((s) => s.createStudyPlan);
 
-  const [step, setStep] = useState<1 | 2>(1);
+  const todayIso = getLogicalStudyDate(Date.now()) as StudyDate;
+
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [selectedSubjects, setSelectedSubjects] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
-  const [expandedTopicIds, setExpandedTopicIds] = useState<Record<string, boolean>>({});
-  const [selectedMap, setSelectedMap] = useState<Record<string, SyllabusSearchHit>>({});
-  const [minsPerItem, setMinsPerItem] = useState<number>(45);
-  const [spreadDays, setSpreadDays] = useState<number>(1);
-  const [saveAsTest, setSaveAsTest] = useState(false);
-  const [testTitle, setTestTitle] = useState('');
+  const [expandedUnitIds, setExpandedUnitIds] = useState<Record<string, boolean>>({});
+  const [pickedPointsMap, setPickedPointsMap] = useState<Record<string, PlanPointItem>>({});
+  const [includeDoneAsRevision, setIncludeDoneAsRevision] = useState(false);
 
-  const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
-  const wsProfile = useMemo(
-    () => parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
-    [ws?.profile_json, ws?.typing_benchmark_wpm],
-  );
-  const isNursing = isNursingWorkspaceProfile(wsProfile);
-  const activeNursingSem = (wsProfile.nursingSemester ?? 3) as NursingSemesterNumber;
+  const [planName, setPlanName] = useState('');
+  const [targetDateIso, setTargetDateIso] = useState<string>(addDays(todayIso, 6));
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [studyWeekdays, setStudyWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
+  const [minsPerPoint, setMinsPerPoint] = useState<number>(15);
 
   const activeTopics = useMemo(() => {
     const linked = new Set(
@@ -87,461 +105,531 @@ export function MicroTargetSearchModal({
       .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
   }, [canonicalTopics, workspaceTopics, activeWorkspaceId]);
 
-  const subjects = useMemo(() => {
-    const set = new Set<string>();
-    for (const tp of activeTopics) set.add(tp.subject);
-    return ['ALL', ...Array.from(set)];
+  const subjectSummaries = useMemo(() => {
+    const map = new Map<string, { subject: string; totalUnits: number; remainingUnits: number }>();
+    for (const tp of activeTopics) {
+      const entry = map.get(tp.subject) ?? {
+        subject: tp.subject,
+        totalUnits: 0,
+        remainingUnits: 0,
+      };
+      entry.totalUnits += 1;
+      if (!computeTopicProgress(tp).isStrictlyDone) entry.remainingUnits += 1;
+      map.set(tp.subject, entry);
+    }
+    return Array.from(map.values());
   }, [activeTopics]);
 
-  const filteredTopics = useMemo(() => {
+  // Apply initialSubject / initialTopicId pre-selection when opened from Syllabus "Plan these"
+  useEffect(() => {
+    if (!visible) return;
+    setQuery('');
+    setShowCalendar(false);
+    setIncludeDoneAsRevision(false);
+    setTargetDateIso(addDays(todayIso, 6));
+    setStudyWeekdays([1, 2, 3, 4, 5, 6, 0]);
+    setMinsPerPoint(15);
+
+    if (initialTopicId) {
+      const tp = activeTopics.find((x) => x.id === initialTopicId);
+      if (tp) {
+        const allSubs = parseStringList(tp.subtopics_json);
+        const doneSet = new Set(parseStringList(tp.subtopics_done_json));
+        const rem = allSubs.filter((s) => !doneSet.has(s));
+        const pts = rem.length > 0 ? rem : allSubs;
+        const map: Record<string, PlanPointItem> = {};
+        pts.forEach((pt) => {
+          map[`${tp.id}::${pt}`] = {
+            topicId: tp.id,
+            subject: tp.subject,
+            unitTitle: tp.title,
+            point: pt,
+          };
+        });
+        setSelectedSubjects({ [tp.subject]: true });
+        setExpandedUnitIds({ [tp.id]: true });
+        setPickedPointsMap(map);
+        setPlanName(`${tp.subject} — ${tp.title.replace(/^Unit \d+\s*[—-]\s*/i, '').slice(0, 32)}`);
+        setStep(2);
+        return;
+      }
+    }
+
+    if (initialSubject) {
+      setSelectedSubjects({ [initialSubject]: true });
+      setExpandedUnitIds({});
+      setPickedPointsMap({});
+      setPlanName(`${initialSubject} Plan`);
+      setStep(2);
+      return;
+    }
+
+    setSelectedSubjects({});
+    setExpandedUnitIds({});
+    setPickedPointsMap({});
+    setPlanName('');
+    setStep(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, initialSubject, initialTopicId]);
+
+  const chosenSubjectsList = useMemo(
+    () => Object.keys(selectedSubjects).filter((k) => selectedSubjects[k]),
+    [selectedSubjects],
+  );
+
+  const step2Units = useMemo(() => {
     const q = query.trim().toLowerCase();
     const tokens = q.length > 0 ? q.split(/\s+/).filter(Boolean) : [];
     return activeTopics.filter((tp) => {
-      if (subjectFilter !== 'ALL' && tp.subject !== subjectFilter) return false;
+      if (chosenSubjectsList.length > 0 && !selectedSubjects[tp.subject]) return false;
       if (tokens.length === 0) return true;
-      const subs = parseStringList(tp.subtopics_json).join(' ');
-      const hay = `${tp.subject} ${tp.title} ${subs}`.toLowerCase();
+      const hay = `${tp.subject} ${tp.title} ${parseStringList(tp.subtopics_json).join(' ')}`.toLowerCase();
       return tokens.every((tk) => hay.includes(tk));
     });
-  }, [activeTopics, subjectFilter, query]);
+  }, [activeTopics, chosenSubjectsList.length, selectedSubjects, query]);
 
-  const selectedList = useMemo(() => Object.values(selectedMap), [selectedMap]);
-  const unitCount = selectedList.filter((x) => x.kind === 'TOPIC').length;
-  const subCount = selectedList.filter((x) => x.kind === 'SUBTOPIC').length;
+  const selectedPointsList = useMemo(() => Object.values(pickedPointsMap), [pickedPointsMap]);
 
-  const previewBlocks = useMemo(
+  const planPreview = useMemo(
     () =>
-      buildMicroTargetBlocks({
-        selections: selectedList,
+      buildPointStudyPlan({
+        items: selectedPointsList,
+        startDateIso: todayIso,
+        targetDateIso,
         startDayIndex: todayDayIndex,
-        spreadDays,
-        minsPerItem,
+        studyWeekdays,
+        minsPerPoint,
       }),
-    [selectedList, todayDayIndex, spreadDays, minsPerItem],
+    [selectedPointsList, todayIso, targetDateIso, todayDayIndex, studyWeekdays, minsPerPoint],
   );
 
-  const previewByDay = useMemo(() => {
-    const map = new Map<number, typeof previewBlocks>();
-    for (const b of previewBlocks) {
-      const arr = map.get(b.dayIndex) ?? [];
-      arr.push(b);
-      map.set(b.dayIndex, arr);
-    }
-    return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
-  }, [previewBlocks]);
-
-  const toggleWholeUnit = (tp: (typeof activeTopics)[number]) => {
-    Haptics.selectionAsync().catch(() => undefined);
-    const key = `t_${tp.id}`;
-    const subs = parseStringList(tp.subtopics_json);
-    const doneSubs = parseStringList(tp.subtopics_done_json);
-    const isDone = subs.length > 0 ? doneSubs.length >= subs.length : tp.mastery_status === 'SOLID';
-    setSelectedMap((prev) => {
-      const next = { ...prev };
-      if (next[key]) {
-        delete next[key];
-      } else {
-        // Clear individual subtopics of this unit if whole unit is ticked
-        for (const k of Object.keys(next)) {
-          if (k.startsWith(`s_${tp.id}_`)) delete next[k];
-        }
-        const remainingSubtopics = subs.filter((s) => !doneSubs.includes(s));
-        next[key] = {
-          key,
-          kind: 'TOPIC',
-          topicId: tp.id,
-          subject: tp.subject,
-          topicTitle: tp.title,
-          remainingSubtopics: remainingSubtopics.length > 0 ? remainingSubtopics : subs,
-          isDone,
-          estHours: tp.est_hours,
-        };
-      }
-      return next;
-    });
-  };
-
-  const toggleSubtopic = (
-    tp: (typeof activeTopics)[number],
-    sub: string,
-    subIdx: number,
-  ) => {
-    Haptics.selectionAsync().catch(() => undefined);
-    const key = `s_${tp.id}_${subIdx}`;
-    const doneSubs = new Set(parseStringList(tp.subtopics_done_json));
-    setSelectedMap((prev) => {
-      const next = { ...prev };
-      // If whole unit was checked, uncheck it so only selected subtopics remain
-      delete next[`t_${tp.id}`];
-      if (next[key]) {
-        delete next[key];
-      } else {
-        next[key] = {
-          key,
-          kind: 'SUBTOPIC',
-          topicId: tp.id,
-          subject: tp.subject,
-          topicTitle: tp.title,
-          subtopic: sub,
-          isDone: doneSubs.has(sub),
-          estHours: Math.max(0.5, Math.round((tp.est_hours / Math.max(1, parseStringList(tp.subtopics_json).length)) * 10) / 10),
-        };
-      }
-      return next;
-    });
-  };
-
-  const resetAll = () => {
+  const resetAndClose = () => {
     setStep(1);
+    setPickedPointsMap({});
+    setSelectedSubjects({});
     setQuery('');
-    setSubjectFilter('ALL');
-    setSelectedMap({});
-    setSpreadDays(1);
-    setMinsPerItem(45);
-    setSaveAsTest(false);
-    setTestTitle('');
+    onClose();
   };
 
   const requestClose = () => {
-    if (selectedList.length > 0) {
+    if (selectedPointsList.length > 0) {
       showKuonAlert(
-        'Discard selection?',
-        `You have ${selectedList.length} item${selectedList.length === 1 ? '' : 's'} selected.`,
+        'Discard this plan?',
+        `You have ${selectedPointsList.length} point${selectedPointsList.length === 1 ? '' : 's'} selected.`,
         [
           { text: 'Keep editing', style: 'cancel' },
-          {
-            text: 'Discard',
-            style: 'destructive',
-            onPress: () => {
-              resetAll();
-              onClose();
-            },
-          },
+          { text: 'Discard', style: 'destructive', onPress: resetAndClose },
         ],
       );
       return;
     }
-    resetAll();
-    onClose();
+    resetAndClose();
   };
 
-  const handleCreateSchedule = () => {
-    if (selectedList.length === 0) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+  const getEligiblePointsForUnit = (tp: (typeof activeTopics)[number]): string[] => {
+    const allSubs = parseStringList(tp.subtopics_json);
+    if (allSubs.length === 0) return [tp.title];
+    if (includeDoneAsRevision) return allSubs;
+    const doneSet = new Set(parseStringList(tp.subtopics_done_json));
+    return allSubs.filter((p) => !doneSet.has(p));
+  };
 
-    const addedCount = createMicroTargetFromSearch({
-      selections: selectedList,
-      spreadDays,
-      minsPerItem,
+  const toggleUnitSelection = (tp: (typeof activeTopics)[number]) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    const pts = getEligiblePointsForUnit(tp);
+    if (pts.length === 0) return;
+    setPickedPointsMap((prev) => {
+      const next = { ...prev };
+      const allIn = pts.every((p) => Boolean(next[`${tp.id}::${p}`]));
+      if (allIn) {
+        for (const p of pts) delete next[`${tp.id}::${p}`];
+      } else {
+        for (const p of pts) {
+          next[`${tp.id}::${p}`] = {
+            topicId: tp.id,
+            subject: tp.subject,
+            unitTitle: tp.title,
+            point: p,
+          };
+        }
+      }
+      return next;
     });
-
-    if (saveAsTest && isNursing) {
-      const todayIso = getLogicalStudyDate(Date.now()) as StudyDate;
-      const examDate = addDays(todayIso, Math.max(1, spreadDays));
-      const uniqueTopicIds = Array.from(new Set(selectedList.map((s) => s.topicId)));
-      createExamMilestone({
-        title: testTitle.trim() || `Study Target (${spreadDays}d)`,
-        kind: spreadDays <= 2 ? 'CLASS_TEST' : 'PRE_SEM',
-        examDate,
-        unitTopicIds: uniqueTopicIds,
-        dailyMins: minsPerItem * Math.max(1, Math.ceil(selectedList.length / spreadDays)),
-        semester: activeNursingSem,
-      });
-    }
-
-    const goToday = spreadDays <= 1;
-    resetAll();
-    onClose();
-
-    showKuonAlert(
-      'Schedule created',
-      `Added ${addedCount} study block${addedCount === 1 ? '' : 's'} ${goToday ? 'to Today' : `across ${spreadDays} days`}.`,
-      [
-        { text: 'Stay here', style: 'cancel' },
-        {
-          text: goToday ? 'Open Today' : 'Open Plan',
-          onPress: () => {
-            if (goToday) {
-              setSelectedDayIndex(todayDayIndex);
-              router.push('/');
-            } else {
-              router.push('/(tabs)/plan');
-            }
-          },
-        },
-      ],
-    );
   };
 
-  const summaryParts: string[] = [];
-  if (unitCount > 0) summaryParts.push(`${unitCount} unit${unitCount === 1 ? '' : 's'}`);
-  if (subCount > 0) summaryParts.push(`${subCount} subtopic${subCount === 1 ? '' : 's'}`);
-  const selectionSummary =
-    summaryParts.length > 0 ? summaryParts.join(' + ') : 'Nothing selected yet';
+  const toggleSinglePoint = (tp: (typeof activeTopics)[number], pt: string) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    const key = `${tp.id}::${pt}`;
+    setPickedPointsMap((prev) => {
+      const next = { ...prev };
+      if (next[key]) delete next[key];
+      else {
+        next[key] = {
+          topicId: tp.id,
+          subject: tp.subject,
+          unitTitle: tp.title,
+          point: pt,
+        };
+      }
+      return next;
+    });
+  };
+
+  const toggleSubjectAll = (sub: string) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    const units = step2Units.filter((u) => u.subject === sub);
+    const allEligible = units.flatMap((u) =>
+      getEligiblePointsForUnit(u).map((pt) => ({ u, pt })),
+    );
+    setPickedPointsMap((prev) => {
+      const next = { ...prev };
+      const allChecked =
+        allEligible.length > 0 &&
+        allEligible.every(({ u, pt }) => Boolean(next[`${u.id}::${pt}`]));
+      if (allChecked) {
+        for (const { u, pt } of allEligible) delete next[`${u.id}::${pt}`];
+      } else {
+        for (const { u, pt } of allEligible) {
+          next[`${u.id}::${pt}`] = {
+            topicId: u.id,
+            subject: u.subject,
+            unitTitle: u.title,
+            point: pt,
+          };
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleWeekday = (wd: number) => {
+    Haptics.selectionAsync().catch(() => undefined);
+    setStudyWeekdays((prev) => {
+      if (prev.includes(wd)) {
+        if (prev.length === 1) return prev; // keep at least 1 study day
+        return prev.filter((x) => x !== wd);
+      }
+      return [...prev, wd];
+    });
+  };
+
+  const handleCreate = () => {
+    if (selectedPointsList.length === 0) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    const defaultName =
+      chosenSubjectsList.length === 1
+        ? `${chosenSubjectsList[0]} Plan`
+        : `${chosenSubjectsList.length || 1} Subjects Plan`;
+    createStudyPlan({
+      name: planName.trim() || defaultName,
+      targetDateIso,
+      studyWeekdays,
+      minsPerPoint,
+      points: selectedPointsList,
+    });
+    // Single clean toast (handled inside createStudyPlan), no duplicate alert!
+    resetAndClose();
+  };
+
+  const stepHeader =
+    step === 1
+      ? 'Which subjects?'
+      : step === 2
+        ? 'Which units?'
+        : 'Finish by when?';
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={requestClose}>
-      <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
+      <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top', 'bottom']}>
         {/* Header */}
         <View style={[styles.header, { borderBottomColor: t.hairline }]}>
-          {step === 2 ? (
-            <Pressable
-              onPress={() => setStep(1)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Back to topic selection"
-              style={styles.iconBtn}
-            >
+          <Pressable
+            onPress={() => {
+              if (step > 1) setStep((step - 1) as 1 | 2);
+              else requestClose();
+            }}
+            accessibilityLabel={step > 1 ? 'Previous step' : 'Close Add study'}
+            style={styles.iconHit}
+          >
+            {step > 1 ? (
               <ArrowLeft size={22} strokeWidth={2} color={t.fg} />
+            ) : (
+              <X size={22} strokeWidth={2} color={t.fg} />
+            )}
+          </Pressable>
+          <View style={styles.flex1}>
+            <Text style={[TYPE.label, { color: t.actionText }]}>{step} OF 3</Text>
+            <Text style={[styles.title, { color: t.fg }]}>{stepHeader}</Text>
+          </View>
+          {step > 1 ? (
+            <Pressable
+              onPress={requestClose}
+              accessibilityLabel="Close Add study"
+              style={styles.iconHit}
+            >
+              <X size={20} strokeWidth={2} color={t.inkMuted} />
             </Pressable>
           ) : null}
-          <View style={styles.flex1}>
-            <Text style={[TYPE.screenTitle, { color: t.fg }]}>
-              {step === 1 ? 'PLAN STUDY' : 'SET DAYS'}
-            </Text>
-            <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
-              {step === 1
-                ? 'STEP 1 OF 2 · PICK UNITS OR HALF-UNITS'
-                : `STEP 2 OF 2 · ${selectionSummary.toUpperCase()}`}
-            </Text>
-          </View>
-          <Pressable
-            onPress={requestClose}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Close study planner"
-            style={styles.iconBtn}
-          >
-            <X size={22} strokeWidth={2} color={t.fg} />
-          </Pressable>
         </View>
 
+        {/* STEP 1: Which subjects? */}
         {step === 1 ? (
-          <>
-            {/* Search Input */}
-            <View style={[styles.searchWrap, { borderBottomColor: t.hairline }]}>
-              <Search size={18} strokeWidth={2} color={t.inkMuted} />
+          <ScrollView contentContainerStyle={styles.body}>
+            {subjectSummaries.map((s) => {
+              const on = Boolean(selectedSubjects[s.subject]);
+              return (
+                <Pressable
+                  key={s.subject}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => undefined);
+                    setSelectedSubjects((prev) => ({ ...prev, [s.subject]: !prev[s.subject] }));
+                  }}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  style={[styles.checkRow, { borderBottomColor: t.hairline }]}
+                >
+                  <View
+                    style={[
+                      styles.checkBox,
+                      {
+                        borderColor: on ? t.actionFill : t.controlOutline,
+                        backgroundColor: on ? t.actionFill : 'transparent',
+                      },
+                    ]}
+                  >
+                    {on ? <Check size={14} strokeWidth={2.8} color={t.onFill} /> : null}
+                  </View>
+                  <View style={styles.flex1}>
+                    <Text style={[styles.rowTitle, { color: t.fg }]}>{s.subject}</Text>
+                    <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                      {s.remainingUnits} unit{s.remainingUnits === 1 ? '' : 's'} left
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
+        {/* STEP 2: Which units & points? */}
+        {step === 2 ? (
+          <View style={styles.flex1}>
+            <View style={[styles.searchBar, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+              <Search size={16} strokeWidth={2} color={t.inkMuted} />
               <TextInput
                 value={query}
                 onChangeText={setQuery}
-                returnKeyType="search"
-                placeholder="Search unit, topic, or subtopic..."
+                placeholder="Search units or points..."
                 placeholderTextColor={t.inkMuted}
+                accessibilityLabel="Search units or points"
                 style={[styles.searchInput, { color: t.fg }]}
               />
               {query.length > 0 ? (
-                <Pressable
-                  onPress={() => setQuery('')}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear search"
-                >
-                  <X size={18} strokeWidth={2} color={t.inkMuted} />
+                <Pressable onPress={() => setQuery('')} accessibilityLabel="Clear search" hitSlop={8}>
+                  <X size={16} strokeWidth={2} color={t.inkMuted} />
                 </Pressable>
               ) : null}
             </View>
 
-            {/* Subject Filter Chips */}
-            <ScrollView
-              horizontal
-              style={{ flexGrow: 0, flexShrink: 0 }}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={[styles.filterRow, { borderBottomColor: t.hairline }]}
+            <Pressable
+              onPress={() => setIncludeDoneAsRevision((v) => !v)}
+              style={[styles.revToggleRow, { borderBottomColor: t.hairline }]}
             >
-              {subjects.map((sub) => {
-                const active = subjectFilter === sub;
-                return (
-                  <Pressable
-                    key={sub}
-                    onPress={() => setSubjectFilter(sub)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[
-                      styles.chip,
-                      {
-                        borderColor: active ? t.actionFill : t.controlOutline,
-                        backgroundColor: active ? t.actionFill : t.bg,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
-                      {sub === 'ALL' ? 'All subjects' : sub}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+              <View
+                style={[
+                  styles.smallCheck,
+                  {
+                    borderColor: includeDoneAsRevision ? t.actionFill : t.controlOutline,
+                    backgroundColor: includeDoneAsRevision ? t.actionFill : 'transparent',
+                  },
+                ]}
+              >
+                {includeDoneAsRevision ? <Check size={12} strokeWidth={2.8} color={t.onFill} /> : null}
+              </View>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                Include done points as revision
+              </Text>
+            </Pressable>
 
-            {/* Units & Expandable Subtopics List */}
-            <ScrollView style={styles.flex1} contentContainerStyle={styles.list}>
-              {filteredTopics.length === 0 ? (
-                <View style={styles.empty}>
-                  <Text style={[TYPE.body, { color: t.fg }]}>No matching units found</Text>
-                  <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4, marginBottom: 14 }]}>
-                    Try another keyword or clear your search filter.
+            <ScrollView contentContainerStyle={styles.body}>
+              {step2Units.length === 0 ? (
+                <View style={styles.emptyWrap}>
+                  <Text style={[TYPE.bodyMuted, { color: t.inkMuted }]}>
+                    No units match "{query}".
                   </Text>
                   <OutlineButton
                     label="Clear search"
-                    onPress={() => {
-                      setQuery('');
-                      setSubjectFilter('ALL');
-                    }}
+                    height={44}
+                    onPress={() => setQuery('')}
                   />
                 </View>
               ) : (
-                filteredTopics.map((tp) => {
-                  const subs = parseStringList(tp.subtopics_json);
-                  const wholeChecked = Boolean(selectedMap[`t_${tp.id}`]);
-                  const pickedSubsCount = subs.filter((_, idx) =>
-                    Boolean(selectedMap[`s_${tp.id}_${idx}`]),
-                  ).length;
-                  const isOpen =
-                    Boolean(expandedTopicIds[tp.id]) ||
-                    (query.trim().length > 0 && subs.length > 0);
-
+                Array.from(new Set(step2Units.map((u) => u.subject))).map((sub) => {
+                  const units = step2Units.filter((u) => u.subject === sub);
                   return (
-                    <View
-                      key={tp.id}
-                      style={[
-                        styles.unitBlock,
-                        {
-                          borderBottomColor: t.hairline,
-                          backgroundColor: wholeChecked ? t.plane : t.bg,
-                        },
-                      ]}
-                    >
-                      <View style={styles.unitHeader}>
-                        <Pressable
-                          onPress={() => toggleWholeUnit(tp)}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked: wholeChecked }}
-                          accessibilityLabel={`Select full ${tp.title}`}
-                          style={styles.unitMainTap}
-                        >
-                          <View
-                            style={[
-                              styles.checkSq,
-                              {
-                                borderColor: wholeChecked
-                                  ? t.actionFill
-                                  : pickedSubsCount > 0
-                                    ? t.nowFill
-                                    : t.controlOutline,
-                                backgroundColor: wholeChecked
-                                  ? t.actionFill
-                                  : 'transparent',
-                              },
-                            ]}
-                          >
-                            {wholeChecked ? (
-                              <Check size={13} strokeWidth={2.8} color={t.onFill} />
-                            ) : pickedSubsCount > 0 ? (
-                              <View style={[styles.partialDot, { backgroundColor: t.nowFill }]} />
-                            ) : null}
-                          </View>
-                          <View style={styles.flex1}>
-                            <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10.5 }]}>
-                              {tp.subject}
-                              {pickedSubsCount > 0 && !wholeChecked
-                                ? ` · ${pickedSubsCount}/${subs.length} picked`
-                                : ''}
-                            </Text>
-                            <Text style={[TYPE.body, { color: t.fg, marginTop: 2 }]}>
-                              {tp.title}
-                            </Text>
-                          </View>
+                    <View key={sub}>
+                      <View style={[styles.subGroupHead, { backgroundColor: t.plane, borderBottomColor: t.hairline }]}>
+                        <Text style={[TYPE.label, { color: t.actionText, flex: 1 }]}>
+                          {sub.toUpperCase()}
+                        </Text>
+                        <Pressable onPress={() => toggleSubjectAll(sub)} hitSlop={8}>
+                          <Text style={[TYPE.label, { color: t.fg }]}>ALL</Text>
                         </Pressable>
-
-                        {subs.length > 0 ? (
-                          <Pressable
-                            onPress={() =>
-                              setExpandedTopicIds((prev) => ({
-                                ...prev,
-                                [tp.id]: !prev[tp.id],
-                              }))
-                            }
-                            accessibilityRole="button"
-                            accessibilityLabel={`${isOpen ? 'Collapse' : 'Expand'} subtopics for ${tp.title}`}
-                            style={[styles.expandBtn, { borderColor: t.hairline }]}
-                          >
-                            <Text style={[TYPE.label, { color: t.actionText, fontSize: 10 }]}>
-                              {subs.length}
-                            </Text>
-                            {isOpen ? (
-                              <ChevronUp size={15} strokeWidth={2.2} color={t.actionText} />
-                            ) : (
-                              <ChevronDown size={15} strokeWidth={2.2} color={t.actionText} />
-                            )}
-                          </Pressable>
-                        ) : null}
                       </View>
+                      {units.map((tp) => {
+                        const allSubs = parseStringList(tp.subtopics_json);
+                        const doneSet = new Set(parseStringList(tp.subtopics_done_json));
+                        const eligible = getEligiblePointsForUnit(tp);
+                        const pickedCount = eligible.filter((p) =>
+                          Boolean(pickedPointsMap[`${tp.id}::${p}`]),
+                        ).length;
+                        const allPicked = eligible.length > 0 && pickedCount === eligible.length;
+                        const expanded = Boolean(expandedUnitIds[tp.id]);
 
-                      {isOpen && subs.length > 0 ? (
-                        <View style={[styles.subList, { backgroundColor: t.plane }]}>
-                          {subs.map((sub, idx) => {
-                            const subChecked =
-                              wholeChecked || Boolean(selectedMap[`s_${tp.id}_${idx}`]);
-                            return (
+                        return (
+                          <View key={tp.id} style={[styles.unitWrap, { borderBottomColor: t.hairline }]}>
+                            <View style={styles.unitRow}>
                               <Pressable
-                                key={`${tp.id}_${idx}`}
-                                onPress={() => toggleSubtopic(tp, sub, idx)}
+                                onPress={() => toggleUnitSelection(tp)}
                                 accessibilityRole="checkbox"
-                                accessibilityState={{ checked: subChecked }}
-                                style={[styles.subRow, { borderTopColor: t.hairline }]}
+                                accessibilityState={{ checked: allPicked }}
+                                style={styles.unitCheckHit}
                               >
                                 <View
                                   style={[
-                                    styles.checkSqSmall,
+                                    styles.checkBox,
                                     {
-                                      borderColor: subChecked ? t.nowFill : t.controlOutline,
-                                      backgroundColor: subChecked ? t.nowFill : 'transparent',
+                                      borderColor:
+                                        pickedCount > 0 ? t.actionFill : t.controlOutline,
+                                      backgroundColor: allPicked
+                                        ? t.actionFill
+                                        : pickedCount > 0
+                                          ? t.plane
+                                          : 'transparent',
                                     },
                                   ]}
                                 >
-                                  {subChecked ? (
-                                    <Check size={11} strokeWidth={2.8} color={t.onFill} />
+                                  {allPicked ? (
+                                    <Check size={14} strokeWidth={2.8} color={t.onFill} />
+                                  ) : pickedCount > 0 ? (
+                                    <View style={[styles.partialDot, { backgroundColor: t.actionFill }]} />
                                   ) : null}
                                 </View>
-                                <Text style={[TYPE.meta, { color: t.fg, flex: 1 }]}>
-                                  {sub}
-                                </Text>
                               </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : null}
+
+                              <Pressable
+                                onPress={() =>
+                                  setExpandedUnitIds((prev) => ({
+                                    ...prev,
+                                    [tp.id]: !prev[tp.id],
+                                  }))
+                                }
+                                style={styles.unitBodyHit}
+                              >
+                                <View style={styles.flex1}>
+                                  <Text style={[styles.rowTitle, { color: t.fg }]}>
+                                    {tp.title}
+                                  </Text>
+                                  <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                                    {eligible.length} point{eligible.length === 1 ? '' : 's'}
+                                    {pickedCount > 0 ? ` · ${pickedCount} picked` : ''}
+                                  </Text>
+                                </View>
+                                {allSubs.length > 0 ? (
+                                  expanded ? (
+                                    <ChevronUp size={18} strokeWidth={2} color={t.inkMuted} />
+                                  ) : (
+                                    <ChevronDown size={18} strokeWidth={2} color={t.inkMuted} />
+                                  )
+                                ) : null}
+                              </Pressable>
+                            </View>
+
+                            {expanded && allSubs.length > 0 ? (
+                              <View style={styles.pointsWrap}>
+                                {allSubs.map((pt, idx) => {
+                                  const isDone = doneSet.has(pt);
+                                  const disabled = isDone && !includeDoneAsRevision;
+                                  const on = Boolean(pickedPointsMap[`${tp.id}::${pt}`]);
+                                  return (
+                                    <Pressable
+                                      key={`${tp.id}_${idx}`}
+                                      disabled={disabled}
+                                      onPress={() => toggleSinglePoint(tp, pt)}
+                                      style={[styles.pointRow, { opacity: disabled ? 0.5 : 1 }]}
+                                    >
+                                      <View
+                                        style={[
+                                          styles.smallCheck,
+                                          {
+                                            borderColor: on ? t.actionFill : t.controlOutline,
+                                            backgroundColor: on ? t.actionFill : 'transparent',
+                                          },
+                                        ]}
+                                      >
+                                        {on ? (
+                                          <Check size={11} strokeWidth={2.8} color={t.onFill} />
+                                        ) : null}
+                                      </View>
+                                      <Text
+                                        style={[
+                                          styles.pointText,
+                                          {
+                                            color: isDone ? t.inkMuted : t.fg,
+                                            textDecorationLine: isDone ? 'line-through' : 'none',
+                                          },
+                                        ]}
+                                      >
+                                        {pt}
+                                        {isDone ? ' (done)' : ''}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                            ) : null}
+                          </View>
+                        );
+                      })}
                     </View>
                   );
                 })
               )}
             </ScrollView>
+          </View>
+        ) : null}
 
-            {/* Step 1 Sticky Footer */}
-            <View style={[styles.dock, { backgroundColor: t.plane, borderTopColor: t.fg }]}>
-              <Text style={[TYPE.label, { color: t.fg }]}>{selectionSummary}</Text>
-              <PrimaryButton
-                label="Next: Choose Days"
-                disabled={selectedList.length === 0}
-                icon={<ArrowRight size={17} strokeWidth={2.2} color={t.onFill} />}
-                onPress={() => setStep(2)}
+        {/* STEP 3: Finish by when? */}
+        {step === 3 ? (
+          <ScrollView contentContainerStyle={styles.step3Body} keyboardShouldPersistTaps="handled">
+            <View style={styles.field}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>PLAN NAME</Text>
+              <TextInput
+                value={planName}
+                onChangeText={setPlanName}
+                placeholder="e.g. Pharma before sessional"
+                placeholderTextColor={t.inkMuted}
+                accessibilityLabel="Plan name"
+                style={[
+                  styles.input,
+                  { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                ]}
               />
             </View>
-          </>
-        ) : (
-          <>
-            <ScrollView style={styles.flex1} contentContainerStyle={styles.step2Body}>
-              <Text style={[TYPE.label, { color: t.inkMuted }]}>
-                HOW MANY DAYS TO SPREAD THIS?
-              </Text>
-              <View style={styles.chipWrap}>
-                {SPREAD_OPTIONS.map((d) => {
-                  const active = spreadDays === d;
+
+            <View style={styles.field}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>TARGET DATE</Text>
+              <View style={styles.chipRow}>
+                {DATE_PRESETS.map((p) => {
+                  const iso = addDays(todayIso, p.days);
+                  const active = !showCalendar && targetDateIso === iso;
                   return (
                     <Pressable
-                      key={d}
-                      onPress={() => setSpreadDays(d)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
+                      key={p.label}
+                      onPress={() => {
+                        setShowCalendar(false);
+                        setTargetDateIso(iso);
+                      }}
                       style={[
                         styles.chip,
                         {
@@ -551,120 +639,167 @@ export function MicroTargetSearchModal({
                       ]}
                     >
                       <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
-                        {d === 1 ? 'Today (1d)' : `${d} days`}
+                        {p.label}
                       </Text>
                     </Pressable>
                   );
                 })}
+                <Pressable
+                  onPress={() => setShowCalendar((v) => !v)}
+                  style={[
+                    styles.chip,
+                    {
+                      borderColor: showCalendar ? t.actionFill : t.controlOutline,
+                      backgroundColor: showCalendar ? t.actionFill : t.bg,
+                      flexDirection: 'row',
+                      gap: 5,
+                    },
+                  ]}
+                >
+                  <Calendar size={13} strokeWidth={2} color={showCalendar ? t.onFill : t.fg} />
+                  <Text style={[TYPE.label, { color: showCalendar ? t.onFill : t.fg }]}>
+                    Pick a date
+                  </Text>
+                </Pressable>
               </View>
-
-              <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 18 }]}>
-                TIME PER ITEM
+              {showCalendar ? (
+                <SimpleCalendarPicker
+                  selectedDate={targetDateIso}
+                  minDate={todayIso}
+                  onSelectDate={(iso) => {
+                    setTargetDateIso(iso);
+                    setShowCalendar(false);
+                  }}
+                />
+              ) : null}
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
+                Finish by {formatFriendlyDate(targetDateIso)}
               </Text>
-              <View style={styles.chipWrap}>
-                {DURATION_OPTIONS.map((m) => {
-                  const active = minsPerItem === m;
+            </View>
+
+            <View style={styles.field}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>STUDY DAYS</Text>
+              <View style={styles.weekdayRow}>
+                {WEEKDAY_CHIPS.map((w) => {
+                  const active = studyWeekdays.includes(w.day);
                   return (
                     <Pressable
-                      key={m}
-                      onPress={() => setMinsPerItem(m)}
+                      key={`${w.day}_${w.label}`}
+                      onPress={() => toggleWeekday(w.day)}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
                       style={[
-                        styles.chip,
+                        styles.weekdayBtn,
                         {
-                          borderColor: active ? t.nowFill : t.controlOutline,
-                          backgroundColor: active ? t.nowFill : t.bg,
+                          borderColor: active ? t.actionFill : t.controlOutline,
+                          backgroundColor: active ? t.actionFill : t.bg,
                         },
                       ]}
                     >
                       <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
-                        {m} min
+                        {w.label}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
+            </View>
 
-              {isNursing ? (
-                <View style={[styles.testToggleBox, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-                  <Pressable
-                    onPress={() => setSaveAsTest((v) => !v)}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: saveAsTest }}
-                    style={styles.testToggleRow}
-                  >
-                    <View
+            <View style={styles.field}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>TIME PER POINT</Text>
+              <View style={styles.chipRow}>
+                {TIME_PER_POINT_OPTIONS.map((m) => {
+                  const active = minsPerPoint === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => setMinsPerPoint(m)}
                       style={[
-                        styles.checkSq,
+                        styles.chip,
                         {
-                          borderColor: saveAsTest ? t.actionFill : t.controlOutline,
-                          backgroundColor: saveAsTest ? t.actionFill : 'transparent',
+                          borderColor: active ? t.actionFill : t.controlOutline,
+                          backgroundColor: active ? t.actionFill : t.bg,
                         },
                       ]}
                     >
-                      {saveAsTest ? <Check size={13} strokeWidth={2.8} color={t.onFill} /> : null}
-                    </View>
-                    <View style={styles.flex1}>
-                      <Text style={[TYPE.body, { color: t.fg }]}>
-                        Track as Test / Pre-Sem countdown
-                      </Text>
-                      <Text style={[TYPE.meta, { color: t.inkMuted }]}>
-                        Shows a countdown banner on Today until exam day.
-                      </Text>
-                    </View>
-                  </Pressable>
-                  {saveAsTest ? (
-                    <TextInput
-                      value={testTitle}
-                      onChangeText={setTestTitle}
-                      returnKeyType="done"
-                      placeholder="e.g. Class Test — Respiratory, Sessional 1"
-                      placeholderTextColor={t.inkMuted}
-                      style={[
-                        styles.testInput,
-                        { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.bg },
-                      ]}
-                    />
-                  ) : null}
+                      <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>{m}m</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Live daily load summary */}
+            <View
+              style={[
+                styles.summaryBox,
+                {
+                  backgroundColor: t.plane,
+                  borderColor: planPreview.overTwoHours ? t.nowFill : t.hairline,
+                },
+              ]}
+            >
+              <Text style={[styles.summaryMain, { color: t.fg }]}>
+                {planPreview.avgPointsPerDay} point{planPreview.avgPointsPerDay === 1 ? '' : 's'} a day, about {planPreview.avgMinsPerDay} min
+              </Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
+                {planPreview.totalPoints} points across {planPreview.activeDaysUsed} study day{planPreview.activeDaysUsed === 1 ? '' : 's'}
+                {planPreview.finishesEarlyDateIso
+                  ? ` · Finishes early, ${formatFriendlyDate(planPreview.finishesEarlyDateIso)}`
+                  : ''}
+              </Text>
+              {planPreview.overTwoHours && planPreview.suggestedTargetDateIso ? (
+                <View style={styles.overLoadBox}>
+                  <Text style={[TYPE.meta, { color: t.nowText }]}>
+                    That is over 2 hours a day. You can still create it, or finish later:
+                  </Text>
+                  <OutlineButton
+                    label={`Use ${formatFriendlyDate(planPreview.suggestedTargetDateIso)} instead`}
+                    height={40}
+                    onPress={() => setTargetDateIso(planPreview.suggestedTargetDateIso!)}
+                  />
                 </View>
               ) : null}
-
-              <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 20, marginBottom: 8 }]}>
-                DAY-BY-DAY PREVIEW ({previewBlocks.length} BLOCKS)
-              </Text>
-              {previewByDay.map(([dayIdx, items]) => (
-                <View key={dayIdx} style={[styles.previewDay, { borderTopColor: t.fg }]}>
-                  <Text style={[TYPE.label, { color: t.actionText, marginBottom: 6 }]}>
-                    {dayIdx === todayDayIndex
-                      ? `TODAY (DAY ${dayIdx})`
-                      : `DAY ${dayIdx}`}
-                  </Text>
-                  {items.map((b, i) => (
-                    <View key={i} style={[styles.previewItem, { borderBottomColor: t.hairline }]}>
-                      <Text style={[TYPE.meta, { color: b.blockKind === 'REVISION' ? t.nowText : t.fg, flex: 1 }]}>
-                        {b.blockKind === 'REVISION' ? '↻ ' : '• '}
-                        {b.title}
-                      </Text>
-                      <Text style={[TYPE.label, { color: t.inkMuted }]}>{b.mins}M</Text>
-                    </View>
-                  ))}
-                </View>
-              ))}
-            </ScrollView>
-
-            <View style={[styles.dock, { backgroundColor: t.plane, borderTopColor: t.fg }]}>
-              <PrimaryButton
-                label={
-                  spreadDays === 1
-                    ? `Add ${previewBlocks.length} block${previewBlocks.length === 1 ? '' : 's'} to Today`
-                    : `Create ${spreadDays}-Day Schedule`
-                }
-                onPress={handleCreateSchedule}
-              />
             </View>
-          </>
-        )}
+          </ScrollView>
+        ) : null}
+
+        {/* Sticky Footer CTA */}
+        <View style={[styles.footer, { borderTopColor: t.hairline, backgroundColor: t.bg }]}>
+          {step === 1 ? (
+            <PrimaryButton
+              label={
+                chosenSubjectsList.length === 0
+                  ? 'Continue with all subjects'
+                  : `Next (${chosenSubjectsList.length} subject${chosenSubjectsList.length === 1 ? '' : 's'})`
+              }
+              icon={<ArrowRight size={17} strokeWidth={2.2} color={t.onFill} />}
+              onPress={() => setStep(2)}
+            />
+          ) : step === 2 ? (
+            <PrimaryButton
+              label={
+                selectedPointsList.length === 0
+                  ? 'Pick at least 1 unit or point'
+                  : `Next (${selectedPointsList.length} point${selectedPointsList.length === 1 ? '' : 's'})`
+              }
+              disabled={selectedPointsList.length === 0}
+              onPress={() => {
+                if (selectedPointsList.length === 0) return;
+                if (!planName.trim()) {
+                  setPlanName(
+                    chosenSubjectsList.length === 1
+                      ? `${chosenSubjectsList[0]} Plan`
+                      : 'My Study Plan',
+                  );
+                }
+                setStep(3);
+              }}
+            />
+          ) : (
+            <PrimaryButton label="Create plan" onPress={handleCreate} />
+          )}
+        </View>
       </SafeAreaView>
     </Modal>
   );
@@ -672,160 +807,194 @@ export function MicroTargetSearchModal({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  flex1: { flex: 1 },
+  flex1: { flex: 1, minWidth: 0 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: GRID.outerMargin,
-    paddingTop: 14,
-    paddingBottom: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
     borderBottomWidth: GRID.ruleHair,
   },
-  iconBtn: {
+  iconHit: {
     width: GRID.touchMin,
     height: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchWrap: {
+  title: {
+    fontFamily: FONTS.bold,
+    fontSize: 21,
+    lineHeight: 26,
+  },
+  body: { paddingBottom: 28 },
+  checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: GRID.outerMargin,
-    minHeight: 52,
-    borderBottomWidth: GRID.ruleHair,
-  },
-  searchInput: {
-    flex: 1,
-    fontFamily: FONTS.semibold,
-    fontSize: 15,
-    paddingVertical: 10,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 10,
-    borderBottomWidth: GRID.ruleHair,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 8,
-  },
-  chip: {
-    borderWidth: GRID.ruleThick,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  list: { paddingBottom: 24 },
-  empty: { padding: 24, alignItems: 'flex-start' },
-  unitBlock: {
-    borderBottomWidth: GRID.ruleHair,
-  },
-  unitHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  unitMainTap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
     gap: 12,
-    minHeight: 44,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 16,
+    minHeight: 56,
+    borderBottomWidth: GRID.ruleHair,
   },
-  expandBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 10,
-    minHeight: 40,
-  },
-  checkSq: {
+  checkBox: {
     width: 22,
     height: 22,
     borderRadius: RADIUS.control,
     borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+    flexShrink: 0,
   },
   partialDot: {
     width: 10,
     height: 10,
+    borderRadius: 2,
   },
-  subList: {
-    paddingLeft: 50,
-    paddingRight: GRID.outerMargin,
-  },
-  subRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 44,
-    paddingVertical: 8,
-    borderTopWidth: GRID.ruleHair,
-  },
-  checkSqSmall: {
+  smallCheck: {
     width: 18,
     height: 18,
     borderRadius: RADIUS.control,
     borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
   },
-  step2Body: {
-    padding: GRID.outerMargin,
-    paddingBottom: 32,
-  },
-  testToggleBox: {
-    marginTop: 20,
-    borderWidth: GRID.ruleHair,
-    padding: 12,
-    gap: 10,
-  },
-  testToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    minHeight: 44,
-  },
-  testInput: {
-    borderWidth: GRID.ruleThick,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
-    minHeight: 46,
+  rowTitle: {
     fontFamily: FONTS.semibold,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 48,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: FONTS.medium,
     fontSize: 15,
+    paddingVertical: 10,
   },
-  previewDay: {
-    borderTopWidth: GRID.ruleThick,
-    paddingTop: 10,
-    marginBottom: 14,
-  },
-  previewItem: {
+  revToggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 7,
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 44,
     borderBottomWidth: GRID.ruleHair,
   },
-  dock: {
-    borderTopWidth: GRID.ruleThick,
+  emptyWrap: {
+    padding: 32,
+    alignItems: 'center',
+    gap: 12,
+  },
+  subGroupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
+  unitWrap: { borderBottomWidth: GRID.ruleHair },
+  unitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: GRID.outerMargin,
+  },
+  unitCheckHit: {
+    width: GRID.touchMin,
+    minHeight: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unitBodyHit: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 13,
+    minHeight: GRID.touchMin,
+  },
+  pointsWrap: {
+    paddingLeft: 48,
+    paddingRight: GRID.outerMargin,
+    paddingBottom: 12,
+    gap: 4,
+  },
+  pointRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 6,
+    minHeight: 36,
+  },
+  pointText: {
+    flex: 1,
+    fontFamily: FONTS.medium,
+    fontSize: 14.5,
+    lineHeight: 20,
+  },
+  step3Body: {
+    padding: GRID.outerMargin,
+    gap: 18,
+    paddingBottom: 28,
+  },
+  field: { gap: 8 },
+  input: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 12,
+    height: 48,
+    fontFamily: FONTS.medium,
+    fontSize: 15,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    minHeight: 42,
+    paddingHorizontal: 12,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekdayRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  weekdayBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  summaryBox: {
+    borderWidth: GRID.ruleThick,
+    padding: 14,
+  },
+  summaryMain: {
+    fontFamily: FONTS.bold,
+    fontSize: 17,
+    lineHeight: 23,
+  },
+  overLoadBox: {
+    marginTop: 10,
+    gap: 8,
+  },
+  footer: {
     paddingHorizontal: GRID.outerMargin,
     paddingTop: 12,
     paddingBottom: 14,
-    gap: 10,
+    borderTopWidth: GRID.ruleHair,
   },
 });
