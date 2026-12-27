@@ -759,7 +759,7 @@ export function MicroTargetSearchModal({
               ]}
             >
               <Text style={[styles.summaryMain, { color: t.fg }]}>
-                {planPreview.avgPointsPerDay} point{planPreview.avgPointsPerDay === 1 ? '' : 's'} a day, about {planPreview.avgMinsPerDay} min
+                About {planPreview.avgPointsPerDay} point{planPreview.avgPointsPerDay === 1 ? '' : 's'} a day, {planPreview.avgMinsPerDay} min
               </Text>
               <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
                 {planPreview.totalPoints} points across {planPreview.activeDaysUsed} study day{planPreview.activeDaysUsed === 1 ? '' : 's'}

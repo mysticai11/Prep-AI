@@ -201,8 +201,8 @@ export function buildPointStudyPlan(input: {
     }
   }
 
-  const avgPointsPerDay = Math.round((ordered.length / activeDayCount) * 10) / 10;
-  const avgMinsPerDay = Math.round((ordered.length * minsPerPoint) / activeDayCount);
+  const avgPointsPerDay = Math.max(1, Math.round(ordered.length / activeDayCount));
+  const avgMinsPerDay = Math.round((ordered.length * minsPerPoint) / activeDayCount / 5) * 5;
   const overTwoHours = avgMinsPerDay > 120;
   const finishesEarlyDateIso =
     activeDayCount < studyDates.length ? studyDates[activeDayCount - 1] : null;
