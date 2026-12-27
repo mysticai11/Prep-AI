@@ -934,16 +934,18 @@ const styles = StyleSheet.create({
   },
   expandedActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    maxWidth: '100%',
     paddingTop: 2,
   },
   inlineAction: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     minHeight: GRID.touchMin,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     borderRadius: RADIUS.control,
   },
 });
