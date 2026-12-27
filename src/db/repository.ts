@@ -163,6 +163,7 @@ export interface DbStudyBlockRow {
   revision_step?: number | null;
   track_kind?: 'PRIMARY' | 'SIDE';
   target_subtopics_json?: string | null;
+  points_json?: string | null;
 }
 
 export interface DbVocabDailyRow {
@@ -646,8 +647,8 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
     for (const b of blocks) {
       db.runSync(
         `INSERT INTO study_blocks
-         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -664,7 +665,8 @@ export function upsertStudyBlocksForWorkspace(workspaceId: string, blocks: DbStu
           b.block_kind ?? 'STUDY',
           b.revision_step ?? null,
           b.track_kind ?? 'PRIMARY',
-          b.target_subtopics_json ?? null,
+          b.target_subtopics_json ?? b.points_json ?? null,
+          b.points_json ?? b.target_subtopics_json ?? null,
         ],
       );
     }
@@ -675,7 +677,7 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `UPDATE study_blocks
-     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?, target_subtopics_json = ?
+     SET day_index = ?, title = ?, subject = ?, mins = ?, status = ?, completed_at = ?, pushed_from_day = ?, class_number = ?, is_custom = ?, block_kind = ?, revision_step = ?, track_kind = ?, target_subtopics_json = ?, points_json = ?
      WHERE id = ?;`,
     [
       b.day_index,
@@ -690,7 +692,8 @@ export function updateStudyBlockRow(b: DbStudyBlockRow): void {
       b.block_kind ?? 'STUDY',
       b.revision_step ?? null,
       b.track_kind ?? 'PRIMARY',
-      b.target_subtopics_json ?? null,
+      b.target_subtopics_json ?? b.points_json ?? null,
+      b.points_json ?? b.target_subtopics_json ?? null,
       b.id,
     ],
   );
@@ -700,8 +703,8 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
   const db = getDatabase();
   db.runSync(
     `INSERT OR REPLACE INTO study_blocks
-     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+     (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day, class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       b.id,
       b.workspace_id,
@@ -718,7 +721,8 @@ export function insertStudyBlockRow(b: DbStudyBlockRow): void {
       b.block_kind ?? 'STUDY',
       b.revision_step ?? null,
       b.track_kind ?? 'PRIMARY',
-      b.target_subtopics_json ?? null,
+      b.target_subtopics_json ?? b.points_json ?? null,
+      b.points_json ?? b.target_subtopics_json ?? null,
     ],
   );
 }
@@ -1335,7 +1339,8 @@ export function loadFullBackupData() {
       block_kind: b.block_kind ?? 'STUDY',
       revision_step: b.revision_step ?? null,
       track_kind: b.track_kind ?? 'PRIMARY',
-      target_subtopics_json: b.target_subtopics_json ?? null,
+      target_subtopics_json: b.target_subtopics_json ?? b.points_json ?? null,
+      points_json: b.points_json ?? b.target_subtopics_json ?? null,
     })),
     vocabDaily: snap.vocabDaily,
     cheatSheets: snap.cheatSheets,

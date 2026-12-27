@@ -19,6 +19,8 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusEngineModal } from '../../components/engines/FocusEngineModal';
+import { LegacyPointsPromptModal } from '../../components/syllabus/LegacyPointsPromptModal';
+import { OverstatedProgressReviewSheet } from '../../components/syllabus/OverstatedProgressReviewSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -296,6 +298,9 @@ export default function TabsLayout() {
         block={resumedBlock}
         onClose={() => setShowResumeModal(false)}
       />
+
+      <LegacyPointsPromptModal />
+      <OverstatedProgressReviewSheet />
     </View>
   );
 }

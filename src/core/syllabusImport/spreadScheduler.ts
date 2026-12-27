@@ -140,17 +140,35 @@ export function buildMultiSubjectSchedule(params: SpreadScheduleParams): SpreadS
 
     queues.set(
       sub,
-      pendingTopics.map((t) => ({
-        topicId: t.id,
-        classNumber: null,
-        subject: sub,
-        title: t.title,
-      })),
+      pendingTopics.map((t) => {
+        let allSubs: string[] = [];
+        let doneSubs: string[] = [];
+        try {
+          const p = JSON.parse(t.subtopics_json ?? '[]');
+          if (Array.isArray(p)) allSubs = p.filter((x): x is string => typeof x === 'string');
+        } catch {
+          allSubs = [];
+        }
+        try {
+          const d = JSON.parse(t.subtopics_done_json ?? '[]');
+          if (Array.isArray(d)) doneSubs = d.filter((x): x is string => typeof x === 'string');
+        } catch {
+          doneSubs = [];
+        }
+        const rem = allSubs.filter((s) => !doneSubs.includes(s));
+        return {
+          topicId: t.id,
+          classNumber: null,
+          subject: sub,
+          title: t.title,
+          pointsJson: rem.length > 0 ? JSON.stringify(rem) : allSubs.length > 0 ? JSON.stringify(allSubs) : null,
+        };
+      }),
     );
   }
 
   // Round-robin interleave across ALL active subjects (zero slice(0, 4) cap!)
-  const interleaved: Array<{ topicId: string | null; classNumber: number | null; subject: string; title: string }> = [];
+  const interleaved: Array<{ topicId: string | null; classNumber: number | null; subject: string; title: string; pointsJson?: string | null }> = [];
   const cursors = new Map<string, number>();
   let progressed = true;
   while (progressed) {
@@ -202,6 +220,8 @@ export function buildMultiSubjectSchedule(params: SpreadScheduleParams): SpreadS
       is_custom: 0,
       block_kind: 'STUDY',
       revision_step: null,
+      points_json: item.pointsJson ?? null,
+      target_subtopics_json: item.pointsJson ?? null,
     });
     slotInDay++;
   });

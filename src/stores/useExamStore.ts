@@ -119,6 +119,13 @@ import {
   type SyllabusSearchHit,
 } from '../core/syllabusSearchTarget';
 import {
+  computeTickSessionSync,
+  computeUntickSessionSync,
+  getBlockPoints,
+  inferLegacyBlockPoints,
+  reconcilePendingSessionsOnManualPointTick,
+} from '../core/pointSync';
+import {
   buildMilestoneStudyPlan,
   type ExamMilestoneKind,
 } from '../core/nursing/examSlicer';
@@ -212,6 +219,7 @@ interface ExamStoreState {
   activeTimerBanner: ActiveTimerSnapshot | null;
   onboardingCompleted: boolean;
   showSetupWizard: boolean;
+  pendingLegacyPointsPromptBlockId: string | null;
   setupWizardCanDismiss: boolean;
 
   hydrate: () => void;
@@ -364,7 +372,12 @@ interface ExamStoreState {
   }) => { startDay: number; endDay: number; count: number };
   rebuildSearchIndex: () => void;
   toggleTwoHourDay: () => void;
-  toggleBlockDone: (blockId: string) => { allDayDone: boolean; dayIndex: number };
+  toggleBlockDone: (
+    blockId: string,
+    explicitCoveredPoints?: string[],
+  ) => { allDayDone: boolean; dayIndex: number; needsPointsPrompt?: boolean };
+  confirmLegacyBlockPoints: (blockId: string, coveredPoints: string[]) => void;
+  dismissLegacyPointsPrompt: () => void;
   pushBlockToTomorrow: (blockId: string) => void;
   undoLastPush: () => void;
   undoLastToastAction: () => void;
@@ -569,6 +582,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   userProfile: defaultUserProfile(),
   onboardingCompleted: false,
   showSetupWizard: false,
+  pendingLegacyPointsPromptBlockId: null,
   setupWizardCanDismiss: true,
 
   hydrate: () => {
@@ -801,6 +815,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       track_kind: 'PRIMARY',
       is_custom: 1,
       target_subtopics_json:
+        d.targetSubtopics && d.targetSubtopics.length > 0
+          ? JSON.stringify(d.targetSubtopics)
+          : null,
+      points_json:
         d.targetSubtopics && d.targetSubtopics.length > 0
           ? JSON.stringify(d.targetSubtopics)
           : null,
@@ -1293,15 +1311,52 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
   },
 
-  toggleBlockDone: (blockId) => {
+  confirmLegacyBlockPoints: (blockId, coveredPoints) => {
+    set({ pendingLegacyPointsPromptBlockId: null });
+    get().toggleBlockDone(blockId, coveredPoints);
+  },
+
+  dismissLegacyPointsPrompt: () => {
+    set({ pendingLegacyPointsPromptBlockId: null });
+  },
+
+  toggleBlockDone: (blockId, explicitCoveredPoints) => {
     const s = get();
     const target = s.studyBlocks.find((b) => b.id === blockId);
     if (!target) return { allDayDone: false, dayIndex: s.selectedDayIndex };
     const nextStatus = target.status === 'DONE' ? 'PENDING' : 'DONE';
+
+    // P0: Before marking a non-revision session DONE, make sure we know its exact points.
+    // Never silently assume the whole unit for an ambiguous legacy block.
+    let resolvedSessionPoints: string[] | null = null;
+    if (nextStatus === 'DONE' && target.topic_id && (target.block_kind ?? 'STUDY') !== 'REVISION') {
+      const topic = s.canonicalTopics.find((ct) => ct.id === target.topic_id);
+      const allSubs = topic ? parseStringList(topic.subtopics_json) : [];
+      if (allSubs.length > 0) {
+        if (Array.isArray(explicitCoveredPoints)) {
+          resolvedSessionPoints = explicitCoveredPoints;
+        } else {
+          resolvedSessionPoints =
+            getBlockPoints(target) ?? inferLegacyBlockPoints(target.title, allSubs);
+        }
+        if (resolvedSessionPoints === null) {
+          set({ pendingLegacyPointsPromptBlockId: target.id });
+          return { allDayDone: false, dayIndex: target.day_index, needsPointsPrompt: true };
+        }
+      }
+    }
+
+    const nextPointsJson =
+      resolvedSessionPoints !== null
+        ? JSON.stringify(resolvedSessionPoints)
+        : target.points_json ?? target.target_subtopics_json ?? null;
+
     const nextRow: DbStudyBlockRow = {
       ...target,
       status: nextStatus,
       completed_at: nextStatus === 'DONE' ? Date.now() : null,
+      points_json: nextPointsJson,
+      target_subtopics_json: nextPointsJson,
     };
     updateStudyBlockRow(nextRow);
     let updated = s.studyBlocks.map((b) => (b.id === blockId ? nextRow : b));
@@ -1368,20 +1423,19 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           if (nextStatus === 'DONE') {
             const prevSubtopicsDone = parseStringList(topic.subtopics_done_json);
             const prevMasteryStatus = topic.mastery_status;
-            const scopedSubs = parseStringList(target.target_subtopics_json ?? undefined);
-            const comp = applyScopedSubtopicsCompletion({
-              allSubtopics: allSubs,
-              prevDoneSubtopics: prevSubtopicsDone,
-              prevMasteryStatus,
-              scopedSubtopics: scopedSubs,
+            const sessionPts = resolvedSessionPoints ?? getBlockPoints(nextRow) ?? [];
+            const comp = computeTickSessionSync({
+              allPoints: allSubs,
+              prevDonePoints: prevSubtopicsDone,
+              sessionPoints: sessionPts,
             });
             const updatedTopic: DbCanonicalTopicRow = {
               ...topic,
-              mastery_status: comp.nextMasteryStatus,
-              subtopics_done_json: JSON.stringify(comp.nextDoneSubtopics),
+              mastery_status: comp.nextMastery,
+              subtopics_done_json: JSON.stringify(comp.nextDonePoints),
             };
             updateCanonicalTopicRow(updatedTopic);
-            updateCanonicalTopicSubtopicsDone(topic.id, comp.nextDoneSubtopics);
+            updateCanonicalTopicSubtopicsDone(topic.id, comp.nextDonePoints);
             nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
 
             let newRevs: DbStudyBlockRow[] = [];
@@ -1407,6 +1461,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
               prevMasteryStatus,
               createdRevisionIds: newRevs.map((r) => r.id),
               createdAtMs: Date.now(),
+              addedPoints: comp.addedPoints,
             });
             setPref(TICK_UNDO_PREF_KEY, serializeTickSnapshots(nextUndoMap));
           } else {
@@ -1414,17 +1469,34 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
             nextUndoMap = popped.nextMap;
             setPref(TICK_UNDO_PREF_KEY, serializeTickSnapshots(nextUndoMap));
 
-            const restoredSubs = popped.snapshot ? popped.snapshot.prevSubtopicsDone : [];
-            const restoredMastery: DbCanonicalTopicRow['mastery_status'] = popped.snapshot
-              ? popped.snapshot.prevMasteryStatus
-              : 'TODO';
+            const currentDone = parseStringList(topic.subtopics_done_json);
+            const otherDonePts: string[] = [];
+            for (const b of updated) {
+              if (
+                b.id !== target.id &&
+                b.topic_id === topic.id &&
+                b.status === 'DONE' &&
+                (b.block_kind ?? 'STUDY') !== 'REVISION'
+              ) {
+                const pts = getBlockPoints(b);
+                if (pts) otherDonePts.push(...pts);
+              }
+            }
+            const addedByTick =
+              popped.snapshot?.addedPoints ?? getBlockPoints(target) ?? [];
+            const untick = computeUntickSessionSync({
+              allPoints: allSubs,
+              currentDonePoints: currentDone,
+              addedByThisTick: addedByTick,
+              otherDoneSessionPoints: otherDonePts,
+            });
             const updatedTopic: DbCanonicalTopicRow = {
               ...topic,
-              mastery_status: restoredMastery,
-              subtopics_done_json: JSON.stringify(restoredSubs),
+              mastery_status: untick.nextMastery,
+              subtopics_done_json: JSON.stringify(untick.nextDonePoints),
             };
             updateCanonicalTopicRow(updatedTopic);
-            updateCanonicalTopicSubtopicsDone(topic.id, restoredSubs);
+            updateCanonicalTopicSubtopicsDone(topic.id, untick.nextDonePoints);
             nextTopics = s.canonicalTopics.map((ct) => (ct.id === topic.id ? updatedTopic : ct));
 
             const revIdsToDelete = computePendingRevisionIdsToDelete(popped.snapshot, updated);
@@ -2286,6 +2358,19 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     // Sync linked STUDY block status on the active workspace
     let nextBlocks = s.studyBlocks;
     let queuedRevs = 0;
+    const wasManualTickDone = !prevDone.includes(subtopic) && cleanDone.includes(subtopic);
+    if (wasManualTickDone) {
+      const reconciled = reconcilePendingSessionsOnManualPointTick({
+        blocks: nextBlocks,
+        topicId,
+        tickedPoint: subtopic,
+        nowMs: Date.now(),
+      });
+      if (reconciled.changedBlocks.length > 0) {
+        for (const cb of reconciled.changedBlocks) updateStudyBlockRow(cb);
+        nextBlocks = reconciled.blocks;
+      }
+    }
     const linkedStudyBlocks = nextBlocks.filter(
       (b) =>
         b.workspace_id === s.activeWorkspaceId &&
@@ -2628,6 +2713,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const s = get();
     const topic = s.canonicalTopics.find((ct) => ct.id === topicId);
     if (!topic) return;
+    const allSubs = parseStringList(topic.subtopics_json);
+    const doneSubs = new Set(parseStringList(topic.subtopics_done_json));
+    const remSubs = allSubs.filter((x) => !doneSubs.has(x));
+    const ptsJson = remSubs.length > 0 ? JSON.stringify(remSubs) : allSubs.length > 0 ? JSON.stringify(allSubs) : null;
     const block: DbStudyBlockRow = {
       id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       workspace_id: s.activeWorkspaceId,
@@ -2641,6 +2730,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       pushed_from_day: null,
       class_number: null,
       is_custom: 1,
+      points_json: ptsJson,
+      target_subtopics_json: ptsJson,
     };
     insertStudyBlockRow(block);
     set({

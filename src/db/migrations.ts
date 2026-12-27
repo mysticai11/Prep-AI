@@ -503,4 +503,17 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 10;
   }
+  if (current < 11) {
+    db.withTransactionSync(() => {
+      addColumnIfMissing(db, 'study_blocks', 'points_json', 'TEXT');
+      db.runSync(
+        'UPDATE study_blocks SET points_json = target_subtopics_json WHERE points_json IS NULL AND target_subtopics_json IS NOT NULL;',
+      );
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        11,
+        Date.now(),
+      ]);
+    });
+    current = 11;
+  }
 }

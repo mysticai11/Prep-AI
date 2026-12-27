@@ -14,6 +14,8 @@ export interface TickSnapshot {
   prevMasteryStatus: 'TODO' | 'OKAY' | 'SOLID';
   createdRevisionIds: string[];
   createdAtMs: number;
+  /** Exact points newly added by this tick (P0 safe untick). */
+  addedPoints?: string[];
 }
 
 export type TickSnapshotMap = Record<string, TickSnapshot>;
