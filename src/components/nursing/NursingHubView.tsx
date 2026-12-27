@@ -4,8 +4,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarPlus, Check, SlidersHorizontal, Trash2 } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Segmented, Sheet } from '../primitives';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
-import { PandaMicroMark } from '../profile/AvatarArtwork';
-import { getNursingSubtleColophon } from '../../core/profile';
 import { ClinicalLogbookView } from './ClinicalLogbookView';
 import { InternalsSgpaView } from './InternalsSgpaView';
 import { Sem3PyqVaultView } from './Sem3PyqVaultView';
@@ -69,7 +67,6 @@ export function NursingHubView() {
     : tabOptions[0]?.value ?? null;
 
   const todayIso = getLogicalStudyDate(Date.now());
-  const colophon = useMemo(() => getNursingSubtleColophon(todayIso), [todayIso]);
   const milestones = useMemo(
     () =>
       examMilestones.filter(
@@ -221,15 +218,6 @@ export function NursingHubView() {
         ) : (
           <ClinicalLogbookView semester={semester} />
         )}
-
-        {/* Quiet private editorial colophon */}
-        <View style={styles.colophon}>
-          <PandaMicroMark size={13} color={t.inkMuted} />
-          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10, letterSpacing: 1.2 }]}>
-            {colophon.serial}
-            {colophon.dateNote ? ` · ${colophon.dateNote}` : ''}
-          </Text>
-        </View>
       </ScrollView>
 
       <MicroTargetSearchModal

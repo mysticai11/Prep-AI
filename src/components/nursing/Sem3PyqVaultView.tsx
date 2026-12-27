@@ -220,18 +220,15 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
         </View>
       ) : null}
 
-      <ScrollView
-        horizontal
-        style={{ flexGrow: 0, flexShrink: 0 }}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterRow}
-      >
+      <View style={styles.filterRow}>
         {SUBJECT_FILTERS.map((s) => {
           const active = subFilter === s;
           return (
             <Pressable
               key={s}
               onPress={() => setSubFilter(s)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
               style={[
                 styles.filterChip,
                 {
@@ -244,13 +241,13 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
-      <ScrollView
-        horizontal
-        style={{ flexGrow: 0, flexShrink: 0 }}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[styles.filterRow, { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
+      <View
+        style={[
+          styles.filterRow,
+          { borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline, paddingTop: 0 },
+        ]}
       >
         {FORMAT_FILTERS.map((f) => {
           const active = fmtFilter === f.value;
@@ -258,6 +255,8 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
             <Pressable
               key={f.value}
               onPress={() => setFmtFilter(f.value)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
               style={[
                 styles.filterChip,
                 {
@@ -270,7 +269,7 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       {filtered.length === 0 ? (
         <View style={styles.emptyWrap}>
@@ -320,6 +319,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 10,
     gap: 8,
