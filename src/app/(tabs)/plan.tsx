@@ -42,6 +42,11 @@ import {
   SimpleCalendarPicker,
 } from '../../components/primitives/SimpleCalendarPicker';
 import { computePlanProgress } from '../../core/studyPlanEngine';
+import { countPlanPoints, countSemesterPoints } from '../../core/nursing/nursingCounts';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
 import { groupPendingSessions } from '../../core/resetSafety';
 import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { auditSyllabusCoverage, computeTopicProgress } from '../../core/trustAudit';
@@ -159,6 +164,27 @@ export default function PlanScreen() {
     [studyBlocks, activeWorkspaceId],
   );
 
+  const isNursing = useMemo(
+    () => isNursingWorkspaceProfile(parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm)),
+    [ws?.profile_json, ws?.typing_benchmark_wpm],
+  );
+
+  const nursingPlanCounts = useMemo(() => {
+    if (!isNursing) return null;
+    const topicById = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
+    return countPlanPoints(wsBlocks, topicById);
+  }, [isNursing, wsBlocks, canonicalTopics]);
+
+  const nursingSemCounts = useMemo(() => {
+    if (!isNursing) return null;
+    const linkIds = new Set(
+      workspaceTopics
+        .filter((wt) => wt.workspace_id === activeWorkspaceId)
+        .map((wt) => wt.topic_id),
+    );
+    return countSemesterPoints(canonicalTopics.filter((ct) => linkIds.has(ct.id)));
+  }, [isNursing, workspaceTopics, activeWorkspaceId, canonicalTopics]);
+
   const maxDay = useMemo(() => {
     const m = wsBlocks.reduce((acc, b) => Math.max(acc, b.day_index), selectedDayIndex);
     return Math.max(7, m);
@@ -269,7 +295,13 @@ export default function PlanScreen() {
               ? audit.daysDeltaVsExam >= 0
                 ? `Finishes ${audit.daysDeltaVsExam} day${audit.daysDeltaVsExam === 1 ? '' : 's'} before your exam`
                 : `Finishes ${Math.abs(audit.daysDeltaVsExam)} day${Math.abs(audit.daysDeltaVsExam) === 1 ? '' : 's'} after your exam`
-              : `${audit.doneTopics} of ${audit.totalTopics} done · Est. ${finishDateLabel}`}
+              : isNursing && nursingPlanCounts
+                ? nursingPlanCounts.totalPoints > 0
+                  ? `${nursingPlanCounts.donePoints} of ${nursingPlanCounts.totalPoints} points in your plan`
+                  : nursingSemCounts
+                    ? `${nursingSemCounts.donePoints} of ${nursingSemCounts.totalPoints} points this semester`
+                    : 'No points scheduled yet'
+                : `${audit.doneTopics} of ${audit.totalTopics} done · Est. ${finishDateLabel}`}
           </Text>
         </View>
         <Pressable
@@ -807,7 +839,11 @@ export default function PlanScreen() {
             }}
           />
           <OutlineButton
-            label={`Coverage audit (${audit.doneTopics} of ${audit.totalTopics} done)`}
+            label={
+              isNursing && nursingSemCounts
+                ? `Coverage audit (${nursingSemCounts.donePoints} of ${nursingSemCounts.totalPoints} points)`
+                : `Coverage audit (${audit.doneTopics} of ${audit.totalTopics} done)`
+            }
             icon={<ShieldCheck size={16} strokeWidth={2} color={t.actionText} />}
             onPress={() => {
               setShowPlanMenu(false);

@@ -34,6 +34,7 @@ import {
   TimeCell,
 } from '../../components/primitives';
 import { SyllabusImportModal } from '../../components/syllabus/SyllabusImportModal';
+import { countSemesterPoints } from '../../core/nursing/nursingCounts';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -121,6 +122,10 @@ export default function SyllabusScreen() {
 
   const nonSkippedAll = linkedTopics.filter((ct) => ct.skipped !== 1);
   const doneAll = nonSkippedAll.filter((ct) => computeTopicProgress(ct).isStrictlyDone).length;
+  const nursingSemCounts = useMemo(
+    () => (isNursing ? countSemesterPoints(nonSkippedAll) : null),
+    [isNursing, nonSkippedAll],
+  );
 
   const pendingSpreadCount = useMemo(() => {
     let count = 0;
@@ -185,8 +190,8 @@ export default function SyllabusScreen() {
         <View style={[styles.flex1, styles.minW0]}>
           <Text style={[TYPE.screenTitle, { color: t.fg }]}>SYLLABUS</Text>
           <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 2 }]}>
-            {isNursing
-              ? `Sem ${activeNursingSem} · ${doneAll} of ${nonSkippedAll.length} units done`
+            {isNursing && nursingSemCounts
+              ? `Sem ${activeNursingSem} · ${nursingSemCounts.donePoints} of ${nursingSemCounts.totalPoints} points this semester`
               : `${doneAll} of ${nonSkippedAll.length} done · ${subjects.length} subjects`}
           </Text>
         </View>
