@@ -516,4 +516,25 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 11;
   }
+  if (current < 12) {
+    db.withTransactionSync(() => {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS study_plans (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          target_date TEXT NOT NULL,
+          study_weekdays TEXT NOT NULL DEFAULT '[1,2,3,4,5,6,0]',
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_study_plans_ws ON study_plans (workspace_id);
+      `);
+      addColumnIfMissing(db, 'study_blocks', 'plan_id', 'TEXT');
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        12,
+        Date.now(),
+      ]);
+    });
+    current = 12;
+  }
 }

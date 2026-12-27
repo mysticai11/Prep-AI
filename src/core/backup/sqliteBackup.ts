@@ -108,6 +108,16 @@ const StudyBlockSchema = z.object({
   track_kind: z.enum(['PRIMARY', 'SIDE']).optional().default('PRIMARY'),
   target_subtopics_json: z.string().nullable().optional().default(null),
   points_json: z.string().nullable().optional().default(null),
+  plan_id: z.string().nullable().optional().default(null),
+});
+
+const StudyPlanSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  name: z.string().min(1),
+  target_date: z.string().min(1),
+  study_weekdays: z.string().optional().default('[1,2,3,4,5,6,0]'),
+  created_at: z.number().finite(),
 });
 
 const VocabDailySchema = z.object({
@@ -347,6 +357,7 @@ const BackupSnapshotSchema = z.object({
   examMilestones: z.array(ExamMilestoneSchema).optional().default([]),
   nursingInternals: z.array(NursingInternalSchema).optional().default([]),
   nursingClinicalLogs: z.array(NursingClinicalLogSchema).optional().default([]),
+  studyPlans: z.array(StudyPlanSchema).optional().default([]),
   pyqPacks: z.array(PyqPackSchema).optional(),
   pyqPassages: z.array(PyqPassageSchema).optional(),
   pyqQuestions: z.array(PyqQuestionSchema).optional(),
@@ -380,6 +391,7 @@ export interface NormalizedBackupData {
   examMilestones: Array<z.infer<typeof ExamMilestoneSchema>>;
   nursingInternals: Array<z.infer<typeof NursingInternalSchema>>;
   nursingClinicalLogs: Array<z.infer<typeof NursingClinicalLogSchema>>;
+  studyPlans: Array<z.infer<typeof StudyPlanSchema>>;
   hasPyqTables: boolean;
   pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
   pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
@@ -418,6 +430,7 @@ export function buildSqliteBackupJson(snapshot: {
   examMilestones?: NormalizedBackupData['examMilestones'];
   nursingInternals?: NormalizedBackupData['nursingInternals'];
   nursingClinicalLogs?: NormalizedBackupData['nursingClinicalLogs'];
+  studyPlans?: NormalizedBackupData['studyPlans'];
   pyqPacks: NormalizedBackupData['pyqPacks'];
   pyqPassages: NormalizedBackupData['pyqPassages'];
   pyqQuestions: NormalizedBackupData['pyqQuestions'];
@@ -436,6 +449,7 @@ export function buildSqliteBackupJson(snapshot: {
         examMilestones: snapshot.examMilestones ?? [],
         nursingInternals: snapshot.nursingInternals ?? [],
         nursingClinicalLogs: snapshot.nursingClinicalLogs ?? [],
+        studyPlans: snapshot.studyPlans ?? [],
         userPrefs: filterUserPrefs(snapshot.userPrefs),
       },
     },
@@ -494,6 +508,7 @@ export function parseSqliteBackupJson(raw: string):
       examMilestones: snapshot.examMilestones,
       nursingInternals: snapshot.nursingInternals,
       nursingClinicalLogs: snapshot.nursingClinicalLogs,
+      studyPlans: snapshot.studyPlans,
       hasPyqTables,
       pyqPacks: snapshot.pyqPacks ?? [],
       pyqPassages: snapshot.pyqPassages ?? [],
@@ -540,6 +555,7 @@ export function executeAtomicRestore(
       DELETE FROM exam_milestones;
       DELETE FROM nursing_internals;
       DELETE FROM nursing_clinical_logs;
+      DELETE FROM study_plans;
     `);
 
     if (data.hasPyqTables) {
@@ -634,8 +650,8 @@ export function executeAtomicRestore(
       db.runSync(
         `INSERT INTO study_blocks
          (id, workspace_id, day_index, topic_id, title, subject, mins, status, completed_at, pushed_from_day,
-          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          class_number, is_custom, block_kind, revision_step, track_kind, target_subtopics_json, points_json, plan_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           b.id,
           b.workspace_id,
@@ -654,6 +670,7 @@ export function executeAtomicRestore(
           b.track_kind,
           b.target_subtopics_json ?? b.points_json ?? null,
           b.points_json ?? b.target_subtopics_json ?? null,
+          b.plan_id ?? null,
         ],
       );
     }
@@ -913,6 +930,14 @@ export function executeAtomicRestore(
           m.status,
           m.created_at,
         ],
+      );
+    }
+    for (const sp of data.studyPlans ?? []) {
+      db.runSync(
+        `INSERT INTO study_plans
+         (id, workspace_id, name, target_date, study_weekdays, created_at)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [sp.id, sp.workspace_id, sp.name, sp.target_date, sp.study_weekdays, sp.created_at],
       );
     }
 
