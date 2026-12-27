@@ -38,6 +38,7 @@ import {
   buildPartialBlockSplit,
   shiftPendingBlocksByDays,
 } from '../core/partialCompletion';
+import { EXTRA_TOPIC_MARKER } from '../core/logStudied';
 import { findAffectedWorkspacesForTopicReset } from '../core/resetSafety';
 import type { ActiveTimerSnapshot } from '../core/timerEngine';
 import {
@@ -511,6 +512,15 @@ interface ExamStoreState {
   renameSubjectInWorkspace: (oldName: string, newName: string) => void;
   removeSubjectFromWorkspace: (subjectName: string) => void;
   addTopicToDay: (params: { dayIndex: number; topicId: string; mins?: number }) => void;
+  logStudiedTopic: (params: {
+    dayIndex?: number;
+    existingTopicId?: string | null;
+    title: string;
+    subject: string;
+    mins: number;
+    selectedSubtopics?: string[];
+    queueRevisions?: boolean;
+  }) => { topicId: string; isExtra: boolean; revisionsAdded: number };
   addSubtopicToTopic: (topicId: string, subtopic: string) => void;
   removeSubtopicFromTopic: (topicId: string, subtopic: string) => void;
   importCustomSyllabus: (params: {
@@ -3138,6 +3148,172 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       studyBlocks: [...s.studyBlocks, block],
       toastMessage: `Added "${topic.title}" to Day ${block.day_index}.`,
     });
+  },
+
+  logStudiedTopic: ({
+    dayIndex,
+    existingTopicId,
+    title,
+    subject,
+    mins,
+    selectedSubtopics,
+    queueRevisions = true,
+  }) => {
+    const s = get();
+    const now = Date.now();
+    const safeDay = Math.max(1, dayIndex ?? s.selectedDayIndex);
+    const safeMins = Math.max(5, Math.min(240, Math.round(mins || 30)));
+    const cleanTitle = title.trim() || 'Studied topic';
+    const cleanSubject = subject.trim() || 'General';
+
+    let nextTopics = s.canonicalTopics;
+    let nextLinks = s.workspaceTopics;
+    let targetTopic: DbCanonicalTopicRow;
+    let isExtra = false;
+    let ptsLogged: string[] = [];
+
+    if (existingTopicId) {
+      const found = s.canonicalTopics.find((ct) => ct.id === existingTopicId);
+      if (found) {
+        const allSubs = parseStringList(found.subtopics_json);
+        const prevDone = parseStringList(found.subtopics_done_json);
+        const toMark =
+          selectedSubtopics && selectedSubtopics.length > 0
+            ? selectedSubtopics
+            : allSubs.length > 0
+              ? allSubs
+              : [];
+        if (allSubs.length > 0) {
+          const sync = computeTickSessionSync({
+            allPoints: allSubs,
+            prevDonePoints: prevDone,
+            sessionPoints: toMark,
+          });
+          targetTopic = {
+            ...found,
+            subtopics_done_json: JSON.stringify(sync.nextDonePoints),
+            mastery_status: sync.nextMastery,
+          };
+          updateCanonicalTopicSubtopicsDone(found.id, sync.nextDonePoints);
+          updateCanonicalTopicRow(targetTopic);
+          ptsLogged = toMark;
+        } else {
+          targetTopic = { ...found, mastery_status: 'SOLID' };
+          updateCanonicalTopicRow(targetTopic);
+        }
+        nextTopics = s.canonicalTopics.map((ct) => (ct.id === found.id ? targetTopic : ct));
+      } else {
+        isExtra = true;
+        targetTopic = {
+          id: `extra_${s.activeWorkspaceId}_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          title: cleanTitle,
+          subject: cleanSubject,
+          yield_marks: 1,
+          est_hours: Math.max(0.5, safeMins / 60),
+          mastery_status: 'SOLID',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: '[]',
+          subtopics_done_json: '[]',
+          pyq_frequency_label: 'Extra',
+          course_guidance: EXTRA_TOPIC_MARKER,
+          is_custom: 1,
+          is_customized: 1,
+          is_high_yield: 0,
+          priority_order: 999,
+        };
+        upsertCustomCanonicalTopic(targetTopic, s.activeWorkspaceId, 0, 1);
+        nextTopics = [...s.canonicalTopics, targetTopic];
+        nextLinks = [
+          ...s.workspaceTopics,
+          { workspace_id: s.activeWorkspaceId, topic_id: targetTopic.id, is_delta: 0, exam_weight: 1 },
+        ];
+      }
+    } else {
+      isExtra = true;
+      targetTopic = {
+        id: `extra_${s.activeWorkspaceId}_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanTitle,
+        subject: cleanSubject,
+        yield_marks: 1,
+        est_hours: Math.max(0.5, safeMins / 60),
+        mastery_status: 'SOLID',
+        skipped: 0,
+        pdf_uri: null,
+        pdf_page: null,
+        subtopics_json: '[]',
+        subtopics_done_json: '[]',
+        pyq_frequency_label: 'Extra',
+        course_guidance: EXTRA_TOPIC_MARKER,
+        is_custom: 1,
+        is_customized: 1,
+        is_high_yield: 0,
+        priority_order: 999,
+      };
+      upsertCustomCanonicalTopic(targetTopic, s.activeWorkspaceId, 0, 1);
+      nextTopics = [...s.canonicalTopics, targetTopic];
+      nextLinks = [
+        ...s.workspaceTopics,
+        { workspace_id: s.activeWorkspaceId, topic_id: targetTopic.id, is_delta: 0, exam_weight: 1 },
+      ];
+    }
+
+    const donePtsJson = ptsLogged.length > 0 ? JSON.stringify(ptsLogged) : null;
+    const doneBlock: DbStudyBlockRow = {
+      id: `log_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      workspace_id: s.activeWorkspaceId,
+      day_index: safeDay,
+      topic_id: targetTopic.id,
+      title: isExtra ? `${targetTopic.title} (Extra)` : targetTopic.title,
+      subject: targetTopic.subject,
+      mins: safeMins,
+      status: 'DONE',
+      completed_at: now,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 1,
+      block_kind: 'STUDY',
+      track_kind: 'PRIMARY',
+      points_json: donePtsJson,
+      target_subtopics_json: donePtsJson,
+    };
+    insertStudyBlockRow(doneBlock);
+
+    const revBlocks: DbStudyBlockRow[] = [];
+    if (queueRevisions) {
+      for (const offset of [1, 3, 7, 14]) {
+        const rev: DbStudyBlockRow = {
+          id: `logrev_${targetTopic.id}_d${safeDay + offset}_${now}`,
+          workspace_id: s.activeWorkspaceId,
+          day_index: safeDay + offset,
+          topic_id: targetTopic.id,
+          title: `D+${offset} Recall: ${targetTopic.title}`,
+          subject: targetTopic.subject,
+          mins: offset === 1 ? 15 : 20,
+          status: 'PENDING',
+          completed_at: null,
+          pushed_from_day: null,
+          class_number: null,
+          is_custom: 0,
+          block_kind: 'REVISION',
+          revision_step: offset,
+          track_kind: 'PRIMARY',
+        };
+        insertStudyBlockRow(rev);
+        revBlocks.push(rev);
+      }
+    }
+
+    set({
+      canonicalTopics: nextTopics,
+      workspaceTopics: nextLinks,
+      studyBlocks: [...s.studyBlocks, doneBlock, ...revBlocks],
+      toastMessage: isExtra
+        ? `Logged extra topic "${targetTopic.title}" (${safeMins}m).`
+        : `Marked "${targetTopic.title}" studied (${safeMins}m).`,
+    });
+    return { topicId: targetTopic.id, isExtra, revisionsAdded: revBlocks.length };
   },
 
   addSubtopicToTopic: (topicId, subtopic) => {
