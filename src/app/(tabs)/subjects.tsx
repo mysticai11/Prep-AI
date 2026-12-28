@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -22,7 +22,7 @@ import {
   isHisLectureSubject,
   resolveTopicLivingState,
 } from '../../core/planner/personalPlanner';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
@@ -76,7 +76,12 @@ export default function SyllabusScreen() {
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
+  const { todayIso } = useLiveCalendarDate();
+
+  useEffect(() => {
+    setExpandedSubjects({});
+    setActiveTopicId(null);
+  }, [activeWorkspaceId]);
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -195,6 +200,11 @@ export default function SyllabusScreen() {
 
   const doneCount = groupedSections.reduce((s, sec) => s + sec.learned, 0);
   const totalCount = groupedSections.reduce((s, sec) => s + sec.chapters, 0);
+  const habitCount = useMemo(
+    () =>
+      filteredTopics.filter((ct) => livingById.get(ct.id)?.sizeTier === 'HABIT').length,
+    [filteredTopics, livingById],
+  );
   const pct = totalCount > 0 ? Math.min(100, (doneCount / totalCount) * 100) : 0;
   const allExpanded =
     groupedSections.length > 0 && groupedSections.every((sec) => expandedSubjects[sec.subject]);
@@ -245,6 +255,7 @@ export default function SyllabusScreen() {
             <Text style={[styles.pageTitle, { color: t.fg }]}>SYLLABUS</Text>
             <Text style={[styles.counter, { color: accentText }]}>
               {doneCount} / {totalCount}
+              {!isHer && habitCount > 0 ? ` · ${habitCount} habits` : ''}
             </Text>
           </View>
         </View>
@@ -393,7 +404,19 @@ export default function SyllabusScreen() {
 
                   {isOpen ? (
                     <View style={[styles.topicList, { backgroundColor: t.bg }]}>
-                      {section.items.map((ct) => {
+                      {section.items.map((ct, itemIdx) => {
+                        const prevCt = itemIdx > 0 ? section.items[itemIdx - 1] : null;
+                        const unitHeader =
+                          isHer && ct.pyq_frequency_label?.trim()
+                            ? ct.pyq_frequency_label.trim()
+                            : null;
+                        const prevUnitHeader =
+                          isHer && prevCt?.pyq_frequency_label?.trim()
+                            ? prevCt.pyq_frequency_label.trim()
+                            : null;
+                        const showUnitHeader = Boolean(
+                          unitHeader && unitHeader !== prevUnitHeader,
+                        );
                         const st = livingById.get(ct.id)!;
                         const isDone = st.stage === 'LEARNED';
                         const isHabit = st.sizeTier === 'HABIT';
@@ -414,16 +437,23 @@ export default function SyllabusScreen() {
                               : `~${mins}m`;
 
                         return (
-                          <View
-                            key={ct.id}
-                            style={[
-                              styles.topicOuter,
-                              {
-                                borderTopColor: t.hairline,
-                                backgroundColor: isDone ? t.plane : t.bg,
-                              },
-                            ]}
-                          >
+                          <View key={ct.id}>
+                            {showUnitHeader ? (
+                              <View style={[styles.unitBanner, { backgroundColor: t.plane, borderTopColor: t.hairline }]}>
+                                <Text style={[styles.unitBannerText, { color: t.inkMuted }]}>
+                                  {unitHeader}
+                                </Text>
+                              </View>
+                            ) : null}
+                            <View
+                              style={[
+                                styles.topicOuter,
+                                {
+                                  borderTopColor: t.hairline,
+                                  backgroundColor: isDone ? t.plane : t.bg,
+                                },
+                              ]}
+                            >
                             <View style={styles.topicRow}>
                               <Pressable
                                 onPress={() => {
@@ -591,6 +621,7 @@ export default function SyllabusScreen() {
                                 </View>
                               </View>
                             ) : null}
+                            </View>
                           </View>
                         );
                       })}
@@ -676,6 +707,16 @@ const styles = StyleSheet.create({
   subBarTrack: { height: 3, width: '100%' },
   subBarFill: { height: 3 },
   topicList: {},
+  unitBanner: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderTopWidth: GRID.ruleHair,
+  },
+  unitBannerText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 0.4,
+  },
   topicOuter: { borderTopWidth: GRID.ruleHair },
   topicRow: {
     position: 'relative',

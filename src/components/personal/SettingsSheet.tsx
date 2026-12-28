@@ -214,7 +214,11 @@ export function SettingsSheet({
 
         <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>THEME</Text>
-          <View style={styles.themeRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.themeRow}
+          >
             {themeOptions.map((opt) => {
               const selected = theme === opt.mode;
               return (
@@ -241,7 +245,7 @@ export function SettingsSheet({
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           {isHer ? (
             <>
@@ -458,12 +462,11 @@ const styles = StyleSheet.create({
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 16, paddingBottom: 32, gap: 8 },
   sectionLabel: { ...TYPE.label, fontSize: 11, letterSpacing: 1, marginBottom: 2 },
-  themeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  themeRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
   themePill: {
-    flexGrow: 1,
-    minWidth: 64,
+    minWidth: 72,
     minHeight: 44,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     borderWidth: GRID.ruleHair,
     borderRadius: RADIUS.control,
     alignItems: 'center',

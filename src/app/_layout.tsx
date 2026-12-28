@@ -134,7 +134,7 @@ function RootShell() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const id = setTimeout(clearToast, 4000);
+    const id = setTimeout(clearToast, 1800);
     return () => clearTimeout(id);
   }, [toastMessage, clearToast]);
 

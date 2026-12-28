@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ArrowLeftRight,
   Home,
@@ -83,6 +83,14 @@ export default function TodayScreen() {
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
   const [sessionMinsDraft, setSessionMinsDraft] = useState<number>(45);
   const [weakOnFinish, setWeakOnFinish] = useState<boolean>(false);
+  const prevPendingCountRef = useRef<number>(0);
+  const dayClearedFiredForDateRef = useRef<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      setExpandedCardId(null);
+    }, []),
+  );
 
   const { todayIso, hour } = useLiveCalendarDate();
   const activeWs = useMemo(
@@ -172,25 +180,37 @@ export default function TodayScreen() {
 
   const doneCount = schedule.todayCards.filter((c) => c.isDone).length;
   const totalCount = schedule.todayCards.length;
-  const allDoneToday = totalCount > 0 && doneCount === totalCount;
+  const pendingCount = totalCount - doneCount;
+  const allDoneToday = totalCount > 0 && pendingCount === 0;
   const progressPct = totalCount > 0 ? Math.min(100, (doneCount / totalCount) * 100) : 0;
 
-  const herName = isHer ? (profile?.displayName?.trim() ?? '') : '';
-  const herGreeting = getGreetingForHour(hour, herName);
-
-  const fireDoneEffects = (cardId: string, checkDayCleared: boolean) => {
-    triggerHaptic('success');
-    const nextNonce = Date.now();
-    setSlashKeys((prev) => ({ ...prev, [cardId]: nextNonce }));
-    triggerSakuga({ kind: 'BLOCK_DONE', nonce: nextNonce });
-    if (checkDayCleared && totalCount > 0 && doneCount + 1 >= totalCount) {
+  // Fire DAY_CLEARED strictly once per day when pendingCount transitions > 0 -> 0
+  useEffect(() => {
+    if (
+      totalCount > 0 &&
+      prevPendingCountRef.current > 0 &&
+      pendingCount === 0 &&
+      dayClearedFiredForDateRef.current !== todayIso
+    ) {
+      dayClearedFiredForDateRef.current = todayIso;
       triggerSakuga({
         kind: 'DAY_CLEARED',
-        nonce: nextNonce + 1,
+        nonce: Date.now(),
         dayNumber: 1,
         variant: isHer ? 'SAKURA' : 'SHONEN',
       });
     }
+    prevPendingCountRef.current = pendingCount;
+  }, [pendingCount, totalCount, todayIso, isHer, triggerSakuga]);
+
+  const herName = isHer ? (profile?.displayName?.trim() ?? '') : '';
+  const herGreeting = getGreetingForHour(hour, herName);
+
+  const fireDoneEffects = (cardId: string) => {
+    triggerHaptic('success');
+    const nextNonce = Date.now();
+    setSlashKeys((prev) => ({ ...prev, [cardId]: nextNonce }));
+    triggerSakuga({ kind: 'BLOCK_DONE', nonce: nextNonce });
   };
 
   const isChapterCard = (card: PersonalPlanCard) =>
@@ -227,7 +247,7 @@ export default function TodayScreen() {
         recordCardId: card.id,
         manualItemId: card.manualItemId,
       });
-      fireDoneEffects(card.id, true);
+      fireDoneEffects(card.id);
       return;
     }
     if (!card.isDone && card.kind === 'SPACED_REVISION' && card.topicId) {
@@ -239,13 +259,13 @@ export default function TodayScreen() {
         dateIso: todayIso,
         recordCardId: card.id,
       });
-      fireDoneEffects(card.id, true);
+      fireDoneEffects(card.id);
       return;
     }
 
     const res = togglePersonalCardDone({ card, todayIso });
     if (res.becameDone) {
-      fireDoneEffects(card.id, true);
+      fireDoneEffects(card.id);
       if (!isHer && card.kind === 'LECTURE') {
         const lecSub = card.subject.toLowerCase().includes('math')
           ? 'Maths'
@@ -270,7 +290,7 @@ export default function TodayScreen() {
       manualItemId: card.manualItemId,
     });
     setExpandedCardId(null);
-    fireDoneEffects(card.id, true);
+    fireDoneEffects(card.id);
   };
 
   const handleFinishChapter = (card: PersonalPlanCard) => {
@@ -285,7 +305,7 @@ export default function TodayScreen() {
       manualItemId: card.manualItemId,
     });
     setExpandedCardId(null);
-    fireDoneEffects(card.id, true);
+    fireDoneEffects(card.id);
   };
 
   const handleClearWeakAndRevise = (card: PersonalPlanCard) => {
@@ -299,7 +319,7 @@ export default function TodayScreen() {
       dateIso: todayIso,
       recordCardId: card.id,
     });
-    fireDoneEffects(card.id, true);
+    fireDoneEffects(card.id);
   };
 
   const personTitle = isHer
