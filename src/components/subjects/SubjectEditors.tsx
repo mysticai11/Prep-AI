@@ -5,6 +5,8 @@ import { SheetModal } from '../SheetModal';
 import { PartialSplitSheet } from './PartialSplitSheet';
 import { SimpleCalendarPicker } from '../primitives/SimpleCalendarPicker';
 import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import { matchCoveredSubtopicsFromInput } from '../../core/topicContinuity';
+import { parseStringList } from '../../core/trustAudit';
 import type { StudyDate } from '../../types/schema';
 import type {
   DbCanonicalTopicRow,
@@ -444,6 +446,9 @@ export function StudyBlockEditorSheet({
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const updateBlockMeta = useLearningStore((s) => s.updateBlockMeta);
   const recordPractice = useLearningStore((s) => s.recordPractice);
+  const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
+  const addSubtopicToTopic = useExamStore((s) => s.addSubtopicToTopic);
 
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState(subjects[0] ?? 'Computers');
@@ -452,6 +457,7 @@ export function StudyBlockEditorSheet({
   const [isLocked, setIsLocked] = useState(false);
   const [pracAttempted, setPracAttempted] = useState('');
   const [pracCorrect, setPracCorrect] = useState('');
+  const [coveredInput, setCoveredInput] = useState('');
   const [dayIndex, setDayIndex] = useState(String(defaultDayIndex));
   const [showPartial, setShowPartial] = useState(false);
   const [showPickDay, setShowPickDay] = useState(false);
@@ -474,6 +480,7 @@ export function StudyBlockEditorSheet({
       setIsLocked((block.is_locked ?? 0) === 1);
       setPracAttempted('');
       setPracCorrect('');
+      setCoveredInput('');
       setDayIndex(String(block.day_index));
     } else {
       setTitle('');
@@ -483,6 +490,7 @@ export function StudyBlockEditorSheet({
       setIsLocked(false);
       setPracAttempted('');
       setPracCorrect('');
+      setCoveredInput('');
       setDayIndex(String(defaultDayIndex));
     }
   }, [visible, mode, block, defaultDayIndex, subjects]);
@@ -672,7 +680,21 @@ export function StudyBlockEditorSheet({
               </Pressable>
             </View>
             {block.topic_id ? (
-              <View style={styles.row}>
+              <>
+                <View style={styles.field}>
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                    Subtopics covered in this part (optional)
+                  </Text>
+                  <TextInput
+                    value={coveredInput}
+                    onChangeText={setCoveredInput}
+                    placeholder="e.g. Basic rules, Either-Or"
+                    placeholderTextColor={t.inkMuted}
+                    returnKeyType="done"
+                    style={[styles.input, { borderColor: t.rule, color: t.text, backgroundColor: t.wash }]}
+                  />
+                </View>
+                <View style={styles.row}>
                 <View style={[styles.field, styles.flex1]}>
                   <Text style={[TYPE.meta, { color: t.inkMuted }]}>Q attempted</Text>
                   <TextInput
@@ -696,6 +718,7 @@ export function StudyBlockEditorSheet({
                   />
                 </View>
               </View>
+              </>
             ) : null}
           </View>
         ) : null}
@@ -725,6 +748,22 @@ export function StudyBlockEditorSheet({
                     : b,
                 ),
               }));
+              if (coveredInput.trim().length > 0 && block.topic_id) {
+                const ct = canonicalTopics.find((x) => x.id === block.topic_id);
+                const official = parseStringList(ct?.subtopics_json);
+                const doneSet = new Set(parseStringList(ct?.subtopics_done_json));
+                const matched = matchCoveredSubtopicsFromInput(coveredInput, official);
+                for (const st of matched.matchedOfficial) {
+                  if (!doneSet.has(st)) {
+                    toggleTopicSubtopicDone(block.topic_id, st);
+                    doneSet.add(st);
+                  }
+                }
+                for (const ex of matched.extraCustom) {
+                  addSubtopicToTopic(block.topic_id, ex);
+                  toggleTopicSubtopicDone(block.topic_id, ex);
+                }
+              }
               const att = parseInt(pracAttempted, 10);
               const cor = parseInt(pracCorrect, 10);
               if (Number.isFinite(att) && att > 0 && block.topic_id) {

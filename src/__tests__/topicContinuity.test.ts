@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyTopicWrapChoice,
+  buildPartCoverageSuggestion,
   computeTopicPartCount,
   detectFinalPartInfo,
   formatPartTitle,
+  matchCoveredSubtopicsFromInput,
   parsePartTag,
   stripPartSuffix,
 } from '../core/topicContinuity';
@@ -217,5 +219,29 @@ describe('Topic Continuity & Lecture-Friendly Part-Wise Engine', () => {
       const subs = blocks.map((b) => b.subject);
       expect(new Set(subs).size).toBe(subs.length);
     }
+  });
+
+  it('matches typed covered subtopics against official syllabus and suggests remaining vs mixed practice', () => {
+    const official = [
+      'Basic Inequality Rules',
+      'Direct Comparison',
+      'Coded Inequalities',
+      'Either-Or Cases',
+      'Conclusion-Based Questions',
+    ];
+    const match = matchCoveredSubtopicsFromInput('basic rules, coded, teacher special shortcut', official);
+    expect(match.matchedOfficial).toContain('Coded Inequalities');
+    expect(match.matchedOfficial).toContain('Basic Inequality Rules');
+    expect(match.extraCustom).toEqual(['teacher special shortcut']);
+
+    const partial = buildPartCoverageSuggestion(official, match.matchedOfficial);
+    expect(partial.allCovered).toBe(false);
+    expect(partial.doneCount).toBe(2);
+    expect(partial.remaining).toHaveLength(3);
+    expect(partial.suggestion).toContain('3 subtopics still left');
+
+    const full = buildPartCoverageSuggestion(official, official);
+    expect(full.allCovered).toBe(true);
+    expect(full.suggestion).toContain('Mixed Practice');
   });
 });

@@ -242,3 +242,128 @@ export function applyTopicWrapChoice(params: {
     (a, b) => a.day_index - b.day_index || (a.sort_order ?? 999) - (b.sort_order ?? 999),
   );
 }
+
+export interface SubtopicMatchResult {
+  matchedOfficial: string[];
+  extraCustom: string[];
+}
+
+function normSubText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9&]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Matches free-text covered notes (comma, semicolon, or newline separated)
+ * against a topic's official/existing syllabus subtopics cleanly.
+ * - Matches exact normalized text, substring containment (len >= 4), or >= 60% token overlap.
+ * - Preserves unmatched entries as `extraCustom` so lecture-only concepts are never dropped.
+ */
+export function matchCoveredSubtopicsFromInput(
+  rawInput: string,
+  officialSubtopics: readonly string[],
+): SubtopicMatchResult {
+  const entries = rawInput
+    .split(/[,;\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+  if (entries.length === 0) {
+    return { matchedOfficial: [], extraCustom: [] };
+  }
+
+  const matchedSet = new Set<string>();
+  const extraCustom: string[] = [];
+
+  for (const entry of entries) {
+    const nEntry = normSubText(entry);
+    if (!nEntry) continue;
+    const entryTokens = nEntry.split(' ').filter((w) => w.length >= 3);
+
+    let bestMatch: string | null = null;
+    let bestScore = 0;
+
+    for (const off of officialSubtopics) {
+      const nOff = normSubText(off);
+      if (!nOff) continue;
+      if (nOff === nEntry) {
+        bestMatch = off;
+        bestScore = 10;
+        break;
+      }
+      if (
+        (nEntry.length >= 4 && nOff.includes(nEntry)) ||
+        (nOff.length >= 4 && nEntry.includes(nOff))
+      ) {
+        const sc = 3 + Math.min(nEntry.length, nOff.length) / Math.max(nEntry.length, nOff.length);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestMatch = off;
+        }
+        continue;
+      }
+      if (entryTokens.length > 0) {
+        const offTokens = new Set(nOff.split(' ').filter((w) => w.length >= 3));
+        const hits = entryTokens.filter((tk) => offTokens.has(tk)).length;
+        const ratio = hits / entryTokens.length;
+        if (hits >= 1 && ratio >= 0.6 && ratio > bestScore) {
+          bestScore = ratio;
+          bestMatch = off;
+        }
+      }
+    }
+
+    if (bestMatch) {
+      matchedSet.add(bestMatch);
+    } else if (!extraCustom.some((x) => normSubText(x) === nEntry)) {
+      extraCustom.push(entry);
+    }
+  }
+
+  return {
+    matchedOfficial: Array.from(matchedSet),
+    extraCustom,
+  };
+}
+
+/**
+ * Computes an honest coverage summary & next-step suggestion for a topic after logging a part.
+ */
+export function buildPartCoverageSuggestion(
+  allSubtopics: readonly string[],
+  doneSubtopics: readonly string[],
+): {
+  doneCount: number;
+  totalCount: number;
+  remaining: string[];
+  allCovered: boolean;
+  suggestion: string;
+} {
+  if (allSubtopics.length === 0) {
+    return {
+      doneCount: 0,
+      totalCount: 0,
+      remaining: [],
+      allCovered: false,
+      suggestion: 'No subtopic list yet — add what you covered above if you want to track it.',
+    };
+  }
+  const doneSet = new Set(doneSubtopics);
+  const doneCount = allSubtopics.filter((s) => doneSet.has(s)).length;
+  const remaining = allSubtopics.filter((s) => !doneSet.has(s));
+  const allCovered = remaining.length === 0;
+  const suggestion = allCovered
+    ? 'All listed subtopics are covered — ready for Mixed Practice.'
+    : `${remaining.length} subtopic${remaining.length === 1 ? '' : 's'} still left to cover.`;
+
+  return {
+    doneCount,
+    totalCount: allSubtopics.length,
+    remaining,
+    allCovered,
+    suggestion,
+  };
+}
+

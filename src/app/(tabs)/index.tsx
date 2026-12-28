@@ -43,7 +43,7 @@ import { DailyNotesSheet } from '../../components/subjects/DailyNotesSheet';
 import { OverdueRecoverySheet } from '../../components/today/OverdueRecoverySheet';
 import { WorkspaceSwitcherSheet } from '../../components/today/WorkspaceSwitcherSheet';
 import { TopicWrapSheet } from '../../components/today/TopicWrapSheet';
-import { detectFinalPartInfo } from '../../core/topicContinuity';
+import { detectFinalPartInfo, parsePartTag } from '../../core/topicContinuity';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -131,6 +131,7 @@ export default function TodayScreen() {
   const toggleBlockDone = useExamStore((s) => s.toggleBlockDone);
   const applyTopicWrap = useExamStore((s) => s.applyTopicWrap);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
+  const addSubtopicToTopic = useExamStore((s) => s.addSubtopicToTopic);
   const pushBlockToTomorrow = useExamStore((s) => s.pushBlockToTomorrow);
   const moveBlockToDay = useExamStore((s) => s.moveBlockToDay);
   const addTopicToDay = useExamStore((s) => s.addTopicToDay);
@@ -184,8 +185,11 @@ export default function TodayScreen() {
   const [showDailyNotes, setShowDailyNotes] = useState(false);
   const [wrapPrompt, setWrapPrompt] = useState<{
     blockId: string;
+    topicId: string | null;
     topicTitle: string;
     subject: string;
+    partLabel: string | null;
+    isFinalPart: boolean;
   } | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(
     () => getPref('study_reminders_enabled', '0') === '1',
@@ -372,11 +376,24 @@ export default function TodayScreen() {
           }
         }
         scrollRef.current?.scrollTo({ y: 0, animated: true });
-        if (wrapInfo.isFinalPart) {
+        const pt = parsePartTag(blk.title);
+        const shouldOpenWrap =
+          wrapInfo.isFinalPart ||
+          (pt !== null && blk.topic_id !== null) ||
+          (blk.topic_id !== null &&
+            (blk.block_kind ?? 'STUDY') === 'STUDY' &&
+            parseStringList(
+              useExamStore.getState().canonicalTopics.find((ct) => ct.id === blk.topic_id)
+                ?.subtopics_json,
+            ).length > 0);
+        if (shouldOpenWrap) {
           setWrapPrompt({
             blockId: blk.id,
+            topicId: blk.topic_id,
             topicTitle: wrapInfo.topicTitle,
             subject: blk.subject,
+            partLabel: pt ? `Part ${pt.partNumber}/${pt.totalParts}` : null,
+            isFinalPart: wrapInfo.isFinalPart,
           });
         }
         if (res.allDayDone) {
@@ -420,11 +437,24 @@ export default function TodayScreen() {
       }
       if (blk.status === 'PENDING') {
         scrollRef.current?.scrollTo({ y: 0, animated: true });
-        if (wrapInfo?.isFinalPart) {
+        const pt = parsePartTag(blk.title);
+        const shouldOpenWrap =
+          Boolean(wrapInfo?.isFinalPart) ||
+          (pt !== null && blk.topic_id !== null) ||
+          (blk.topic_id !== null &&
+            (blk.block_kind ?? 'STUDY') === 'STUDY' &&
+            parseStringList(
+              useExamStore.getState().canonicalTopics.find((ct) => ct.id === blk.topic_id)
+                ?.subtopics_json,
+            ).length > 0);
+        if (shouldOpenWrap && wrapInfo) {
           setWrapPrompt({
             blockId: blk.id,
+            topicId: blk.topic_id,
             topicTitle: wrapInfo.topicTitle,
             subject: blk.subject,
+            partLabel: pt ? `Part ${pt.partNumber}/${pt.totalParts}` : null,
+            isFinalPart: wrapInfo.isFinalPart,
           });
         }
         if (res.allDayDone) {
@@ -1433,11 +1463,46 @@ export default function TodayScreen() {
         visible={wrapPrompt !== null}
         topicTitle={wrapPrompt?.topicTitle ?? ''}
         subject={wrapPrompt?.subject ?? ''}
-        onChoose={(choice) => {
+        partLabel={wrapPrompt?.partLabel ?? null}
+        isFinalPart={wrapPrompt?.isFinalPart ?? false}
+        subtopics={
+          wrapPrompt?.topicId
+            ? parseStringList(
+                canonicalTopics.find((ct) => ct.id === wrapPrompt.topicId)?.subtopics_json,
+              )
+            : []
+        }
+        alreadyDoneSubtopics={
+          wrapPrompt?.topicId
+            ? parseStringList(
+                canonicalTopics.find((ct) => ct.id === wrapPrompt.topicId)?.subtopics_done_json,
+              )
+            : []
+        }
+        onSaveCoverage={(matched, extras) => {
+          const tid = wrapPrompt?.topicId;
+          if (!tid) return;
+          const curTopic = useExamStore
+            .getState()
+            .canonicalTopics.find((ct) => ct.id === tid);
+          const alreadyDone = new Set(parseStringList(curTopic?.subtopics_done_json));
+          for (const st of matched) {
+            if (!alreadyDone.has(st)) {
+              toggleTopicSubtopicDone(tid, st);
+              alreadyDone.add(st);
+            }
+          }
+          for (const ex of extras) {
+            const clean = ex.trim();
+            if (!clean) continue;
+            addSubtopicToTopic(tid, clean);
+            toggleTopicSubtopicDone(tid, clean);
+          }
+        }}
+        onChooseWrap={(choice) => {
           if (wrapPrompt) {
             applyTopicWrap(wrapPrompt.blockId, choice);
           }
-          setWrapPrompt(null);
         }}
         onClose={() => setWrapPrompt(null)}
       />

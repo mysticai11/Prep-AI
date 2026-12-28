@@ -604,13 +604,13 @@ export default function PlanScreen() {
         {planViewMode === 'WEEK' ? <WeeklyReviewCard review={weeklyReview} /> : null}
         <MasteryDashboardCard />
         <OutlineButton
-          label="Adaptive planner & thresholds"
+          label="Adaptive planner"
           variant="action"
           height={42}
           onPress={() => setShowAdaptiveSheet(true)}
         />
         <OutlineButton
-          label="Re-align (1 topic/subject, keep Done)"
+          label="Re-align (1 topic / subject)"
           height={42}
           onPress={() => {
             const doneCount = wsBlocks.filter((b) => b.status === 'DONE').length;
