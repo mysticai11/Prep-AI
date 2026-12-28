@@ -173,7 +173,14 @@ export function buildMultiSubjectSchedule(params: SpreadScheduleParams): SpreadS
 
   const preserved = existingBlocks.filter((b) => {
     if (b.workspace_id !== workspaceId) return false;
-    if (b.status === 'DONE' || (b.is_custom ?? 0) === 1 || (b.is_locked ?? 0) === 1) return true;
+    if (
+      b.status === 'DONE' ||
+      (b.is_custom ?? 0) === 1 ||
+      (b.is_locked ?? 0) === 1 ||
+      b.block_kind === 'REVISION'
+    ) {
+      return true;
+    }
     if (subjectFilter && b.subject !== subjectFilter) return true;
     return false;
   });

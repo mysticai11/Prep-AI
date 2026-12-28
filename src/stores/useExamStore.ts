@@ -1,9 +1,20 @@
 import { create } from 'zustand';
 import { showKuonAlert } from './useDialogStore';
-import { useLearningStore } from './useLearningStore';
+import {
+  registerLearningToCanonicalSync,
+  useLearningStore,
+} from './useLearningStore';
+import {
+  findMatchingCanonicalTitle,
+  isMultiPartLectureBlockTitle,
+} from '../core/syllabusIntelligence/subtopicSync';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
-import { applyTopicWrapChoice, type TopicWrapChoice } from '../core/topicContinuity';
+import {
+  applyTopicWrapChoice,
+  detectWrapDayConflict,
+  type TopicWrapChoice,
+} from '../core/topicContinuity';
 import {
   compileHybridTriExamPlan,
   compileIntelligentPlan,
@@ -561,7 +572,13 @@ interface ExamStoreState {
   }) => { workspaceId: string; topicCount: number; subjectCount: number; topicIdBySubjectAndTitle?: Map<string, string> };
   replaceWorkspaceStudyBlocks: (workspaceId: string, nextBlocks: DbStudyBlockRow[]) => void;
   applyTopicWrap: (blockId: string, choice: TopicWrapChoice) => void;
-  realignPlanOneTopicPerSubject: () => { keptDone: number; scheduled: number; endDay: number };
+  realignPlanOneTopicPerSubject: (subjectsPerDay?: number) => {
+    keptDone: number;
+    keptLocked: number;
+    keptRevisions: number;
+    scheduled: number;
+    endDay: number;
+  };
   scheduleSyllabusAcrossDays: (params: {
     startDay: number;
     topicsPerDay: number;
@@ -713,6 +730,19 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   hydrate: () => {
     if (get().hydrated) return;
+    registerLearningToCanonicalSync((wsId, topicId, subTitle, isDone) => {
+      const state = get();
+      if (state.activeWorkspaceId !== wsId) return;
+      const topic = state.canonicalTopics.find((ct) => ct.id === topicId);
+      if (!topic) return;
+      const canonicalSubs = parseStringList(topic.subtopics_json);
+      const matched = findMatchingCanonicalTitle(subTitle, canonicalSubs);
+      if (!matched) return;
+      const alreadyDone = parseStringList(topic.subtopics_done_json).includes(matched);
+      if (alreadyDone !== isDone) {
+        state.toggleTopicSubtopicDone(topicId, matched);
+      }
+    });
     const seed = buildV2SeedSnapshot();
     const pyqStarter = buildStarterPyqData();
     const v4Graph = buildCanonicalGraphV4();
@@ -1711,6 +1741,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       if (allSubs.length > 0) {
         if (Array.isArray(explicitCoveredPoints)) {
           resolvedSessionPoints = explicitCoveredPoints;
+        } else if (isMultiPartLectureBlockTitle(target.title)) {
+          // Lecture-friendly multi-part block: never auto-tick all subtopics on Part 1/3!
+          // User logs exact subtopics covered via TopicWrapSheet or Concepts checklist.
+          resolvedSessionPoints = [];
         } else {
           resolvedSessionPoints =
             getBlockPoints(target) ?? inferLegacyBlockPoints(target.title, allSubs);
@@ -2793,6 +2827,14 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     };
     updateCanonicalTopicSubtopicsDone(topicId, cleanDone);
     updateCanonicalTopicRow(updatedTopic);
+    useLearningStore
+      .getState()
+      .syncFromCanonicalSubtopic(
+        s.activeWorkspaceId,
+        topicId,
+        subtopic,
+        cleanDone.includes(subtopic),
+      );
 
     // Sync linked STUDY block status on the active workspace
     let nextBlocks = s.studyBlocks;
@@ -3592,6 +3634,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const s = get();
     const blk = s.studyBlocks.find((b) => b.id === blockId);
     if (!blk) return;
+    const conflictWarning = detectWrapDayConflict(blk, s.studyBlocks);
     const nextAll = applyTopicWrapChoice({
       choice,
       block: blk,
@@ -3599,19 +3642,22 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     });
     const wsOnly = nextAll.filter((b) => b.workspace_id === blk.workspace_id);
     upsertStudyBlocksForWorkspace(blk.workspace_id, wsOnly);
+    const baseMsg =
+      choice === 'MIXED_PRACTICE'
+        ? `Added Mixed Practice tomorrow (shifted later ${blk.subject} topics +1 day).`
+        : `Added Extra Part tomorrow (shifted later ${blk.subject} topics +1 day).`;
     set({
       studyBlocks: nextAll,
-      toastMessage:
-        choice === 'MIXED_PRACTICE'
-          ? `Added Mixed Practice tomorrow (shifted later ${blk.subject} topics +1 day).`
-          : `Added Extra Part tomorrow (shifted later ${blk.subject} topics +1 day).`,
+      toastMessage: conflictWarning ? `${baseMsg} ${conflictWarning}` : baseMsg,
     });
   },
 
-  realignPlanOneTopicPerSubject: () => {
+  realignPlanOneTopicPerSubject: (subjectsPerDay) => {
     const s = get();
     const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
-    if (!ws) return { keptDone: 0, scheduled: 0, endDay: 1 };
+    if (!ws) {
+      return { keptDone: 0, keptLocked: 0, keptRevisions: 0, scheduled: 0, endDay: 1 };
+    }
     let subs: string[] = ['General'];
     try {
       const parsed = JSON.parse(ws.subjects_json);
@@ -3619,9 +3665,16 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     } catch {
       subs = ['General'];
     }
-    const keptDone = s.studyBlocks.filter(
-      (b) => b.workspace_id === ws.id && b.status === 'DONE',
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+    const keptDone = wsBlocks.filter((b) => b.status === 'DONE').length;
+    const keptLocked = wsBlocks.filter(
+      (b) => b.status === 'PENDING' && ((b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1),
     ).length;
+    const keptRevisions = wsBlocks.filter(
+      (b) => b.status === 'PENDING' && b.block_kind === 'REVISION',
+    ).length;
+    const perDay = Math.max(1, Math.min(4, Math.round(subjectsPerDay ?? Math.min(2, subs.length))));
+
     const res = buildMultiSubjectSchedule({
       workspaceId: ws.id,
       subjects: subs,
@@ -3631,16 +3684,16 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       courseClasses: s.courseClasses,
       existingBlocks: s.studyBlocks,
       startDay: Math.max(1, s.todayDayIndex),
-      topicsPerDay: Math.max(1, Math.min(4, subs.length)),
+      topicsPerDay: perDay,
       minsPerTopic: 50,
       includeWeekends: true,
     });
     upsertStudyBlocksForWorkspace(ws.id, res.blocks);
     set({
       studyBlocks: [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...res.blocks],
-      toastMessage: `Re-aligned: 1 topic per subject/day (${keptDone} done kept safe).`,
+      toastMessage: `Re-aligned (${perDay} subj/day): kept ${keptDone} done, ${keptLocked} locked, ${keptRevisions} rev.`,
     });
-    return { keptDone, scheduled: res.addedCount, endDay: res.endDay };
+    return { keptDone, keptLocked, keptRevisions, scheduled: res.addedCount, endDay: res.endDay };
   },
 
   scheduleSyllabusAcrossDays: (params) => {
@@ -4551,11 +4604,25 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   clearUpcomingPlan: () => {
     const s = get();
+    const lockedCount = s.studyBlocks.filter(
+      (b) =>
+        b.workspace_id === s.activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        (b.is_locked ?? 0) === 1,
+    ).length;
     const removedBlocks = s.studyBlocks.filter(
-      (b) => b.workspace_id === s.activeWorkspaceId && b.status === 'PENDING',
+      (b) =>
+        b.workspace_id === s.activeWorkspaceId &&
+        b.status === 'PENDING' &&
+        (b.is_locked ?? 0) !== 1,
     );
     if (removedBlocks.length === 0) {
-      set({ toastMessage: 'No unfinished sessions to clear.' });
+      set({
+        toastMessage:
+          lockedCount > 0
+            ? `No unlocked sessions to clear (${lockedCount} locked kept safe).`
+            : 'No unfinished sessions to clear.',
+      });
       return 0;
     }
     const dropIds = removedBlocks.map((b) => b.id);
@@ -4568,7 +4635,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         workspaceId: s.activeWorkspaceId,
         removedBlocks,
       },
-      toastMessage: `Cleared ${removedBlocks.length} unfinished session${removedBlocks.length === 1 ? '' : 's'}.`,
+      toastMessage:
+        lockedCount > 0
+          ? `Cleared ${removedBlocks.length} sessions (${lockedCount} locked kept safe).`
+          : `Cleared ${removedBlocks.length} unfinished session${removedBlocks.length === 1 ? '' : 's'}.`,
     });
     return removedBlocks.length;
   },

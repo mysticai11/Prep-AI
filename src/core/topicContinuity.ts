@@ -243,6 +243,29 @@ export function applyTopicWrapChoice(params: {
   );
 }
 
+/**
+ * Returns an honest warning when a locked same-subject block already occupies `day + 1`
+ * so the user is never silently surprised by two same-subject blocks on one day.
+ */
+export function detectWrapDayConflict(
+  block: DbStudyBlockRow,
+  allBlocks: readonly DbStudyBlockRow[],
+): string | null {
+  const targetDay = block.day_index + 1;
+  const subjectKey = block.subject.trim().toLowerCase();
+  const conflict = allBlocks.find(
+    (b) =>
+      b.workspace_id === block.workspace_id &&
+      b.day_index === targetDay &&
+      b.status === 'PENDING' &&
+      (b.block_kind ?? 'STUDY') === 'STUDY' &&
+      ((b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1) &&
+      b.subject.trim().toLowerCase() === subjectKey,
+  );
+  if (!conflict) return null;
+  return `Note: Day ${targetDay} already has a locked ${block.subject} block ("${conflict.title}").`;
+}
+
 export interface SubtopicMatchResult {
   matchedOfficial: string[];
   extraCustom: string[];

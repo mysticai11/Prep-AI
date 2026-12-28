@@ -23,6 +23,7 @@ import {
   normalizeMasteryThresholds,
   parseMasteryThresholdsJson,
 } from '../core/syllabusIntelligence/masteryEngine';
+import { findMatchingLearningSubtopicIds } from '../core/syllabusIntelligence/subtopicSync';
 import {
   suggestOfflineBreakdown,
   type EnhancedSubjectDraft,
@@ -48,6 +49,19 @@ export const EMPTY_LOCKED_DAYS: number[] = [];
 const PREF_THRESHOLDS = 'mastery_thresholds_json';
 const PREF_LOCKED_DAYS = 'locked_study_days_json';
 const PREF_DRILL_LINKS = 'drill_topic_links_json';
+
+type CanonicalSyncCallback = (
+  workspaceId: string,
+  syllabusPointId: string,
+  subtopicTitle: string,
+  isDone: boolean,
+) => void;
+
+let canonicalSyncListener: CanonicalSyncCallback | null = null;
+
+export function registerLearningToCanonicalSync(cb: CanonicalSyncCallback): void {
+  canonicalSyncListener = cb;
+}
 
 export interface DrillTopicLink {
   topicId: string;
@@ -136,6 +150,12 @@ interface LearningStoreState {
   deleteSubtopic: (subtopicId: string) => void;
   moveSubtopic: (subtopicId: string, direction: 'UP' | 'DOWN') => void;
   toggleSubtopicComplete: (subtopicId: string) => void;
+  syncFromCanonicalSubtopic: (
+    workspaceId: string,
+    syllabusPointId: string,
+    subtopicTitle: string,
+    isDone: boolean,
+  ) => void;
   removeTopicBreakdown: (workspaceId: string, syllabusPointId: string) => void;
 
   expandTopicOffline: (params: {
@@ -404,6 +424,56 @@ export const useLearningStore = create<LearningStoreState>((set, get) => ({
     set((st) => ({
       concepts: nextConcepts,
       subtopics: st.subtopics.map((x) => (x.id === subtopicId ? updatedSub : x)),
+    }));
+    canonicalSyncListener?.(
+      target.workspace_id,
+      target.syllabus_point_id,
+      target.title,
+      nextPct >= 100,
+    );
+  },
+
+  syncFromCanonicalSubtopic: (workspaceId, syllabusPointId, subtopicTitle, isDone) => {
+    const s = get();
+    const matchedIds = findMatchingLearningSubtopicIds(
+      subtopicTitle,
+      syllabusPointId,
+      s.subtopics,
+      workspaceId,
+    );
+    if (matchedIds.length === 0) return;
+    const matchSet = new Set(matchedIds);
+    const nextPct = isDone ? 100 : 0;
+    const now = Date.now();
+    let nextConcepts = s.concepts;
+    const updatedMap = new Map<string, DbLearningSubtopicRow>();
+    for (const sub of s.subtopics) {
+      if (!matchSet.has(sub.id)) continue;
+      if ((sub.completion_pct >= 100) === isDone) continue;
+      const linkedCons = nextConcepts.filter((c) => c.subtopic_id === sub.id);
+      if (linkedCons.length > 0) {
+        const flag = isDone ? 1 : 0;
+        const patchedCons = linkedCons.map((c) => ({ ...c, is_done: flag, updated_at: now }));
+        upsertLearningConceptsBatch(getDatabase(), patchedCons);
+        const cMap = new Map(patchedCons.map((c) => [c.id, c]));
+        nextConcepts = nextConcepts.map((c) => cMap.get(c.id) ?? c);
+      }
+      const nextSub = recomputeAndPersistSubtopic(
+        {
+          ...sub,
+          completion_pct: nextPct,
+          last_studied_at: isDone ? now : sub.last_studied_at,
+        },
+        nextConcepts,
+        s.practiceRecords,
+        s.thresholds,
+      );
+      updatedMap.set(sub.id, nextSub);
+    }
+    if (updatedMap.size === 0) return;
+    set((st) => ({
+      concepts: nextConcepts,
+      subtopics: st.subtopics.map((x) => updatedMap.get(x.id) ?? x),
     }));
   },
 

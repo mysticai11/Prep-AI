@@ -501,9 +501,22 @@ export default function SyllabusScreen() {
           ) : (
             intelResults.map((tp) => {
               const prog = computeTopicProgress(tp);
-              const subCount = learnSubtopics.filter(
+              const q = intelQuery.trim().toLowerCase();
+              const topicLearnSubs = learnSubtopics.filter(
                 (s) => s.workspace_id === activeWorkspaceId && s.syllabus_point_id === tp.id,
-              ).length;
+              );
+              const subIdSet = new Set(topicLearnSubs.map((s) => s.id));
+              const matchedSubs = q
+                ? [
+                    ...topicLearnSubs
+                      .filter((s) => s.title.toLowerCase().includes(q))
+                      .map((s) => s.title),
+                    ...learnConcepts
+                      .filter((c) => subIdSet.has(c.subtopic_id) && c.title.toLowerCase().includes(q))
+                      .map((c) => c.title),
+                  ]
+                : [];
+              const subCount = topicLearnSubs.length;
               return (
                 <Row
                   key={tp.id}
@@ -521,7 +534,11 @@ export default function SyllabusScreen() {
                 >
                   <Text style={[TYPE.label, { color: t.inkMuted }]}>{tp.subject}</Text>
                   <Text style={[TYPE.body, { color: t.fg, marginTop: 2 }]}>{tp.title}</Text>
-                  {subCount > 0 ? (
+                  {matchedSubs.length > 0 ? (
+                    <Text style={[TYPE.meta, { color: t.actionText, marginTop: 2 }]}>
+                      Matched: {Array.from(new Set(matchedSubs)).slice(0, 3).join(' · ')}
+                    </Text>
+                  ) : subCount > 0 ? (
                     <Text style={[TYPE.meta, { color: t.actionText, marginTop: 2 }]}>
                       {subCount} learning subtopic{subCount === 1 ? '' : 's'}
                     </Text>

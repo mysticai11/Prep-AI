@@ -141,6 +141,8 @@ export default function PlanScreen() {
   );
   const [showAuditSheet, setShowAuditSheet] = useState(false);
   const [showAdaptiveSheet, setShowAdaptiveSheet] = useState(false);
+  const [showRealignSheet, setShowRealignSheet] = useState(false);
+  const [realignSubjectsPerDay, setRealignSubjectsPerDay] = useState<1 | 2 | 3>(2);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
   const lockedDays = useLearningStore(
     (s) => s.lockedDaysByWorkspace[activeWorkspaceId] ?? EMPTY_LOCKED_DAYS,
@@ -612,25 +614,7 @@ export default function PlanScreen() {
         <OutlineButton
           label="Re-align (1 topic / subject)"
           height={42}
-          onPress={() => {
-            const doneCount = wsBlocks.filter((b) => b.status === 'DONE').length;
-            const lockedCount = wsBlocks.filter(
-              (b) => b.status === 'PENDING' && ((b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1),
-            ).length;
-            showKuonAlert(
-              'Re-align plan?',
-              `Groups each subject to strictly 1 active topic per day (Part 1 → Part 2 → Part 3). Keeps ${doneCount} done and ${lockedCount} locked/custom task${lockedCount === 1 ? '' : 's'} safe.`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Re-align',
-                  onPress: () => {
-                    realignPlanOneTopicPerSubject();
-                  },
-                },
-              ],
-            );
-          }}
+          onPress={() => setShowRealignSheet(true)}
         />
 
         {prevWeekNum >= 1 &&
@@ -1234,6 +1218,36 @@ export default function PlanScreen() {
         visible={showAdaptiveSheet}
         onClose={() => setShowAdaptiveSheet(false)}
       />
+
+      <Sheet
+        visible={showRealignSheet}
+        title="RE-ALIGN PLAN"
+        subtitle="Max 1 topic per subject each day"
+        onClose={() => setShowRealignSheet(false)}
+      >
+        <View style={styles.sheetBody}>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>SUBJECTS PER DAY</Text>
+          <Segmented
+            options={[
+              { value: '1', label: '1 / day' },
+              { value: '2', label: '2 / day' },
+              { value: '3', label: '3 / day' },
+            ]}
+            value={String(realignSubjectsPerDay) as '1' | '2' | '3'}
+            onChange={(val) => setRealignSubjectsPerDay(Number(val) as 1 | 2 | 3)}
+          />
+          <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+            {`Keeps safe: ${wsBlocks.filter((b) => b.status === 'DONE').length} done · ${wsBlocks.filter((b) => b.status === 'PENDING' && ((b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1)).length} locked/custom · ${wsBlocks.filter((b) => b.status === 'PENDING' && b.block_kind === 'REVISION').length} reviews`}
+          </Text>
+          <PrimaryButton
+            label={`Re-align (${realignSubjectsPerDay} / day)`}
+            onPress={() => {
+              realignPlanOneTopicPerSubject(realignSubjectsPerDay);
+              setShowRealignSheet(false);
+            }}
+          />
+        </View>
+      </Sheet>
     </SafeAreaView>
   );
 }
