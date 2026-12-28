@@ -191,6 +191,14 @@ export default function TodayScreen() {
     partLabel: string | null;
     isFinalPart: boolean;
   } | null>(null);
+  const [logOffer, setLogOffer] = useState<{
+    blockId: string;
+    topicId: string | null;
+    topicTitle: string;
+    subject: string;
+    partLabel: string | null;
+  } | null>(null);
+  const logOfferTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(
     () => getPref('study_reminders_enabled', '0') === '1',
   );
@@ -219,6 +227,7 @@ export default function TodayScreen() {
     return () => {
       for (const id of timers.values()) clearTimeout(id);
       timers.clear();
+      if (logOfferTimerRef.current) clearTimeout(logOfferTimerRef.current);
     };
   }, []);
 
@@ -377,24 +386,33 @@ export default function TodayScreen() {
         }
         scrollRef.current?.scrollTo({ y: 0, animated: true });
         const pt = parsePartTag(blk.title);
-        const shouldOpenWrap =
-          wrapInfo.isFinalPart ||
-          (pt !== null && blk.topic_id !== null) ||
-          (blk.topic_id !== null &&
-            (blk.block_kind ?? 'STUDY') === 'STUDY' &&
-            parseStringList(
-              useExamStore.getState().canonicalTopics.find((ct) => ct.id === blk.topic_id)
-                ?.subtopics_json,
-            ).length > 0);
-        if (shouldOpenWrap) {
+        const hasSubs =
+          blk.topic_id !== null &&
+          (blk.block_kind ?? 'STUDY') === 'STUDY' &&
+          parseStringList(
+            useExamStore.getState().canonicalTopics.find((ct) => ct.id === blk.topic_id)
+              ?.subtopics_json,
+          ).length > 0;
+        if (wrapInfo.isFinalPart) {
+          setLogOffer(null);
           setWrapPrompt({
             blockId: blk.id,
             topicId: blk.topic_id,
             topicTitle: wrapInfo.topicTitle,
             subject: blk.subject,
             partLabel: pt ? `Part ${pt.partNumber}/${pt.totalParts}` : null,
-            isFinalPart: wrapInfo.isFinalPart,
+            isFinalPart: true,
           });
+        } else if ((pt !== null && blk.topic_id !== null) || hasSubs) {
+          setLogOffer({
+            blockId: blk.id,
+            topicId: blk.topic_id,
+            topicTitle: wrapInfo.topicTitle,
+            subject: blk.subject,
+            partLabel: pt ? `Part ${pt.partNumber}/${pt.totalParts}` : null,
+          });
+          if (logOfferTimerRef.current) clearTimeout(logOfferTimerRef.current);
+          logOfferTimerRef.current = setTimeout(() => setLogOffer(null), 5500);
         }
         if (res.allDayDone) {
           triggerSakuga({
@@ -438,24 +456,33 @@ export default function TodayScreen() {
       if (blk.status === 'PENDING') {
         scrollRef.current?.scrollTo({ y: 0, animated: true });
         const pt = parsePartTag(blk.title);
-        const shouldOpenWrap =
-          Boolean(wrapInfo?.isFinalPart) ||
-          (pt !== null && blk.topic_id !== null) ||
-          (blk.topic_id !== null &&
-            (blk.block_kind ?? 'STUDY') === 'STUDY' &&
-            parseStringList(
-              useExamStore.getState().canonicalTopics.find((ct) => ct.id === blk.topic_id)
-                ?.subtopics_json,
-            ).length > 0);
-        if (shouldOpenWrap && wrapInfo) {
+        const hasSubs =
+          blk.topic_id !== null &&
+          (blk.block_kind ?? 'STUDY') === 'STUDY' &&
+          parseStringList(
+            useExamStore.getState().canonicalTopics.find((ct) => ct.id === blk.topic_id)
+              ?.subtopics_json,
+          ).length > 0;
+        if (wrapInfo?.isFinalPart) {
+          setLogOffer(null);
           setWrapPrompt({
             blockId: blk.id,
             topicId: blk.topic_id,
             topicTitle: wrapInfo.topicTitle,
             subject: blk.subject,
             partLabel: pt ? `Part ${pt.partNumber}/${pt.totalParts}` : null,
-            isFinalPart: wrapInfo.isFinalPart,
+            isFinalPart: true,
           });
+        } else if (wrapInfo && ((pt !== null && blk.topic_id !== null) || hasSubs)) {
+          setLogOffer({
+            blockId: blk.id,
+            topicId: blk.topic_id,
+            topicTitle: wrapInfo.topicTitle,
+            subject: blk.subject,
+            partLabel: pt ? `Part ${pt.partNumber}/${pt.totalParts}` : null,
+          });
+          if (logOfferTimerRef.current) clearTimeout(logOfferTimerRef.current);
+          logOfferTimerRef.current = setTimeout(() => setLogOffer(null), 5500);
         }
         if (res.allDayDone) {
           triggerSakuga({
@@ -927,6 +954,47 @@ export default function TodayScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Quiet non-blocking optional Log subtopics bar (never hijacks screen after ticking!) */}
+      {logOffer ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: GRID.outerMargin,
+            paddingVertical: 10,
+            backgroundColor: t.fg,
+            borderTopWidth: GRID.ruleThick,
+            borderTopColor: t.actionFill,
+          }}
+        >
+          <Text style={[TYPE.bodyMuted, { color: t.bg, flex: 1 }]}>
+            Logged {logOffer.topicTitle}
+            {logOffer.partLabel ? ` · ${logOffer.partLabel}` : ''}
+          </Text>
+          <Pressable
+            onPress={() => {
+              if (logOfferTimerRef.current) clearTimeout(logOfferTimerRef.current);
+              setWrapPrompt({
+                ...logOffer,
+                isFinalPart: false,
+              });
+              setLogOffer(null);
+            }}
+            style={{
+              backgroundColor: t.actionFill,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: RADIUS.control,
+            }}
+          >
+            <Text style={[TYPE.label, { color: t.onFill, fontSize: 11 }]}>
+              Log subtopics
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Flat Bottom Utility Bar */}
       <View

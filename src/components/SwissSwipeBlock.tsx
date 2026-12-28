@@ -12,9 +12,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import {
-  Check,
-  ChevronDown,
-  ChevronUp,
   Play,
 } from 'lucide-react-native';
 import { computeProportionalBlockHeight } from '../core/dayScale';
@@ -77,7 +74,6 @@ export function SwissSwipeBlock({
   const swipeCutWidth = useSharedValue(0);
   const swipeCutThickness = useSharedValue(4);
   const crossedThreshold = useSharedValue(false);
-  const [expanded, setExpanded] = useState(false);
   const [cutKey, setCutKey] = useState(0);
   const [optimisticDone, setOptimisticDone] = useState(block.status === 'DONE');
 
@@ -95,7 +91,6 @@ export function SwissSwipeBlock({
   const partTag = parsePartTag(block.title);
   const isExtraPart = /·\s*Extra\s+Part\s*$/i.test(block.title);
   const baseTitle = stripPartSuffix(block.title).replace(/\s*\+\s*typing\s*$/i, '');
-  const showChecklist = !isRevision && subtopics.length > 1;
   const doneSet = useMemo(() => new Set(subtopicsDone), [subtopicsDone]);
   const doneSubCount = subtopics.filter((s) => doneSet.has(s)).length;
 
@@ -440,72 +435,11 @@ export function SwissSwipeBlock({
               </View>
             </View>
 
-            {/* Optional lecture-order checklist (never forced sequence!) */}
-            {showChecklist ? (
-              <View style={styles.checklistSection}>
-                <Pressable
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
-                    setExpanded((v) => !v);
-                  }}
-                  accessibilityRole="button"
-                  style={styles.checklistToggle}
-                >
-                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>
-                    Concepts checklist · {doneSubCount}/{subtopics.length}
-                  </Text>
-                  {expanded ? (
-                    <ChevronUp size={15} strokeWidth={2} color={t.inkMuted} />
-                  ) : (
-                    <ChevronDown size={15} strokeWidth={2} color={t.inkMuted} />
-                  )}
-                </Pressable>
-
-                {expanded ? (
-                  <View style={[styles.subList, { borderTopColor: t.hairline }]}>
-                    {subtopics.map((st) => {
-                      const checked = doneSet.has(st);
-                      return (
-                        <Pressable
-                          key={st}
-                          onPress={() => {
-                            Haptics.selectionAsync().catch(() => undefined);
-                            onToggleSubtopic?.(st);
-                          }}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked }}
-                          style={styles.subRow}
-                        >
-                          <View
-                            style={[
-                              styles.subCheck,
-                              {
-                                borderColor: checked ? t.actionFill : t.controlOutline,
-                                backgroundColor: checked ? t.actionFill : 'transparent',
-                              },
-                            ]}
-                          >
-                            {checked ? (
-                              <Check size={12} strokeWidth={2.8} color={t.onFill} />
-                            ) : null}
-                          </View>
-                          <Text
-                            style={[
-                              styles.subText,
-                              {
-                                color: checked ? t.inkMuted : t.fg,
-                                textDecorationLine: checked ? 'line-through' : 'none',
-                              },
-                            ]}
-                          >
-                            {st}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                ) : null}
-              </View>
+            {/* Quiet single-line concepts count only — no duplicate inline checklist on Today */}
+            {!isRevision && subtopics.length > 1 ? (
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
+                {doneSubCount}/{subtopics.length} concepts covered
+              </Text>
             ) : null}
           </View>
         </Animated.View>

@@ -92,6 +92,7 @@ export default function SyllabusScreen() {
   const [intelFilter, setIntelFilter] = useState<SyllabusFilterMode>('ALL');
   const [intelQuery, setIntelQuery] = useState('');
   const [syllabusViewMode, setSyllabusViewMode] = useState<'FULL' | 'COMPACT'>('FULL');
+  const [showSearchBar, setShowSearchBar] = useState(false);
 
   const studyBlocks = useExamStore((s) => s.studyBlocks);
   const todayDayIndex = useExamStore((s) => s.todayDayIndex);
@@ -282,15 +283,25 @@ export default function SyllabusScreen() {
           </Text>
         </View>
         <View style={styles.headerIcons}>
-          {isNursing ? (
-            <Pressable
-              onPress={() => openAddStudy()}
-              style={styles.iconHit}
-              accessibilityLabel="Search and plan units"
-            >
-              <Search size={20} strokeWidth={1.9} color={t.fg} />
-            </Pressable>
-          ) : null}
+          <Pressable
+            onPress={() => {
+              if (isNursing) {
+                openAddStudy();
+              } else {
+                setShowSearchBar((v) => {
+                  if (v) {
+                    setIntelQuery('');
+                    setIntelFilter('ALL');
+                  }
+                  return !v;
+                });
+              }
+            }}
+            style={styles.iconHit}
+            accessibilityLabel={isNursing ? 'Search and plan units' : 'Search syllabus'}
+          >
+            <Search size={20} strokeWidth={1.9} color={showSearchBar ? t.actionText : t.fg} />
+          </Pressable>
           <Pressable
             onPress={() => openImport()}
             style={styles.iconHit}
@@ -308,18 +319,9 @@ export default function SyllabusScreen() {
         </View>
       </View>
 
-      {!isNursing ? (
+      {/* Search & filter drawer — collapsed at rest so the syllabus owns the whole screen */}
+      {!isNursing && showSearchBar ? (
         <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
-          <View style={{ paddingHorizontal: GRID.outerMargin, paddingTop: 10 }}>
-            <Segmented
-              options={[
-                { value: 'FULL', label: 'Full page' },
-                { value: 'COMPACT', label: 'By subject' },
-              ]}
-              value={syllabusViewMode}
-              onChange={setSyllabusViewMode}
-            />
-          </View>
           <View style={styles.intelSearchWrap}>
             <TextInput
               value={intelQuery}
@@ -327,10 +329,11 @@ export default function SyllabusScreen() {
               placeholder="Search subject, topic, subtopic, or concept"
               placeholderTextColor={t.inkMuted}
               returnKeyType="search"
+              autoFocus
               accessibilityLabel="Search syllabus"
               style={[
                 styles.intelSearchInput,
-                { borderColor: t.hairline, color: t.fg, backgroundColor: t.bg },
+                { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.bg },
               ]}
             />
           </View>
@@ -376,30 +379,6 @@ export default function SyllabusScreen() {
               );
             })}
           </ScrollView>
-          <Pressable
-            onPress={() => openAddStudy()}
-            accessibilityRole="button"
-            accessibilityLabel="Search and plan units or subtopics"
-            style={[styles.progressStripBtn, { borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline, borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline }]}
-          >
-            <View style={[styles.planBadge, { backgroundColor: t.actionFill }]}>
-              <Search size={14} strokeWidth={2.4} color={t.onFill} />
-              <Text style={[TYPE.label, { color: t.onFill }]}>
-                SEARCH & PLAN UNITS
-              </Text>
-            </View>
-          </Pressable>
-          <Pressable
-            onPress={() => openProfile()}
-            accessibilityRole="button"
-            accessibilityLabel="View full syllabus progress"
-            style={styles.progressStripBtn}
-          >
-            <Text style={[TYPE.label, { color: t.actionText, flex: 1 }]}>
-              {doneAll}/{nonSkippedAll.length} DONE · VIEW FULL PROGRESS
-            </Text>
-            <ChevronRight size={15} strokeWidth={2.2} color={t.actionText} />
-          </Pressable>
         </View>
       ) : null}
 
@@ -649,6 +628,46 @@ export default function SyllabusScreen() {
         onClose={() => setShowMoreMenu(false)}
       >
         <View style={styles.menuList}>
+          {!isNursing ? (
+            <View style={{ paddingHorizontal: GRID.outerMargin, paddingVertical: 12, borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline, gap: 8 }}>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>VIEW MODE</Text>
+              <Segmented
+                options={[
+                  { value: 'FULL', label: 'Full page' },
+                  { value: 'COMPACT', label: 'By subject' },
+                ]}
+                value={syllabusViewMode}
+                onChange={(m) => {
+                  setSyllabusViewMode(m);
+                  setShowMoreMenu(false);
+                }}
+              />
+            </View>
+          ) : null}
+          {!isNursing ? (
+            <Pressable
+              onPress={() => {
+                setShowMoreMenu(false);
+                openAddStudy();
+              }}
+              style={[styles.menuRow, { borderBottomColor: t.hairline }]}
+            >
+              <Search size={18} strokeWidth={1.9} color={t.actionText} />
+              <Text style={[TYPE.body, { color: t.fg }]}>Plan specific units</Text>
+            </Pressable>
+          ) : null}
+          {!isNursing ? (
+            <Pressable
+              onPress={() => {
+                setShowMoreMenu(false);
+                openProfile();
+              }}
+              style={[styles.menuRow, { borderBottomColor: t.hairline }]}
+            >
+              <ChevronRight size={18} strokeWidth={1.9} color={t.fg} />
+              <Text style={[TYPE.body, { color: t.fg }]}>Full progress summary</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={() => {
               setShowMoreMenu(false);

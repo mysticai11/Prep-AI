@@ -21,6 +21,7 @@ import {
 } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton } from '../primitives';
 import { BreakdownSection } from './BreakdownSection';
+import { useLearningStore } from '../../stores/useLearningStore';
 import { buildMicroTargetBlocks } from '../../core/syllabusSearchTarget';
 import { computeTopicProgress } from '../../core/trustAudit';
 import type { DbCanonicalTopicRow } from '../../db/repository';
@@ -62,6 +63,18 @@ export function UnitReaderModal({
   const [minsPerDay, setMinsPerDay] = useState<number>(45);
   const [newSub, setNewSub] = useState('');
   const [showAddSub, setShowAddSub] = useState(false);
+  const [showAdvancedBreakdown, setShowAdvancedBreakdown] = useState(false);
+  const learnSubtopics = useLearningStore((s) => s.subtopics);
+  const hasBreakdown = useMemo(
+    () =>
+      Boolean(
+        topic &&
+          learnSubtopics.some(
+            (x) => x.workspace_id === activeWorkspaceId && x.syllabus_point_id === topic.id,
+          ),
+      ),
+    [learnSubtopics, activeWorkspaceId, topic],
+  );
 
   useEffect(() => {
     if (visible) {
@@ -257,6 +270,14 @@ export function UnitReaderModal({
           ) : null}
 
           {!planMode ? (
+            hasBreakdown || showAdvancedBreakdown ? (
+              <BreakdownSection
+                workspaceId={activeWorkspaceId}
+                syllabusPointId={topic.id}
+                topicTitle={topic.title}
+                subjectName={topic.subject}
+              />
+            ) : (
             <>
               <Text style={[TYPE.label, { color: t.inkMuted, marginTop: 22, marginBottom: 8 }]}>
                 SUBTOPICS ({allSubs.length})
@@ -349,13 +370,16 @@ export function UnitReaderModal({
                 </Pressable>
               )}
 
-              <BreakdownSection
-                workspaceId={activeWorkspaceId}
-                syllabusPointId={topic.id}
-                topicTitle={topic.title}
-                subjectName={topic.subject}
-              />
+              <Pressable
+                onPress={() => setShowAdvancedBreakdown(true)}
+                style={styles.addSubTrigger}
+              >
+                <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                  Open detailed breakdown (difficulty, practice & mastery) →
+                </Text>
+              </Pressable>
             </>
+            )
           ) : (
             <View style={styles.planBody}>
               {allSubs.length > 0 ? (
