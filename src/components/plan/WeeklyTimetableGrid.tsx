@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
   },
   dayCell: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     borderWidth: GRID.ruleHair,
     borderRadius: RADIUS.control,
     alignItems: 'center',

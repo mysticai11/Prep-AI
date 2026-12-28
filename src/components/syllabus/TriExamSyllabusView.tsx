@@ -329,7 +329,7 @@ export function TriExamSyllabusView({
                 MATHS HERO TRACKER · {mhDoneCount}/{MATHS_HERO_TOTAL_CLASSES} CLASSES
               </Text>
               <Text style={[TYPE.meta, { color: t.fg, marginTop: 2 }]}>
-                Covers 100% of J&K Bank BA, JKSSB JA & JKP SI Arithmetic. Only the 4 JKP SI Advance Maths units (BEYOND MH) schedule separately.
+                Covers 100% of J&K Bank BA, JKSSB JA & JKP SI Arithmetic. Only the 6 extra JKP SI Maths chapters schedule separately.
               </Text>
             </View>
           </View>
@@ -406,7 +406,7 @@ export function TriExamSyllabusView({
                         tp.mathsHeroStatus === 'COVERED'
                           ? 'Maths Hero'
                           : isDelta || tp.mathsHeroStatus === 'BEYOND_MH'
-                            ? 'Advance Maths'
+                            ? 'Extra for JKP SI'
                             : null,
                         `${doneCount}/${allPts.length}`,
                       ]

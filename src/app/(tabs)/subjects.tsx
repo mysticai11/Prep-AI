@@ -929,7 +929,7 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
     paddingHorizontal: 10,
-    minHeight: 36,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -991,8 +991,8 @@ const styles = StyleSheet.create({
   filterChip: {
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 10,
-    minHeight: 36,
+    paddingHorizontal: 12,
+    minHeight: 44,
     justifyContent: 'center',
   },
   progressStripBtn: {

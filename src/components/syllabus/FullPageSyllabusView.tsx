@@ -385,8 +385,8 @@ const styles = StyleSheet.create({
   jumpChip: {
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 10,
-    minHeight: 36,
+    paddingHorizontal: 12,
+    minHeight: 44,
     justifyContent: 'center',
   },
   sheetScroll: {

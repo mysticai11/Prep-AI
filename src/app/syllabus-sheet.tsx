@@ -623,8 +623,8 @@ const styles = StyleSheet.create({
   jumpChip: {
     borderWidth: GRID.ruleHair,
     borderRadius: RADIUS.control,
-    paddingHorizontal: 8,
-    minHeight: 30,
+    paddingHorizontal: 10,
+    minHeight: 40,
     justifyContent: 'center',
   },
   emptyWrap: {

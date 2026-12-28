@@ -80,7 +80,7 @@ export function WorkspaceSwitcherSheet({
               Only your selected exams stay visible. Edit anytime in Settings.
             </Text>
             <OutlineButton
-              label="Edit My Exam Profile"
+              label="Edit my exam profile"
               variant="action"
               onPress={() => {
                 onClose();

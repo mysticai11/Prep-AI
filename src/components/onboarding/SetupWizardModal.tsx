@@ -733,7 +733,7 @@ export function SetupWizardModal({
                         Maths Hero 2026/27 (83 classes)
                       </Text>
                       <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
-                        Covers 100% of J&K Bank BA, JKSSB JA & JKP SI Arithmetic. Adds only 4 remaining JKP SI Advance Maths units (Algebra, Geometry, Mensuration, Trig & Stats).
+                        Covers 100% of J&K Bank BA, JKSSB JA & JKP SI Arithmetic. Adds only 6 extra JKP SI Maths chapters (Algebra & Surds, Triangles, Circles, Mensuration, Trig & Heights, Statistics).
                       </Text>
                     </View>
                   </Pressable>
@@ -916,7 +916,7 @@ export function SetupWizardModal({
                     </View>
 
                     <View style={styles.chipWrap}>
-                      <OutlineButton label="Select Tier 1" height={44} onPress={selectAllTier1} />
+                      <OutlineButton label="Most important" height={44} onPress={selectAllTier1} />
                       <OutlineButton
                         label="Select subject"
                         height={44}
@@ -969,7 +969,7 @@ export function SetupWizardModal({
                                 {tp.mathsHeroStatus === 'COVERED'
                                   ? ' · MATHS HERO'
                                   : tp.mathsHeroStatus === 'BEYOND_MH'
-                                    ? ' · BEYOND MH'
+                                    ? ' · Extra for JKP SI'
                                     : ''}
                               </Text>
                             </View>
@@ -1251,7 +1251,7 @@ export function SetupWizardModal({
               />
             ) : (
               <PrimaryButton
-                label={isEditingExisting ? 'Update Locked Profile' : 'Lock Profile & Start'}
+                label={isEditingExisting ? 'Save exam profile' : 'Save & start'}
                 icon={<Lock size={16} strokeWidth={2.2} color={t.onFill} />}
                 onPress={handleConfirmLock}
                 style={styles.flex1}

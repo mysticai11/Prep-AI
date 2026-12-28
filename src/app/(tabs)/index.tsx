@@ -1263,7 +1263,7 @@ export default function TodayScreen() {
           />
 
           <OutlineButton
-            label={isProfileLocked ? 'Edit My Exam Profile' : 'Run setup wizard'}
+            label={isProfileLocked ? 'Edit my exam profile' : 'Run setup wizard'}
             variant="action"
             onPress={() => {
               setShowSettings(false);

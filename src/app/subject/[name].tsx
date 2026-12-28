@@ -643,7 +643,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 36,
+    minHeight: 44,
   },
   subList: { paddingLeft: 42, gap: 4 },
   subRow: {

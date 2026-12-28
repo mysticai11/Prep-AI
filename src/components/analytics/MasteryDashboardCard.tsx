@@ -60,7 +60,7 @@ export function MasteryDashboardCard() {
       <View style={[styles.headBar, { borderBottomColor: t.hairline }]}>
         <Text style={[TYPE.label, { color: t.fg }]}>PROGRESS & PRACTICE</Text>
         <Text style={[TYPE.meta, { color: t.inkMuted }]}>
-          {analytics.revisionDueCount > 0 ? `${analytics.revisionDueCount} rev due` : 'No rev due'}
+          {analytics.revisionDueCount > 0 ? `${analytics.revisionDueCount} due for revision` : 'None due'}
         </Text>
       </View>
 

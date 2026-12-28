@@ -347,7 +347,7 @@ export function ProfileCockpitModal({
                   <Text style={[TYPE.body, { color: t.fg, flex: 1 }]}>{row.subject}</Text>
                   <Text style={[TYPE.label, { color: t.inkMuted }]}>
                     {row.done}/{row.total} DONE
-                    {row.revised > 0 ? ` · ${row.revised} REV` : ''}
+                    {row.revised > 0 ? ` · ${row.revised} revised` : ''}
                   </Text>
                 </View>
                 <View style={[styles.barTrack, { backgroundColor: t.hairline }]}>

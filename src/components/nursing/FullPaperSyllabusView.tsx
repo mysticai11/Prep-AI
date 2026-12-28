@@ -226,9 +226,9 @@ export function FullPaperSyllabusView({
               {/* Course Masthead */}
               <View style={[styles.courseHeader, { backgroundColor: t.plane, borderBottomColor: t.hairline }]}>
                 <Text style={[TYPE.label, { color: t.actionText }]}>
-                  {course.courseCode} · {totalCr} CR · {course.theoryHours}H THEORY
-                  {course.labHours > 0 ? ` · ${course.labHours}H LAB` : ''}
-                  {course.clinicalHours > 0 ? ` · ${course.clinicalHours}H CLIN` : ''}
+                  {course.courseCode} · {totalCr} credits · {course.theoryHours}h theory
+                  {course.labHours > 0 ? ` · ${course.labHours}h lab` : ''}
+                  {course.clinicalHours > 0 ? ` · ${course.clinicalHours}h clinical` : ''}
                 </Text>
                 <Text style={[styles.courseTitle, { color: t.fg }]}>
                   {course.subjectName}
@@ -515,7 +515,7 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
     paddingHorizontal: 11,
-    minHeight: 40,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -573,7 +573,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 36,
+    minHeight: 44,
   },
   scheduleBtn: {
     flexDirection: 'row',
@@ -582,7 +582,7 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     borderRadius: RADIUS.control,
     paddingHorizontal: 10,
-    minHeight: 36,
+    minHeight: 44,
     flexShrink: 0,
   },
   unitTitleHit: {
@@ -601,8 +601,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 11,
-    paddingVertical: 7,
-    minHeight: 36,
+    paddingVertical: 9,
+    minHeight: 44,
   },
   checkBox: {
     width: 19,
