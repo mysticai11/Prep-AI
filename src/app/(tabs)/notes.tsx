@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Plus, Trash2 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import {
   isNursingWorkspaceProfile,
@@ -322,6 +323,9 @@ export default function NotesScreen() {
                         </Text>
                         <Text style={[styles.noteText, { color: t.fg }]}>{b.title}</Text>
                       </View>
+                      {isHer ? (
+                        <MangaHankoStamp size={22} accessibilityLabel="Completed revision stamp" />
+                      ) : null}
                     </View>
                   );
                 })}
@@ -425,6 +429,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   revRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingVertical: 12,
     borderBottomWidth: GRID.ruleHair,
   },

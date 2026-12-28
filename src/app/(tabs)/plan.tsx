@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar } from 'lucide-react-native';
+import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import {
   isNursingWorkspaceProfile,
@@ -195,17 +196,25 @@ export default function PlanScreen() {
           </View>
         ) : (
           <View style={[styles.agendaWrap, { borderTopColor: t.fg }]}>
-            {schedule.days.map((day) => (
+            {schedule.days.map((day) => {
+              const dayCleared =
+                day.cards.length > 0 && day.cards.every((c) => c.isDone);
+              return (
               <View key={day.dateIso} style={[styles.dayRow, { borderBottomColor: t.hairline }]}>
                 <View style={styles.dateCol}>
-                  <Text
-                    style={[
-                      styles.dayLabel,
-                      { color: day.isToday ? accentText : t.fg },
-                    ]}
-                  >
-                    {day.isToday ? 'TODAY' : day.label.toUpperCase()}
-                  </Text>
+                  <View style={styles.dayHeadInline}>
+                    <Text
+                      style={[
+                        styles.dayLabel,
+                        { color: day.isToday ? accentText : t.fg },
+                      ]}
+                    >
+                      {day.isToday ? 'TODAY' : day.label.toUpperCase()}
+                    </Text>
+                    {isHer && dayCleared ? (
+                      <MangaHankoStamp size={22} accessibilityLabel="Day completed" />
+                    ) : null}
+                  </View>
                   {day.isRevisionDay ? (
                     <Text style={[styles.revTag, { color: t.inkMuted }]}>REVISION</Text>
                   ) : null}
@@ -250,7 +259,8 @@ export default function PlanScreen() {
                   )}
                 </View>
               </View>
-            ))}
+              );
+            })}
           </View>
         )}
       </ScrollView>
@@ -319,8 +329,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: GRID.ruleHair,
     gap: 10,
   },
-  dateCol: { width: 82, gap: 2 },
-  dayLabel: { fontFamily: FONTS.condensed, fontSize: 14, letterSpacing: 0.4 },
+  dateCol: { width: 92, gap: 2 },
+  dayHeadInline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
+  dayLabel: { fontFamily: FONTS.condensed, fontSize: 13, letterSpacing: 0.3, flexShrink: 1 },
   revTag: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
   itemsCol: { flex: 1, gap: 8 },
   restText: { ...TYPE.meta },

@@ -12,17 +12,19 @@ export interface SakugaRect {
   height: number;
 }
 
+export type SakugaVariant = 'SHONEN' | 'SAKURA';
+
 export type SakugaEvent =
   | { kind: 'BLOCK_DONE'; nonce: number; originY?: number; rect?: SakugaRect }
   | { kind: 'START_FLIGHT'; nonce: number; text: string; rect: SakugaRect }
   | { kind: 'START_FOCUS'; nonce: number }
   | { kind: 'TAB_WIPE'; nonce: number; direction: 1 | -1 }
-  | { kind: 'DAY_CLEARED'; nonce: number; dayNumber: number }
+  | { kind: 'DAY_CLEARED'; nonce: number; dayNumber: number; variant?: SakugaVariant; label?: string }
   | { kind: 'FINAL_5M'; nonce: number }
   | { kind: 'CORRECT_HIT'; nonce: number; originY?: number }
   | { kind: 'WRONG_HIT'; nonce: number; originY?: number }
   | { kind: 'CARD_PROMOTE'; nonce: number }
-  | { kind: 'MOCK_SUBMIT'; nonce: number };
+  | { kind: 'MOCK_SUBMIT'; nonce: number; variant?: SakugaVariant };
 
 interface SakugaState {
   sakugaEnabled: boolean;

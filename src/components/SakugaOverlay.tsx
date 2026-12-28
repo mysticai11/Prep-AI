@@ -6,7 +6,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Canvas, Group, Line, vec } from '@shopify/react-native-skia';
+import { Canvas, Group, Line, Oval, vec } from '@shopify/react-native-skia';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -15,15 +15,25 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { MangaHalftoneBand } from './manga/MangaPrimitives';
-import { useSakugaStore } from '../stores/useSakugaStore';
+import { useSakugaStore, type SakugaVariant } from '../stores/useSakugaStore';
 import { useTokens } from '../theme/ThemeProvider';
 import { FONTS, MOTION, RADIUS } from '../theme/tokens';
 
 const SPEEDLINE_COUNT = 28;
+const PETAL_COUNT = 24;
+const SAKURA_PETAL_COLORS = ['#B4265A', '#E38AA7', '#F7C6D5'] as const;
+
+interface ChopState {
+  text: string;
+  color: string;
+  variant: SakugaVariant;
+  frame: number;
+}
 
 /**
  * Global full-screen cel-ink overlay reserved strictly for DAY_CLEARED & MOCK_SUBMIT hanko chops.
- * Upgraded v7: double-bordered Japanese hanko seal + Skia halftone band + 3-frame cel speedlines.
+ * - SHONEN variant: 3-frame cel speedlines + double-bordered hanko chop.
+ * - SAKURA variant (Her Mode): soft falling Skia rose/blush petals + Rose double-bordered hanko chop.
  */
 export function SakugaOverlay() {
   const t = useTokens();
@@ -34,11 +44,7 @@ export function SakugaOverlay() {
   const zenDimActive = useSakugaStore((s) => s.zenDimActive);
 
   const [sysReduced, setSysReduced] = useState(false);
-  const [chopState, setChopState] = useState<{
-    text: string;
-    color: string;
-    speedFrame: 0 | 1 | 2 | -1;
-  } | null>(null);
+  const [chopState, setChopState] = useState<ChopState | null>(null);
 
   const lastConsumedNonceRef = useRef<number>(0);
   const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
@@ -69,18 +75,31 @@ export function SakugaOverlay() {
     if (lastEvent.kind !== 'DAY_CLEARED' && lastEvent.kind !== 'MOCK_SUBMIT') return;
     lastConsumedNonceRef.current = lastEvent.nonce;
 
+    for (const id of timersRef.current) clearTimeout(id);
+    timersRef.current = [];
+
     const schedule = (fn: () => void, ms: number) => {
       const id = setTimeout(fn, ms);
       timersRef.current.push(id);
     };
 
+    const variant: SakugaVariant = lastEvent.variant === 'SAKURA' ? 'SAKURA' : 'SHONEN';
     const label =
       lastEvent.kind === 'DAY_CLEARED'
-        ? `DAY ${lastEvent.dayNumber} CLEARED`
+        ? lastEvent.label
+          ? lastEvent.label
+          : variant === 'SAKURA'
+            ? 'DAY CLEARED'
+            : `DAY ${lastEvent.dayNumber} CLEARED`
         : 'MOCK LOGGED';
-    const color = lastEvent.kind === 'DAY_CLEARED' ? t.actionFill : t.nowFill;
+    const color =
+      variant === 'SAKURA'
+        ? t.nowFill
+        : lastEvent.kind === 'DAY_CLEARED'
+          ? t.actionFill
+          : t.nowFill;
 
-    setChopState({ text: label, color, speedFrame: 0 });
+    setChopState({ text: label, color, variant, frame: 0 });
     stampScale.value = 1.4;
     stampOpacity.value = withSequence(
       withTiming(1, { duration: 40 }),
@@ -92,10 +111,22 @@ export function SakugaOverlay() {
       withTiming(1.0, { duration: 70, easing: Easing.out(Easing.quad) }),
     );
 
-    schedule(() => setChopState({ text: label, color, speedFrame: 1 }), MOTION.twosMs);
-    schedule(() => setChopState({ text: label, color, speedFrame: 2 }), MOTION.twosMs * 2);
-    schedule(() => setChopState({ text: label, color, speedFrame: -1 }), MOTION.twosMs * 3);
-    schedule(() => setChopState(null), MOTION.chopInMs + MOTION.chopHoldMs + 180);
+    if (variant === 'SAKURA') {
+      // Gentle falling petals stepping on twos across the chop hold duration
+      const totalFrames = 14;
+      for (let f = 1; f < totalFrames; f++) {
+        schedule(
+          () => setChopState({ text: label, color, variant, frame: f }),
+          f * MOTION.twosMs,
+        );
+      }
+      schedule(() => setChopState(null), MOTION.chopInMs + MOTION.chopHoldMs + 240);
+    } else {
+      schedule(() => setChopState({ text: label, color, variant, frame: 1 }), MOTION.twosMs);
+      schedule(() => setChopState({ text: label, color, variant, frame: 2 }), MOTION.twosMs * 2);
+      schedule(() => setChopState({ text: label, color, variant, frame: -1 }), MOTION.twosMs * 3);
+      schedule(() => setChopState(null), MOTION.chopInMs + MOTION.chopHoldMs + 180);
+    }
   }, [lastEvent, isSuppressed, stampOpacity, stampScale, t.actionFill, t.nowFill]);
 
   const cx = width / 2;
@@ -114,6 +145,23 @@ export function SakugaOverlay() {
     });
   }, [width, height, cx, cy]);
 
+  const sakuraPetals = useMemo(() => {
+    return Array.from({ length: PETAL_COUNT }, (_, i) => {
+      const seed = (i * 73 + 19) % 100;
+      return {
+        startX: (seed / 100) * width,
+        startY: -24 - ((i * 53) % Math.max(120, Math.round(height * 0.55))),
+        speedY: 36 + (i % 5) * 14,
+        driftAmp: 10 + (i % 4) * 6,
+        phase: i * 0.85,
+        rotStart: (i % 6) * 0.5,
+        w: 9 + (i % 3) * 3,
+        h: 15 + (i % 3) * 4,
+        color: SAKURA_PETAL_COLORS[i % SAKURA_PETAL_COLORS.length],
+      };
+    });
+  }, [width, height]);
+
   const stampAnimStyle = useAnimatedStyle(() => ({
     opacity: stampOpacity.value,
     transform: [{ rotate: '-5deg' }, { scale: stampScale.value }],
@@ -124,13 +172,28 @@ export function SakugaOverlay() {
   return (
     <View style={styles.overlay} pointerEvents="none">
       <Canvas style={styles.overlay}>
-        {chopState.speedFrame >= 0 ? (
+        {chopState.variant === 'SAKURA' ? (
+          sakuraPetals.map((pt, idx) => {
+            const x = pt.startX + Math.sin(chopState.frame * 0.45 + pt.phase) * pt.driftAmp;
+            const y = pt.startY + chopState.frame * pt.speedY;
+            const rot = pt.rotStart + chopState.frame * 0.14;
+            return (
+              <Group
+                key={`p_${idx}`}
+                origin={vec(x + pt.w / 2, y + pt.h / 2)}
+                transform={[{ rotate: rot }]}
+              >
+                <Oval x={x} y={y} width={pt.w} height={pt.h} color={pt.color} />
+              </Group>
+            );
+          })
+        ) : chopState.frame >= 0 ? (
           <Group
             origin={vec(cx, cy)}
-            transform={[{ rotate: chopState.speedFrame * 0.055 }]}
+            transform={[{ rotate: chopState.frame * 0.055 }]}
           >
             {edgeSpeedlines.map((ln, idx) =>
-              (idx + chopState.speedFrame) % 2 === 0 ? (
+              (idx + chopState.frame) % 2 === 0 ? (
                 <Line
                   key={`e_${idx}`}
                   p1={ln.p1}
@@ -153,7 +216,9 @@ export function SakugaOverlay() {
           ]}
         >
           <View style={[styles.stampInner, { borderColor: t.onFill }]}>
-            <Text style={[styles.stampEyebrow, { color: t.onFill, opacity: 0.88 }]}>KUON · SEALED</Text>
+            <Text style={[styles.stampEyebrow, { color: t.onFill, opacity: 0.88 }]}>
+              {chopState.variant === 'SAKURA' ? 'SEALED' : 'KUON · SEALED'}
+            </Text>
             <Text style={[styles.stampText, { color: t.onFill }]}>{chopState.text}</Text>
             <MangaHalftoneBand
               color={t.onFill}

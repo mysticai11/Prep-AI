@@ -25,11 +25,16 @@ import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE, type SwissThemeMode } from '../../theme/tokens';
 
-const THEME_OPTIONS: Array<{ mode: SwissThemeMode; label: string }> = [
+const BASE_THEME_OPTIONS: Array<{ mode: SwissThemeMode; label: string }> = [
   { mode: 'SYSTEM', label: 'Auto' },
   { mode: 'LIGHT', label: 'Light' },
   { mode: 'MIDNIGHT', label: 'Midnight' },
   { mode: 'AMOLED', label: 'AMOLED' },
+];
+
+const HER_THEME_OPTIONS: Array<{ mode: SwissThemeMode; label: string }> = [
+  { mode: 'SAKURA', label: 'Sakura' },
+  ...BASE_THEME_OPTIONS,
 ];
 
 export function SettingsSheet({
@@ -46,6 +51,7 @@ export function SettingsSheet({
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
+  const updatePersonalScheduleConfig = useExamStore((s) => s.updatePersonalScheduleConfig);
   const switchPersonalUser = useExamStore((s) => s.switchPersonalUser);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
 
@@ -72,6 +78,19 @@ export function SettingsSheet({
     profile && (profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile)),
   );
   const accent = isHer ? t.nowFill : t.actionFill;
+  const themeOptions = isHer ? HER_THEME_OPTIONS : BASE_THEME_OPTIONS;
+  const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
+
+  React.useEffect(() => {
+    if (visible) {
+      setNameDraft(profile?.displayName ?? '');
+    }
+  }, [visible, profile?.displayName]);
+
+  const handleSaveName = () => {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    updatePersonalScheduleConfig({ displayName: nameDraft.trim() });
+  };
 
   const handleExport = async () => {
     try {
@@ -139,7 +158,7 @@ export function SettingsSheet({
         <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>THEME</Text>
           <View style={styles.themeRow}>
-            {THEME_OPTIONS.map((opt) => {
+            {themeOptions.map((opt) => {
               const selected = theme === opt.mode;
               return (
                 <Pressable
@@ -166,6 +185,37 @@ export function SettingsSheet({
               );
             })}
           </View>
+
+          {isHer ? (
+            <>
+              <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
+                YOUR NAME
+              </Text>
+              <View style={styles.nameRow}>
+                <TextInput
+                  value={nameDraft}
+                  onChangeText={setNameDraft}
+                  placeholder="Enter a name or nickname"
+                  placeholderTextColor={t.inkMuted}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveName}
+                  accessibilityLabel="Your display name"
+                  style={[
+                    styles.nameInput,
+                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                  ]}
+                />
+                <Pressable
+                  onPress={handleSaveName}
+                  accessibilityRole="button"
+                  accessibilityLabel="Save display name"
+                  style={[styles.nameSaveBtn, { backgroundColor: accent }]}
+                >
+                  <Text style={[styles.nameSaveText, { color: t.onFill }]}>SAVE</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
 
           <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
             EFFECTS
@@ -308,16 +358,36 @@ const styles = StyleSheet.create({
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 16, paddingBottom: 32, gap: 8 },
   sectionLabel: { ...TYPE.label, fontSize: 11, letterSpacing: 1, marginBottom: 2 },
-  themeRow: { flexDirection: 'row', gap: 6 },
+  themeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   themePill: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: 64,
     minHeight: 44,
+    paddingHorizontal: 10,
     borderWidth: GRID.ruleHair,
     borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   themeText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  nameInput: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+  },
+  nameSaveBtn: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nameSaveText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.7 },
   group: { borderWidth: GRID.ruleHair },
   switchRow: {
     flexDirection: 'row',

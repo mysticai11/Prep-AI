@@ -1,4 +1,4 @@
-export type SwissThemeMode = 'SYSTEM' | 'LIGHT' | 'MIDNIGHT' | 'AMOLED';
+export type SwissThemeMode = 'SYSTEM' | 'LIGHT' | 'MIDNIGHT' | 'AMOLED' | 'SAKURA';
 
 export interface SwissTokens {
   mode: SwissThemeMode;
@@ -171,6 +171,48 @@ export const AMOLED_SWISS: SwissTokens = {
   isDark: true,
 };
 
+export const SAKURA_SWISS: SwissTokens = {
+  mode: 'SAKURA',
+  bg: '#FDF7F8',
+  plane: '#FFFFFF',
+  fg: '#2A131B',
+  inkMuted: '#6E4352',
+  hairline: '#F2D5DD',
+  actionFill: '#B4265A',
+  actionText: '#B4265A',
+  railAccent: '#B4265A',
+  nowFill: '#B4265A',
+  nowText: '#B4265A',
+  onFill: '#FFFFFF',
+  controlOutline: '#7A4E5D',
+
+  paper: '#FDF7F8',
+  surface: '#FFFFFF',
+  text: '#2A131B',
+  soft: '#2A131B',
+  muted: '#6E4352',
+  ink: '#B4265A',
+  rose: '#B4265A',
+  rule: '#2A131B',
+  line: '#F2D5DD',
+  wash: '#FBE8EE',
+  donebg: '#B4265A',
+  success: '#B4265A',
+  ctaBg: '#B4265A',
+  ctaFg: '#FFFFFF',
+  onInk: '#FFFFFF',
+  onRose: '#FFFFFF',
+  onDone: '#FFFFFF',
+  onText: '#FFFFFF',
+  nextBg: '#B4265A',
+  nextFg: '#FFFFFF',
+  doneFg: '#FFFFFF',
+  startPillBg: '#FFFFFF',
+  startPillFg: '#B4265A',
+  scrim: 'rgba(42, 19, 27, 0.54)',
+  isDark: false,
+};
+
 export function getSwissTokens(
   mode: SwissThemeMode,
   systemScheme?: 'light' | 'dark' | 'unspecified' | null,
@@ -180,6 +222,7 @@ export function getSwissTokens(
   }
   if (mode === 'MIDNIGHT') return MIDNIGHT_SWISS;
   if (mode === 'AMOLED') return AMOLED_SWISS;
+  if (mode === 'SAKURA') return SAKURA_SWISS;
   return LIGHT_SWISS;
 }
 

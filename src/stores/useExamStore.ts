@@ -476,6 +476,7 @@ interface ExamStoreState {
     semesterExamDate: string | null;
   }) => void;
   updatePersonalScheduleConfig: (patch: {
+    displayName?: string;
     examDates?: Record<string, string | null>;
     subjectWeekdays?: Record<string, number[]>;
     revisionWeekday?: number;
@@ -1837,6 +1838,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     setPref('onboarding_completed', '1');
     setPref('active_workspace', workspaceId);
     setPref('personal_role', 'his_competitive');
+    const nextTheme = s.theme === 'SAKURA' ? 'SYSTEM' : s.theme;
+    if (s.theme === 'SAKURA') setPref('theme', 'SYSTEM');
     const nextWorkspaces = existingWs
       ? s.workspaces.map((w) => (w.id === workspaceId ? nextWs : w))
       : [...s.workspaces, nextWs];
@@ -1848,6 +1851,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       activeWorkspaceId: workspaceId,
       onboardingCompleted: true,
       showSetupWizard: false,
+      theme: nextTheme,
       toastMessage: 'My Prep ready.',
     });
   },
@@ -1861,7 +1865,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const nextProfile: WorkspaceProfileConfig = {
       ...prev,
       personalRole: 'her_nursing',
-      displayName: payload.displayName?.trim() || 'Her B.Sc. Nursing',
+      displayName: payload.displayName?.trim() || 'Motu Panda',
       profileLocked: true,
       semesterExamDate: payload.semesterExamDate,
       vacationPaused: false,
@@ -1875,10 +1879,12 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     };
     insertWorkspaceRow(nextWs);
     setPref('personal_role', 'her_nursing');
+    setPref('theme', 'SAKURA');
     set({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
       onboardingCompleted: true,
       showSetupWizard: false,
+      theme: 'SAKURA',
       toastMessage: `Sem ${payload.nursingSemester} ready.`,
     });
   },
@@ -1898,6 +1904,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
     const nextProfile: WorkspaceProfileConfig = {
       ...prev,
+      ...(patch.displayName !== undefined ? { displayName: patch.displayName.trim() } : {}),
       ...(patch.examDates !== undefined ? { examDates: patch.examDates } : {}),
       ...(patch.subjectWeekdays !== undefined
         ? {

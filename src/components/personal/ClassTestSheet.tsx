@@ -20,6 +20,7 @@ import { evaluatePlanPace } from '../../core/planner/personalPlanner';
 import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import type { StudyDate } from '../../types/schema';
 import { useExamStore } from '../../stores/useExamStore';
+import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
@@ -42,6 +43,7 @@ export function ClassTestSheet({
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const startNursingClassTestMode = useExamStore((s) => s.startNursingClassTestMode);
   const finishNursingClassTestMode = useExamStore((s) => s.finishNursingClassTestMode);
+  const triggerSakuga = useSakugaStore((s) => s.trigger);
 
   const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
   const activeWs = useMemo(
@@ -155,6 +157,15 @@ export function ClassTestSheet({
       convertDoneToRevision: cancelNoShift ? false : convertDoneToRev,
       cancelNoShift,
     });
+    if (!cancelNoShift) {
+      triggerSakuga({
+        kind: 'DAY_CLEARED',
+        nonce: Date.now(),
+        dayNumber: 1,
+        variant: 'SAKURA',
+        label: 'CLASS TEST DONE',
+      });
+    }
     onClose();
   };
 

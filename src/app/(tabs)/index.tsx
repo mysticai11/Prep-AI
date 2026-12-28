@@ -8,12 +8,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Settings } from 'lucide-react-native';
+import { Home, Mail, Settings, Stethoscope } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import { LectureTopicTickSheet } from '../../components/personal/LectureTopicTickSheet';
+import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -55,6 +56,7 @@ export default function TodayScreen() {
 
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
   const [lectureTickSubject, setLectureTickSubject] = useState<'Maths' | 'Reasoning' | null>(null);
+  const [noteSlipVisible, setNoteSlipVisible] = useState(false);
 
   const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
   const activeWs = useMemo(
@@ -138,7 +140,15 @@ export default function TodayScreen() {
 
   const doneCount = schedule.todayCards.filter((c) => c.isDone).length;
   const totalCount = schedule.todayCards.length;
+  const allDoneToday = totalCount > 0 && doneCount === totalCount;
   const progressPct = totalCount > 0 ? Math.min(100, (doneCount / totalCount) * 100) : 0;
+
+  const herName = isHer ? (profile?.displayName?.trim() ?? '') : '';
+  const herGreeting = useMemo(() => {
+    const hour = new Date().getHours();
+    const base = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    return herName ? `${base}, ${herName}` : base;
+  }, [herName]);
 
   const handleToggleCard = (card: PersonalPlanCard) => {
     const res = togglePersonalCardDone({ card, todayIso });
@@ -153,7 +163,12 @@ export default function TodayScreen() {
         totalCount > 0 &&
         schedule.todayCards.every((c) => (c.id === card.id ? true : c.isDone));
       if (allNowDone) {
-        triggerSakuga({ kind: 'DAY_CLEARED', nonce: nextNonce + 1, dayNumber: 1 });
+        triggerSakuga({
+          kind: 'DAY_CLEARED',
+          nonce: nextNonce + 1,
+          dayNumber: 1,
+          variant: isHer ? 'SAKURA' : 'SHONEN',
+        });
       }
 
       // His mode: quiet optional 1-tap sheet after completing Maths/Reasoning lecture
@@ -179,11 +194,25 @@ export default function TodayScreen() {
       {/* Masthead */}
       <View style={[styles.header, { borderBottomColor: t.fg }]}>
         <View style={styles.headerLeft}>
-          <Text style={[styles.dateText, { color: t.inkMuted }]}>
-            {formatCalendarDayLabel(todayIso).toUpperCase()} · {personTitle.toUpperCase()}
-          </Text>
+          {isHer ? (
+            <View style={styles.herEyebrowRow}>
+              <Stethoscope size={14} color={accentText} strokeWidth={2.2} />
+              <Text style={[styles.dateText, { color: t.inkMuted }]}>
+                SEM {profile?.nursingSemester ?? 3} · {formatCalendarDayLabel(todayIso).toUpperCase()}
+              </Text>
+            </View>
+          ) : (
+            <Text style={[styles.dateText, { color: t.inkMuted }]}>
+              {formatCalendarDayLabel(todayIso).toUpperCase()} · {personTitle.toUpperCase()}
+            </Text>
+          )}
           <View style={styles.titleRow}>
-            <Text style={[styles.pageTitle, { color: t.fg }]}>TODAY</Text>
+            <Text
+              numberOfLines={1}
+              style={[isHer ? styles.herGreetingTitle : styles.pageTitle, { color: t.fg }]}
+            >
+              {isHer ? herGreeting : 'TODAY'}
+            </Text>
             {totalCount > 0 ? (
               <Text style={[styles.counter, { color: accentText }]}>
                 {doneCount} / {totalCount} done
@@ -191,14 +220,34 @@ export default function TodayScreen() {
             ) : null}
           </View>
         </View>
-        <Pressable
-          onPress={openSettings}
-          accessibilityRole="button"
-          accessibilityLabel="Open settings"
-          style={styles.gearBtn}
-        >
-          <Settings size={22} color={t.fg} strokeWidth={2} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          {isHer ? (
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setNoteSlipVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                allDoneToday ? 'Open note for today, unread' : 'Open note for today'
+              }
+              style={styles.gearBtn}
+            >
+              <Mail size={21} color={t.fg} strokeWidth={2} />
+              {allDoneToday ? (
+                <View style={[styles.mailDot, { backgroundColor: t.nowFill }]} />
+              ) : null}
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={openSettings}
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            style={styles.gearBtn}
+          >
+            <Settings size={22} color={t.fg} strokeWidth={2} />
+          </Pressable>
+        </View>
       </View>
 
       {/* Single compact progress strip */}
@@ -215,21 +264,29 @@ export default function TodayScreen() {
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
         {/* Max 1 calm status banner when active */}
         {isHer && schedule.pausedForTravel ? (
-          <View style={[styles.banner, { borderColor: t.controlOutline, backgroundColor: t.plane }]}>
-            <View style={styles.bannerText}>
-              <Text style={[styles.bannerTitle, { color: t.fg }]}>Paused for travel</Text>
-              <Text style={[styles.bannerSub, { color: t.inkMuted }]}>
-                Your semester plan is safe.
-              </Text>
+          <View style={[styles.travelBanner, { borderColor: t.nowFill, backgroundColor: t.plane }]}>
+            <MangaHalftoneBand color={t.nowFill} height={10} rows={2} opacity={0.2} />
+            <View style={styles.travelInner}>
+              <View style={styles.bannerText}>
+                <View style={styles.travelTitleRow}>
+                  <Home size={16} color={t.nowText} strokeWidth={2.2} />
+                  <Text style={[styles.bannerTitle, { color: t.fg }]}>
+                    {herName ? `Safe travels home, ${herName}` : 'Safe travels home'}
+                  </Text>
+                </View>
+                <Text style={[styles.bannerSub, { color: t.inkMuted }]}>
+                  Your semester plan is paused and safe.
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setHerVacationPaused(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Resume semester plan"
+                style={[styles.bannerBtn, { backgroundColor: accentFill }]}
+              >
+                <Text style={[styles.bannerBtnText, { color: t.onFill }]}>RESUME</Text>
+              </Pressable>
             </View>
-            <Pressable
-              onPress={() => setHerVacationPaused(false)}
-              accessibilityRole="button"
-              accessibilityLabel="Resume semester plan"
-              style={[styles.bannerBtn, { backgroundColor: accentFill }]}
-            >
-              <Text style={[styles.bannerBtnText, { color: t.onFill }]}>RESUME</Text>
-            </Pressable>
           </View>
         ) : isHer && schedule.mainPlanOnHold ? (
           <View style={[styles.banner, { borderColor: t.nowFill, backgroundColor: t.plane }]}>
@@ -408,13 +465,19 @@ export default function TodayScreen() {
         </View>
       </ScrollView>
 
-      {!isHer ? (
+      {isHer ? (
+        <PersonalNoteSlipSheet
+          visible={noteSlipVisible}
+          todayIso={todayIso}
+          onClose={() => setNoteSlipVisible(false)}
+        />
+      ) : (
         <LectureTopicTickSheet
           visible={lectureTickSubject !== null}
           subject={lectureTickSubject}
           onClose={() => setLectureTickSubject(null)}
         />
-      ) : null}
+      )}
     </SafeAreaView>
   );
 }
@@ -432,11 +495,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: GRID.ruleThick,
   },
   headerLeft: { flex: 1, gap: 2 },
+  herEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
   dateText: { ...TYPE.label, fontSize: 11, letterSpacing: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
+  titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },
   pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 34, letterSpacing: 0.6 },
+  herGreetingTitle: { fontFamily: FONTS.condensed, fontSize: 24, lineHeight: 30, letterSpacing: 0.3, flexShrink: 1 },
   counter: { fontFamily: FONTS.bold, fontSize: 14 },
-  gearBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  gearBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  mailDot: { position: 'absolute', top: 10, right: 10, width: 6, height: 6, borderRadius: 3 },
   progressTrack: { height: 4, width: '100%' },
   progressFill: { height: 4 },
   content: { padding: 16, paddingBottom: 32, gap: 16 },
@@ -447,6 +514,22 @@ const styles = StyleSheet.create({
     borderWidth: GRID.ruleThick,
     padding: 12,
     gap: 12,
+  },
+  travelBanner: {
+    borderWidth: GRID.ruleThick,
+    overflow: 'hidden',
+  },
+  travelInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    gap: 12,
+  },
+  travelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   bannerText: { flex: 1, gap: 2 },
   bannerTitle: { fontFamily: FONTS.bold, fontSize: 14 },

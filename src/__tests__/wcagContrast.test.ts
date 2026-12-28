@@ -5,10 +5,11 @@ import {
   getContrastRatio,
   LIGHT_SWISS,
   MIDNIGHT_SWISS,
+  SAKURA_SWISS,
 } from '../theme/tokens';
 
 describe('Kuon Flagship v6 — WCAG 2.1 Contrast Guarantee', () => {
-  const palettes = [LIGHT_SWISS, MIDNIGHT_SWISS, AMOLED_SWISS];
+  const palettes = [LIGHT_SWISS, MIDNIGHT_SWISS, AMOLED_SWISS, SAKURA_SWISS];
 
   for (const p of palettes) {
     it(`meets >= 4.5:1 AA on all text pairs and >= 3.0:1 on control outlines in ${p.mode}`, () => {
@@ -47,5 +48,11 @@ describe('Kuon Flagship v6 — WCAG 2.1 Contrast Guarantee', () => {
     const darkInk = resolveCutInkColors('dark');
     expect(getContrastRatio(darkInk.slash, MIDNIGHT_SWISS.bg)).toBeGreaterThanOrEqual(3.0);
     expect(getContrastRatio(darkInk.slash, AMOLED_SWISS.bg)).toBeGreaterThanOrEqual(3.0);
+  });
+
+  it('meets >= 4.5:1 AA on Sakura Paper blush tint surface', () => {
+    expect(getContrastRatio(SAKURA_SWISS.fg, SAKURA_SWISS.wash)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(SAKURA_SWISS.inkMuted, SAKURA_SWISS.wash)).toBeGreaterThanOrEqual(4.5);
+    expect(getContrastRatio(SAKURA_SWISS.nowText, SAKURA_SWISS.wash)).toBeGreaterThanOrEqual(4.5);
   });
 });
