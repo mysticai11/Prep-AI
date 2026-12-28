@@ -50,6 +50,24 @@ const HIS_SUBJECT_ORDER = [
   'Computers',
 ] as const;
 
+const HIS_MODULE_ORDER = [
+  'Arithmetic',
+  'Data Interpretation',
+  'Advance Maths (JKP SI)',
+  'Puzzles & Seating',
+  'Analytical & Logical',
+  'Verbal & Non-Verbal',
+  'Grammar',
+  'Daily Skills',
+  'Jammu & Kashmir',
+  'India GK',
+  'Everyday Science',
+  'Daily Practice',
+  'Hardware & Basics',
+  'Software & MS Office',
+  'Internet & Security',
+] as const;
+
 const SIZE_TIERS: readonly TopicSizeTier[] = ['S', 'M', 'L', 'HABIT'];
 
 function formatHoursShort(mins: number): string {
@@ -175,7 +193,16 @@ export default function SyllabusScreen() {
       keys.sort((a, b) => a.localeCompare(b));
     }
     return keys.map((subject) => {
-      const items = (map.get(subject) ?? []).slice().sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
+      const items = (map.get(subject) ?? []).slice().sort((a, b) => {
+        if (!isHer) {
+          const ma = TRI_META_BY_ID.get(a.id)?.moduleLabel ?? a.pyq_frequency_label ?? '';
+          const mb = TRI_META_BY_ID.get(b.id)?.moduleLabel ?? b.pyq_frequency_label ?? '';
+          const ia = HIS_MODULE_ORDER.indexOf(ma as (typeof HIS_MODULE_ORDER)[number]);
+          const ib = HIS_MODULE_ORDER.indexOf(mb as (typeof HIS_MODULE_ORDER)[number]);
+          if (ia !== ib) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        }
+        return (a.priority_order ?? 100) - (b.priority_order ?? 100);
+      });
       let learned = 0;
       let chapters = 0;
       let remMins = 0;
@@ -406,14 +433,18 @@ export default function SyllabusScreen() {
                     <View style={[styles.topicList, { backgroundColor: t.bg }]}>
                       {section.items.map((ct, itemIdx) => {
                         const prevCt = itemIdx > 0 ? section.items[itemIdx - 1] : null;
-                        const unitHeader =
-                          isHer && ct.pyq_frequency_label?.trim()
-                            ? ct.pyq_frequency_label.trim()
-                            : null;
-                        const prevUnitHeader =
-                          isHer && prevCt?.pyq_frequency_label?.trim()
-                            ? prevCt.pyq_frequency_label.trim()
-                            : null;
+                        const unitHeader = isHer
+                          ? ct.pyq_frequency_label?.trim() || null
+                          : TRI_META_BY_ID.get(ct.id)?.moduleLabel ||
+                            ct.pyq_frequency_label?.trim() ||
+                            null;
+                        const prevUnitHeader = prevCt
+                          ? isHer
+                            ? prevCt.pyq_frequency_label?.trim() || null
+                            : TRI_META_BY_ID.get(prevCt.id)?.moduleLabel ||
+                              prevCt.pyq_frequency_label?.trim() ||
+                              null
+                          : null;
                         const showUnitHeader = Boolean(
                           unitHeader && unitHeader !== prevUnitHeader,
                         );
@@ -441,7 +472,7 @@ export default function SyllabusScreen() {
                             {showUnitHeader ? (
                               <View style={[styles.unitBanner, { backgroundColor: t.plane, borderTopColor: t.hairline }]}>
                                 <Text style={[styles.unitBannerText, { color: t.inkMuted }]}>
-                                  {unitHeader}
+                                  {unitHeader?.toUpperCase()}
                                 </Text>
                               </View>
                             ) : null}

@@ -131,6 +131,7 @@ export interface TriExamTopicSeed {
   id: string;
   title: string;
   subject: TriExamSubject;
+  moduleLabel: string;
   exams: readonly TriExamId[];
   tier: 1 | 2 | 3;
   estHours: number;
@@ -149,6 +150,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_simp",
     title: "Simplification & Approximation",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -173,6 +175,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_numsys",
     title: "Number System",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -197,6 +200,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_series",
     title: "Number Series",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -221,6 +225,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_quad",
     title: "Quadratic Equations",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -243,6 +248,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_pct",
     title: "Percentage",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -267,6 +273,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_pl",
     title: "Profit & Loss",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -291,6 +298,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_discount",
     title: "Discount",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -315,6 +323,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_ratio",
     title: "Ratio & Proportion",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -339,6 +348,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_partner",
     title: "Partnership",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -363,6 +373,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_avg_ages",
     title: "Averages & Ages",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -387,6 +398,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_si",
     title: "Simple Interest",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -409,6 +421,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_ci",
     title: "Compound Interest",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -431,6 +444,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_tw",
     title: "Time & Work",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -455,6 +469,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_pipes",
     title: "Pipes & Cisterns",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -479,6 +494,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_tsd",
     title: "Time, Speed & Distance",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -501,8 +517,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_q_trains",
-    title: "Problems on Trains",
+    title: "Trains",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -527,6 +544,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_boats",
     title: "Boats & Streams",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -551,6 +569,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_mix",
     title: "Mixture & Alligation",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -573,8 +592,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_q_di_charts",
-    title: "DI — Tables & Charts",
+    title: "Tables & Charts",
     subject: "Quant & Maths",
+    moduleLabel: "Data Interpretation",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -595,8 +615,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_q_di_caselet",
-    title: "DI — Caselets",
+    title: "Caselets",
     subject: "Quant & Maths",
+    moduleLabel: "Data Interpretation",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -619,6 +640,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_pnc",
     title: "Permutation & Combination",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -641,6 +663,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_q_prob",
     title: "Probability",
     subject: "Quant & Maths",
+    moduleLabel: "Arithmetic",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -663,6 +686,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_si_adv_algebra_surds",
     title: "Algebra & Surds",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -682,8 +706,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_si_adv_geom_triangles",
-    title: "Geometry — Triangles & Centres",
+    title: "Triangles & Centres",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -703,8 +728,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_si_adv_geom_circles",
-    title: "Geometry — Circles & Tangents",
+    title: "Circles & Tangents",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -724,8 +750,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_si_adv_mensuration_2d",
-    title: "Mensuration 2D (Area & Perimeter)",
+    title: "Mensuration 2D",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -745,8 +772,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_si_adv_mensuration_3d",
-    title: "Mensuration 3D (Volume & Surface)",
+    title: "Mensuration 3D",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -768,6 +796,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_si_adv_trig_heights",
     title: "Trigonometry & Heights",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -787,8 +816,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_si_adv_stats_sd",
-    title: "Statistics & Standard Deviation",
+    title: "Statistics & Std. Deviation",
     subject: "Quant & Maths",
+    moduleLabel: "Advance Maths (JKP SI)",
     exams: [
       "jkpsi"
     ],
@@ -808,8 +838,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_puz_floor",
-    title: "Puzzles — Floor & Flat",
+    title: "Floor & Flat Puzzles",
     subject: "Reasoning",
+    moduleLabel: "Puzzles & Seating",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -829,8 +860,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_puz_box",
-    title: "Puzzles — Box & Scheduling",
+    title: "Box & Scheduling Puzzles",
     subject: "Reasoning",
+    moduleLabel: "Puzzles & Seating",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -850,8 +882,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_seat_linear",
-    title: "Seating — Linear & Parallel",
+    title: "Linear & Parallel Seating",
     subject: "Reasoning",
+    moduleLabel: "Puzzles & Seating",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -871,8 +904,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_seat_circ",
-    title: "Seating — Circular & Square",
+    title: "Circular & Square Seating",
     subject: "Reasoning",
+    moduleLabel: "Puzzles & Seating",
     exams: [
       "jkbank_ba",
       "jkpsi"
@@ -892,8 +926,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_syllogism",
-    title: "Syllogism (incl. Reverse)",
+    title: "Syllogism",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -915,8 +950,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_ineq",
-    title: "Inequalities (Direct & Coded)",
+    title: "Inequalities",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -940,6 +976,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_coding",
     title: "Coding-Decoding",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -963,6 +1000,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_blood",
     title: "Blood Relations",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -986,6 +1024,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_direction",
     title: "Direction & Distance",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1009,6 +1048,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_alpha_series",
     title: "Alphanumeric & Number Series",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1032,6 +1072,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_order_ranking",
     title: "Order & Ranking",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1055,6 +1096,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_venn",
     title: "Venn Diagrams",
     subject: "Reasoning",
+    moduleLabel: "Analytical & Logical",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1076,8 +1118,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_nonverbal",
-    title: "Non-Verbal — Paper Folding & Embedded",
+    title: "Paper Folding & Embedded",
     subject: "Reasoning",
+    moduleLabel: "Verbal & Non-Verbal",
     exams: [
       "jkpsi",
       "jkp_constable"
@@ -1097,8 +1140,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_r_critical_ei",
-    title: "Critical Thinking & Emotional Intelligence",
+    title: "Critical Thinking",
     subject: "Reasoning",
+    moduleLabel: "Verbal & Non-Verbal",
     exams: [
       "jkpsi"
     ],
@@ -1119,6 +1163,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_r_stmt_conc",
     title: "Statements & Conclusions",
     subject: "Reasoning",
+    moduleLabel: "Verbal & Non-Verbal",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1139,8 +1184,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_arch",
-    title: "Computer Architecture & Registers",
+    title: "Architecture & CPU",
     subject: "Computers",
+    moduleLabel: "Hardware & Basics",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1161,8 +1207,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_mem_hierarchy",
-    title: "Memory Hierarchy (RAM, ROM, Cache)",
+    title: "Memory Hierarchy",
     subject: "Computers",
+    moduleLabel: "Hardware & Basics",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1185,6 +1232,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_c_numsys",
     title: "Number Systems & Binary",
     subject: "Computers",
+    moduleLabel: "Hardware & Basics",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1207,6 +1255,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_c_io_devices",
     title: "Input & Output Devices",
     subject: "Computers",
+    moduleLabel: "Hardware & Basics",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1227,8 +1276,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_hw_ports",
-    title: "Computer Hardware, CPU & Ports",
+    title: "Hardware & Ports",
     subject: "Computers",
+    moduleLabel: "Hardware & Basics",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1249,8 +1299,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_os",
-    title: "Operating Systems & Deadlocks",
+    title: "Operating Systems",
     subject: "Computers",
+    moduleLabel: "Software & MS Office",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1271,8 +1322,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_word",
-    title: "MS Word & Formatting",
+    title: "MS Word",
     subject: "Computers",
+    moduleLabel: "Software & MS Office",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1293,8 +1345,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_excel_formulas",
-    title: "MS Excel — Formulas & Functions",
+    title: "Excel Formulas & Functions",
     subject: "Computers",
+    moduleLabel: "Software & MS Office",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1315,8 +1368,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_excel_tools",
-    title: "MS Excel — Shortcuts & Data Tools",
+    title: "Excel Shortcuts & Tools",
     subject: "Computers",
+    moduleLabel: "Software & MS Office",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1339,6 +1393,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_c_ppt",
     title: "MS PowerPoint",
     subject: "Computers",
+    moduleLabel: "Software & MS Office",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1359,8 +1414,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_access_dbms",
-    title: "MS Access & DBMS Basics",
+    title: "MS Access & DBMS",
     subject: "Computers",
+    moduleLabel: "Software & MS Office",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1383,6 +1439,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_c_net_proto",
     title: "Internet, Email & Protocols",
     subject: "Computers",
+    moduleLabel: "Internet & Security",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1403,8 +1460,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_net_devices",
-    title: "Networking Devices & Topologies",
+    title: "Networking & Topologies",
     subject: "Computers",
+    moduleLabel: "Internet & Security",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1425,8 +1483,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_c_cloud",
-    title: "Cloud Computing Basics",
+    title: "Cloud Computing",
     subject: "Computers",
+    moduleLabel: "Internet & Security",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1449,6 +1508,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_c_cyber",
     title: "Cyber Security & Malware",
     subject: "Computers",
+    moduleLabel: "Internet & Security",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1471,6 +1531,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_rc",
     title: "Reading Comprehension",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1494,6 +1555,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_cloze",
     title: "Cloze Test",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1515,8 +1577,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_error_core",
-    title: "Error Spotting & Grammar Core",
+    title: "Error Spotting",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1538,8 +1601,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_tenses",
-    title: "Tenses & Sequence of Tenses",
+    title: "Tenses",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1561,8 +1625,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_modals",
-    title: "Modals & Auxiliaries",
+    title: "Modals",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1586,6 +1651,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_sva",
     title: "Subject-Verb Agreement",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1607,8 +1673,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_pronouns",
-    title: "Pronouns & Types",
+    title: "Pronouns",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1632,6 +1699,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_voice",
     title: "Active & Passive Voice",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1652,8 +1720,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_narration",
-    title: "Direct & Indirect Narration",
+    title: "Direct & Indirect Speech",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1676,6 +1745,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_prepositions",
     title: "Prepositions",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1697,8 +1767,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_articles",
-    title: "Articles (A, An, The)",
+    title: "Articles",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1720,8 +1791,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_clauses",
-    title: "Clauses & Sentence Types",
+    title: "Clauses",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1742,8 +1814,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_punctuation",
-    title: "Punctuation Rules",
+    title: "Punctuation",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1764,8 +1837,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_parajumble",
-    title: "Para Jumbles & Rearrangement",
+    title: "Para Jumbles",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1787,8 +1861,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_e_wordswap",
-    title: "Word Swap & Misspelt Words",
+    title: "Word Swap & Spelling",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkbank_ba"
     ],
@@ -1809,6 +1884,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_synonyms",
     title: "Synonyms",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1832,6 +1908,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_antonyms",
     title: "Antonyms",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkbank_ba",
       "jkssb_ja",
@@ -1855,6 +1932,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_idioms",
     title: "Idioms & Phrases",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1877,6 +1955,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_ows",
     title: "One-Word Substitution",
     subject: "English",
+    moduleLabel: "Daily Skills",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1899,6 +1978,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_e_homonyms",
     title: "Homonyms & Confusables",
     subject: "English",
+    moduleLabel: "Grammar",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1919,8 +1999,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_hist",
-    title: "J&K History & Rajatarangini",
+    title: "Ancient & Medieval History",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1941,8 +2022,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_culture",
-    title: "J&K Culture, Folk Arts & Mughal Gardens",
+    title: "Culture & Heritage",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1963,8 +2045,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_rivers",
-    title: "J&K Geography — Rivers & Hydropower",
+    title: "Rivers & Hydropower",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -1985,8 +2068,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_lakes_passes",
-    title: "J&K Lakes & Mountain Passes",
+    title: "Lakes & Mountain Passes",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2007,8 +2091,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_wildlife",
-    title: "J&K Wildlife & National Parks",
+    title: "Wildlife & National Parks",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2029,8 +2114,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_reorg",
-    title: "J&K Reorganisation Act 2019",
+    title: "Reorganisation Act 2019",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2052,8 +2138,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_census",
-    title: "J&K Census 2011 & Demographics",
+    title: "Census 2011",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2074,8 +2161,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_jk_economy_gi",
-    title: "J&K Economy, Crops & GI Tags",
+    title: "Economy, Crops & GI Tags",
     subject: "GA & J&K UT",
+    moduleLabel: "Jammu & Kashmir",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2098,6 +2186,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_g_ind_geo",
     title: "Indian Geography & Climate",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2118,8 +2207,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_freedom",
-    title: "Indian Freedom Struggle",
+    title: "Indian History & Freedom",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2140,8 +2230,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_polity",
-    title: "Indian Polity & Panchayati Raj",
+    title: "Constitution & Polity",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2162,8 +2253,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_ind_economy",
-    title: "Indian Economy & Union Budget",
+    title: "Economy & Union Budget",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2184,8 +2276,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_schemes",
-    title: "Centrally Sponsored Schemes",
+    title: "Government Schemes",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2206,8 +2299,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_sci_bio",
-    title: "General Science — Biology & Diseases",
+    title: "Biology & Human Diseases",
     subject: "GA & J&K UT",
+    moduleLabel: "Everyday Science",
     exams: [
       "jkpsi",
       "jkp_constable"
@@ -2227,8 +2321,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_sci_physics",
-    title: "Everyday Science — Physics",
+    title: "Physics",
     subject: "GA & J&K UT",
+    moduleLabel: "Everyday Science",
     exams: [
       "jkpsi"
     ],
@@ -2247,8 +2342,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_sci_chemistry",
-    title: "Everyday Science — Chemistry",
+    title: "Chemistry",
     subject: "GA & J&K UT",
+    moduleLabel: "Everyday Science",
     exams: [
       "jkpsi"
     ],
@@ -2269,6 +2365,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_g_ca_static",
     title: "Current Affairs & Static GK",
     subject: "GA & J&K UT",
+    moduleLabel: "Daily Practice",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2289,8 +2386,9 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
   },
   {
     id: "tri_g_rti",
-    title: "RTI Act (J&K & India)",
+    title: "RTI Act",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2313,6 +2411,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     id: "tri_g_indus_water",
     title: "Indus Water Treaty",
     subject: "GA & J&K UT",
+    moduleLabel: "India GK",
     exams: [
       "jkssb_ja",
       "jkpsi",
@@ -2416,7 +2515,9 @@ export const PST_PET_CHECKLIST: ReadonlyArray<{
 const DEFAULT_HABIT_TITLES = new Set<string>([
   'reading comprehension',
   'cloze test',
+  'para jumbles',
   'para jumbles & rearrangement',
+  'error spotting',
   'error spotting & grammar core',
   'current affairs & static gk',
   'synonyms',
@@ -2426,22 +2527,33 @@ const DEFAULT_HABIT_TITLES = new Set<string>([
 ]);
 
 const DEFAULT_LARGE_TITLES = new Set<string>([
+  'ancient & medieval history',
   'j&k history & rajatarangini',
+  'constitution & polity',
   'indian polity & panchayati raj',
   'indian geography & climate',
+  'economy & union budget',
   'indian economy & union budget',
+  'physics',
   'everyday science — physics',
+  'chemistry',
   'everyday science — chemistry',
+  'biology & human diseases',
   'general science — biology & diseases',
-  'everyday science — biology',
 ]);
 
 const DEFAULT_MEDIUM_TITLES = new Set<string>([
+  'culture & heritage',
   'j&k culture, folk arts & mughal gardens',
+  'rivers & hydropower',
   'j&k geography — rivers & hydropower',
+  'government schemes',
   'centrally sponsored schemes',
+  'tenses',
   'tenses & sequence of tenses',
+  'excel formulas & functions',
   'ms excel — formulas & functions',
+  'operating systems',
   'operating systems & deadlocks',
 ]);
 

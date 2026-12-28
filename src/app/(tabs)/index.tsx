@@ -34,9 +34,10 @@ import {
   normalizeClassTestTitle,
   type PersonalPlanCard,
 } from '../../core/planner/personalPlanner';
-import { getCurrentCalendarDate } from '../../core/time/studyDate';
+import { addDays, getCurrentCalendarDate } from '../../core/time/studyDate';
 import { getGreetingForHour, useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
+import type { StudyDate } from '../../types/schema';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
@@ -45,6 +46,21 @@ import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 const TRI_META_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
+const WEEK_DOT_DAYS = [
+  { offset: 0, label: 'M' },
+  { offset: 1, label: 'T' },
+  { offset: 2, label: 'W' },
+  { offset: 3, label: 'T' },
+  { offset: 4, label: 'F' },
+  { offset: 5, label: 'S' },
+  { offset: 6, label: 'S' },
+] as const;
+
+function getShortUnitTag(label: string | null | undefined): string | null {
+  if (!label) return null;
+  const m = label.match(/Unit\s+\d+/i);
+  return m ? m[0] : null;
+}
 
 function formatMinsCompact(mins: number): string {
   const m = Math.max(0, Math.round(mins));
@@ -183,6 +199,68 @@ export default function TodayScreen() {
   const pendingCount = totalCount - doneCount;
   const allDoneToday = totalCount > 0 && pendingCount === 0;
   const progressPct = totalCount > 0 ? Math.min(100, (doneCount / totalCount) * 100) : 0;
+
+  // Compact 7-day consistency dots for current week (Mon..Sun)
+  const weekDots = useMemo(() => {
+    const [y, m, d] = todayIso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d, 12, 0, 0);
+    const diffToMon = (dt.getDay() + 6) % 7;
+    const mondayIso = addDays(todayIso as StudyDate, -diffToMon);
+    const doneDates = new Set<string>();
+    for (const b of studyBlocks) {
+      if (b.workspace_id === activeWorkspaceId && b.status === 'DONE' && b.completed_at) {
+        doneDates.add(getCurrentCalendarDate(b.completed_at));
+      }
+    }
+    return WEEK_DOT_DAYS.map((wd) => {
+      const dIso = addDays(mondayIso, wd.offset);
+      return {
+        key: dIso,
+        label: wd.label,
+        done: doneDates.has(dIso),
+        isToday: dIso === todayIso,
+      };
+    });
+  }, [studyBlocks, activeWorkspaceId, todayIso]);
+
+  const unitTagByTopicId = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!isHer) return map;
+    for (const ct of canonicalTopics) {
+      const tag = getShortUnitTag(ct.pyq_frequency_label);
+      if (tag) map.set(ct.id, tag);
+    }
+    return map;
+  }, [isHer, canonicalTopics]);
+
+  const groupedTodaySections = useMemo(() => {
+    const cards = schedule.todayCards;
+    if (isHer) {
+      const study = cards.filter(
+        (c) => c.kind !== 'SPACED_REVISION' && c.kind !== 'REVISION_MOCK' && c.kind !== 'TIMED_MOCK',
+      );
+      const rev = cards.filter(
+        (c) => c.kind === 'SPACED_REVISION' || c.kind === 'REVISION_MOCK' || c.kind === 'TIMED_MOCK',
+      );
+      return [
+        { key: 'STUDY', label: "TODAY'S STUDY", cards: study },
+        { key: 'REVISION', label: 'REVISION', cards: rev },
+      ].filter((sec) => sec.cards.length > 0);
+    }
+    const lectures = cards.filter((c) => c.kind === 'LECTURE');
+    const study = cards.filter(
+      (c) =>
+        c.kind !== 'LECTURE' &&
+        c.kind !== 'HABIT' &&
+        c.kind !== 'TYPING',
+    );
+    const practice = cards.filter((c) => c.kind === 'HABIT' || c.kind === 'TYPING');
+    return [
+      { key: 'LECTURES', label: 'LECTURES', cards: lectures },
+      { key: 'STUDY', label: 'STUDY', cards: study },
+      { key: 'PRACTICE', label: 'DAILY PRACTICE', cards: practice },
+    ].filter((sec) => sec.cards.length > 0);
+  }, [schedule.todayCards, isHer]);
 
   // Fire DAY_CLEARED strictly once per day when pendingCount transitions > 0 -> 0
   useEffect(() => {
@@ -403,11 +481,36 @@ export default function TodayScreen() {
       <MangaHalftoneBand color={accentFill} height={10} rows={2} opacity={0.18} />
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-        {/* Quiet time/% strip + 1-tap Light Day toggle */}
+        {/* Quiet time/% strip + 7-day consistency dots + 1-tap Light Day toggle */}
         <View style={styles.metaStrip}>
-          <Text style={[styles.metaStripText, { color: t.inkMuted }]}>
-            {formatMinsCompact(schedule.stats.minutesLoggedToday)} / {formatMinsCompact(schedule.stats.plannedMinutesToday)} · {schedule.stats.learnedPercent}% learned
-          </Text>
+          <View style={styles.metaLeft}>
+            <Text style={[styles.metaStripText, { color: t.inkMuted }]}>
+              {formatMinsCompact(schedule.stats.minutesLoggedToday)} / {formatMinsCompact(schedule.stats.plannedMinutesToday)} · {schedule.stats.learnedPercent}% learned
+            </Text>
+            <View style={styles.dotsRow}>
+              {weekDots.map((dot) => (
+                <View key={dot.key} style={styles.dotCol}>
+                  <View
+                    style={[
+                      styles.weekDot,
+                      {
+                        borderColor: dot.isToday || dot.done ? accentFill : t.controlOutline,
+                        backgroundColor: dot.done ? accentFill : 'transparent',
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.dotLabel,
+                      { color: dot.isToday ? accentText : t.inkMuted },
+                    ]}
+                  >
+                    {dot.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
           <Pressable
             onPress={() => {
               triggerHaptic('selection');
@@ -517,24 +620,33 @@ export default function TodayScreen() {
             </Text>
           </View>
         ) : (
-          <View style={[styles.cardList, { borderTopColor: t.fg }]}>
-            {schedule.todayCards.map((card) => {
-              const expanded = expandedCardId === card.id && isChapterCard(card);
-              const showSwap =
-                !card.isDone &&
-                !card.isManualOverride &&
-                card.kind === 'SELF_STUDY' &&
-                Boolean(card.topicId);
-              const tagLabel =
-                card.kind === 'HABIT'
-                  ? 'HABIT'
-                  : card.kind === 'SPACED_REVISION'
-                    ? card.isWeak ? 'WEAK REV' : 'REVISION'
-                    : card.kind === 'TYPING'
-                      ? 'TYPING'
-                      : card.subject.toUpperCase();
+          <View style={styles.sectionsWrap}>
+            {groupedTodaySections.map((sec) => (
+              <View key={sec.key} style={styles.sectionBlock}>
+                <Text style={[styles.sectionEyebrow, { color: t.inkMuted }]}>
+                  {sec.label}
+                </Text>
+                <View style={[styles.cardList, { borderTopColor: t.fg }]}>
+                  {sec.cards.map((card) => {
+                    const expanded = expandedCardId === card.id && isChapterCard(card);
+                    const showSwap =
+                      !card.isDone &&
+                      !card.isManualOverride &&
+                      card.kind === 'SELF_STUDY' &&
+                      Boolean(card.topicId);
+                    const shortUnit = isHer && card.topicId ? unitTagByTopicId.get(card.topicId) : null;
+                    const tagLabel =
+                      card.kind === 'HABIT'
+                        ? 'HABIT'
+                        : card.kind === 'SPACED_REVISION'
+                          ? card.isWeak ? 'WEAK REV' : 'REVISION'
+                          : card.kind === 'TYPING'
+                            ? 'TYPING'
+                            : shortUnit
+                              ? `${card.subject.toUpperCase()} · ${shortUnit.toUpperCase()}`
+                              : card.subject.toUpperCase();
 
-              return (
+                    return (
                 <View
                   key={card.id}
                   style={[
@@ -743,8 +855,11 @@ export default function TodayScreen() {
                     </View>
                   ) : null}
                 </View>
-              );
-            })}
+                  );
+                })}
+                </View>
+              </View>
+            ))}
           </View>
         )}
 
@@ -858,7 +973,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  metaLeft: { flex: 1, gap: 4 },
   metaStripText: { fontFamily: FONTS.medium, fontSize: 12, flexShrink: 1 },
+  dotsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dotCol: { alignItems: 'center', justifyContent: 'center', gap: 2 },
+  weekDot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.4 },
+  dotLabel: { fontFamily: FONTS.bold, fontSize: 9, lineHeight: 10 },
+  sectionsWrap: { gap: 16 },
+  sectionBlock: { gap: 6 },
+  sectionEyebrow: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 1 },
   lightBtn: {
     minHeight: 36,
     paddingHorizontal: 10,

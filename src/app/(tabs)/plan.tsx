@@ -34,6 +34,12 @@ import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 const TRI_META_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
 
+function getShortUnitTag(label: string | null | undefined): string | null {
+  if (!label) return null;
+  const m = label.match(/Unit\s+\d+/i);
+  return m ? m[0] : null;
+}
+
 export default function PlanScreen() {
   const t = useTokens();
   const router = useRouter();
@@ -69,6 +75,16 @@ export default function PlanScreen() {
   );
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
+
+  const unitTagByTopicId = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!isHer) return map;
+    for (const ct of canonicalTopics) {
+      const tag = getShortUnitTag(ct.pyq_frequency_label);
+      if (tag) map.set(ct.id, tag);
+    }
+    return map;
+  }, [isHer, canonicalTopics]);
 
   const schedule = useMemo(() => {
     const linked = new Set(
@@ -364,7 +380,11 @@ export default function PlanScreen() {
                               {card.title}
                             </Text>
                             <Text style={[styles.itemMeta, { color: t.inkMuted }]}>
-                              {card.subject} · {card.mins}m
+                              {card.subject}
+                              {isHer && card.topicId && unitTagByTopicId.get(card.topicId)
+                                ? ` · ${unitTagByTopicId.get(card.topicId)}`
+                                : ''}
+                              {` · ${card.mins}m`}
                             </Text>
                           </View>
                         </View>

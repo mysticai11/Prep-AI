@@ -202,6 +202,8 @@ import {
 import {
   buildNursingAtomicTopicId,
   buildNursingUnitTopicId,
+  cleanNursingTopicTitle,
+  cleanNursingUnitTitle,
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../seeds/nursing/incBscNursingCurriculum';
@@ -784,7 +786,7 @@ function syncNursingSemesterToDb(
         Math.min(60, Math.round(((unit.hours * 60) / 4) / rawTopics.length)),
       );
       const estHoursPerTopic = Math.round((minsPerTopic / 60) * 100) / 100;
-      const unitHeaderLabel = `Unit ${unit.unitNumber} — ${unit.title}`;
+      const unitHeaderLabel = `Unit ${unit.unitNumber} · ${cleanNursingUnitTitle(unit.title)}`;
 
       for (let tIdx = 0; tIdx < rawTopics.length; tIdx++) {
         const rawName = rawTopics[tIdx].trim();
@@ -795,7 +797,7 @@ function syncNursingSemesterToDb(
           tIdx + 1,
         );
         const prev = byId.get(topicId);
-        const nextTitle = `Unit ${unit.unitNumber} · ${rawName}`;
+        const nextTitle = cleanNursingTopicTitle(rawName);
         const nextTrap = course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null;
         const nextGuidance = course.paperBlueprintLabel;
         const inheritedDone = legacyWholeDone || legacyDoneSet.has(rawName);
@@ -940,6 +942,42 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     if (getPref('phase2_honesty_sync_v1', '0') !== '1') {
       applyPhase2HonestySync();
       setPref('phase2_honesty_sync_v1', '1');
+    }
+
+    // Non-destructive 3-level clean titles + moduleLabel refresh (preserves 100% of progress)
+    if (getPref('polish_3level_titles_v1', '0') !== '1') {
+      const preCleanSnap = loadFullSnapshot();
+      const triById = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
+      for (const ct of preCleanSnap.canonicalTopics) {
+        if (ct.is_customized === 1) continue;
+        const tri = triById.get(ct.id);
+        if (tri) {
+          if (ct.title !== tri.title || ct.pyq_frequency_label !== tri.moduleLabel) {
+            updateCanonicalTopicDetails({
+              ...ct,
+              title: tri.title,
+              pyq_frequency_label: tri.moduleLabel,
+            });
+          }
+        } else if (/^inc_s\d+_.*_t\d+$/.test(ct.id)) {
+          const nextTitle = cleanNursingTopicTitle(ct.title);
+          const nextUnit = ct.pyq_frequency_label
+            ? ct.pyq_frequency_label
+                .replace(/^Unit\s*(\d+)\s*—\s*/i, 'Unit $1 · ')
+                .replace(/\(\s*\+\s*[^)]*module[^)]*\)/gi, '')
+                .replace(/\s{2,}/g, ' ')
+                .trim()
+            : ct.pyq_frequency_label;
+          if (nextTitle !== ct.title || nextUnit !== ct.pyq_frequency_label) {
+            updateCanonicalTopicDetails({
+              ...ct,
+              title: nextTitle,
+              pyq_frequency_label: nextUnit,
+            });
+          }
+        }
+      }
+      setPref('polish_3level_titles_v1', '1');
     }
 
     // One-time Smart Merge upgrade to Progressive 60–120d Curriculum (keeps every DONE block!)
@@ -1617,6 +1655,17 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           exam_weight: tp.tier === 1 ? 2 : 1,
         });
       } else {
+        const existingRow = existingTopicById.get(tp.id)!;
+        if (
+          existingRow.is_customized !== 1 &&
+          (existingRow.title !== tp.title || existingRow.pyq_frequency_label !== tp.moduleLabel)
+        ) {
+          updateCanonicalTopicDetails({
+            ...existingRow,
+            title: tp.title,
+            pyq_frequency_label: tp.moduleLabel,
+          });
+        }
         const key = `${workspaceId}::${tp.id}`;
         if (!existingLinkKeys.has(key)) {
           linkTopicToWorkspace(workspaceId, tp.id, 0, tp.tier === 1 ? 2 : 1);
@@ -1896,7 +1945,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           pdf_page: null,
           subtopics_json: JSON.stringify(tp.subtopics),
           subtopics_done_json: '[]',
-          pyq_frequency_label: `${tp.recommendedMins}m`,
+          pyq_frequency_label: tp.moduleLabel,
           trap_2026_note: tp.beyondSyllabusNote,
           course_guidance: tp.sourceLabel,
           is_custom: 0,
@@ -1913,6 +1962,17 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           exam_weight: tp.tier === 1 ? 2 : 1,
         });
       } else {
+        const existingRow = existingTopicById.get(tp.id)!;
+        if (
+          existingRow.is_customized !== 1 &&
+          (existingRow.title !== tp.title || existingRow.pyq_frequency_label !== tp.moduleLabel)
+        ) {
+          updateCanonicalTopicDetails({
+            ...existingRow,
+            title: tp.title,
+            pyq_frequency_label: tp.moduleLabel,
+          });
+        }
         const key = `${workspaceId}::${tp.id}`;
         if (!existingLinkKeys.has(key)) {
           linkTopicToWorkspace(workspaceId, tp.id, 0, tp.tier === 1 ? 2 : 1);

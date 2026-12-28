@@ -274,7 +274,7 @@ describe('Living Planner Engine (4-stage, roadmap, overrides, even class-test sp
       false,
     );
     const large = resolveTopicLivingState(
-      { id: 'h1', title: 'J&K History & Rajatarangini', subject: 'GA & J&K UT', recommendedMins: 45, isDone: false },
+      { id: 'h1', title: 'Ancient & Medieval History', subject: 'GA & J&K UT', recommendedMins: 45, isDone: false },
       undefined,
       false,
     );

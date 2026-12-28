@@ -1874,3 +1874,25 @@ export function buildNursingAtomicTopicId(
   const slug = courseCode.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   return `inc_s${semester}_${slug}_u${unitNumber}_t${topicIndex}`;
 }
+
+/**
+ * Strips raw PDF clutter ("Sec A · ", "Sec B · ", "(+ BCLS Module)", leading "Unit X · ")
+ * so Nursing syllabus titles and unit headers read cleanly.
+ */
+export function cleanNursingUnitTitle(raw: string): string {
+  return raw
+    .replace(/\(\s*\+\s*[^)]*module[^)]*\)/gi, '')
+    .replace(/^(sec(tion)?\s*[a-z0-9]+\s*[·:\-]\s*)+/i, '')
+    .replace(/^unit\s*\d+\s*[·:\-—]\s*/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function cleanNursingTopicTitle(raw: string): string {
+  return raw
+    .replace(/\(\s*\+\s*[^)]*module[^)]*\)/gi, '')
+    .replace(/^unit\s*\d+\s*[·:\-—]\s*/i, '')
+    .replace(/^(sec(tion)?\s*[a-z0-9]+\s*[·:\-]\s*)+/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
