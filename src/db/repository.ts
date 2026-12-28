@@ -837,6 +837,11 @@ export function upsertDailyNoteRow(n: DbDailyNoteRow): void {
   );
 }
 
+export function deleteDailyNoteRow(noteId: string): void {
+  const db = getDatabase();
+  db.runSync('DELETE FROM daily_notes WHERE id = ?;', [noteId]);
+}
+
 export function deleteStudyBlockRow(blockId: string): void {
   const db = getDatabase();
   db.runSync('DELETE FROM study_blocks WHERE id = ?;', [blockId]);

@@ -135,7 +135,7 @@ export interface TriExamTopicSeed {
   tier: 1 | 2 | 3;
   estHours: number;
   recommendedMins: number;
-  yieldMarks?: number;
+  yieldMarks: number;
   mathsHeroStatus?: MathsHeroTag;
   cognitiveKind: 'ANALYTICAL' | 'DECLARATIVE';
   subtopics: string[];

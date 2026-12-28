@@ -18,7 +18,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SakugaOverlay } from '../components/SakugaOverlay';
 import { KuonDialogHost } from '../components/KuonDialogHost';
-import { SetupWizardModal } from '../components/onboarding/SetupWizardModal';
+import { PersonalLaunchScreen } from '../components/onboarding/PersonalLaunchScreen';
 import { Toast } from '../components/primitives';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
@@ -153,7 +153,7 @@ function RootShell() {
         onAction={toastUndo ? undoLastToastAction : undefined}
         onDismiss={clearToast}
       />
-      <SetupWizardModal
+      <PersonalLaunchScreen
         visible={showSetupWizard}
         canDismiss={setupWizardCanDismiss}
         onClose={dismissSetupWizard}

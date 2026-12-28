@@ -30,11 +30,13 @@ import {
   parseWorkspaceProfile,
   shouldLaunchOnboardingOnStartup,
   type ActiveClassTestMode,
+  type PersonalRole,
   type TriExamEnabledModules,
   type TriExamId,
   type WeeklyStudyMode,
   type WorkspaceProfileConfig,
 } from '../core/onboarding/onboardingGuard';
+import type { PersonalPlanCard } from '../core/planner/personalPlanner';
 import {
   DEFAULT_MATHS_HERO_WEEKDAYS,
   MATHS_HERO_TOTAL_CLASSES,
@@ -75,6 +77,7 @@ import {
 import {
   deleteCustomTopicById,
   deleteCustomWorkspaceCascade,
+  deleteDailyNoteRow,
   deleteExamMilestoneRow,
   deleteStudyBlockRow,
   deleteStudyBlocksBatch,
@@ -461,6 +464,40 @@ interface ExamStoreState {
     enableDailyRecap: boolean;
     lockedDays?: number[];
   }) => void;
+  activatePersonalHisProfile: (payload: {
+    displayName?: string;
+    examDates: Record<string, string | null>;
+    subjectWeekdays: Record<string, number[]>;
+    revisionWeekday: number;
+  }) => void;
+  activatePersonalHerProfile: (payload: {
+    displayName?: string;
+    nursingSemester: NursingSemesterNumber;
+    semesterExamDate: string | null;
+  }) => void;
+  updatePersonalScheduleConfig: (patch: {
+    examDates?: Record<string, string | null>;
+    subjectWeekdays?: Record<string, number[]>;
+    revisionWeekday?: number;
+    semesterExamDate?: string | null;
+    nursingSemester?: NursingSemesterNumber;
+  }) => void;
+  setHisActiveBatch: (payload: { topicIds: string[]; targetDays: number }) => void;
+  clearHisActiveBatch: () => void;
+  toggleTopicInHisBatch: (topicId: string) => void;
+  setHerVacationPaused: (paused: boolean) => void;
+  togglePersonalCardDone: (payload: { card: PersonalPlanCard; todayIso: string }) => {
+    becameDone: boolean;
+  };
+  logRevisionOrMockEntry: (payload: {
+    title: string;
+    subject: string;
+    mins: number;
+    dateIso: string;
+  }) => void;
+  saveSimpleDailyNote: (payload: { id?: string; dateIso: string; body: string }) => void;
+  deleteSimpleDailyNote: (noteId: string) => void;
+  switchPersonalUser: () => void;
   clearToast: () => void;
   setTheme: (mode: SwissThemeMode) => void;
   setIfThenCue: (cue: string) => void;
@@ -1669,6 +1706,431 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
       toastMessage: 'Week saved.',
     });
+  },
+
+  activatePersonalHisProfile: (payload) => {
+    const s = get();
+    const workspaceId = 'tri_exam_hybrid';
+    const todayIso = getLogicalStudyDate(Date.now());
+    const now = Date.now();
+    const existingWs = s.workspaces.find((w) => w.id === workspaceId);
+    const lockedExamIds: TriExamId[] = ['jkbank_ba', 'jkssb_ja', 'jkpsi', 'jkp_constable'];
+    const profile: WorkspaceProfileConfig = {
+      goalCategory: 'COMPETITIVE',
+      personalRole: 'his_competitive',
+      displayName: payload.displayName?.trim() || 'My Prep',
+      enableMocks: true,
+      enableSpeedDrills: false,
+      enableTyping: true,
+      dailyMinutes: 240,
+      sideTrackDailyMinutes: 0,
+      studyDaysPerWeek: 6,
+      sideTrackSubjects: [],
+      totalPlannedDays: 90,
+      depth: 'STANDARD',
+      profileLocked: true,
+      lockedExamIds,
+      examDates: payload.examDates,
+      manualExamOrder: lockedExamIds,
+      lectureSubjects: ['Maths', 'Reasoning'],
+      mathsHeroLabel: 'Maths Hero',
+      reasoningCourseLabel: 'Reasoning — Sachin Sir',
+      mathsHeroEnabled: true,
+      mathsHeroWeekdays: payload.subjectWeekdays.Maths ?? [1, 2, 4, 5],
+      subjectWeekdays: payload.subjectWeekdays,
+      revisionWeekday: payload.revisionWeekday,
+      weeklyStudyMode: 'WEEKLY_TIMETABLE',
+      enableDailyRecap: false,
+      activeBatchTopicIds: null,
+      activeBatchTargetDays: null,
+      activeBatchStartedAt: null,
+    };
+
+    const nextWs: DbWorkspaceRow = {
+      id: workspaceId,
+      name: 'My Prep (4 Exams)',
+      is_dated: 1,
+      start_date: existingWs?.start_date ?? todayIso,
+      exam_date: existingWs?.exam_date ?? null,
+      pace_weeks: 13,
+      emergency_mode: 0,
+      taper_days: 7,
+      total_questions: 100,
+      max_marks: 100,
+      pos_mark: 1,
+      neg_mark: 0.25,
+      target_cutoff: 70,
+      typing_benchmark_wpm: 35,
+      subjects_json: JSON.stringify([
+        'Quant & Maths',
+        'Reasoning',
+        'English',
+        'GA & J&K UT',
+        'Computers',
+      ]),
+      ncc_bonus: existingWs?.ncc_bonus ?? 0,
+      urdu_paper2_enabled: 0,
+      is_custom: 1,
+      is_customized: 1,
+      source_filename: 'Kuon Personal 4-Exam Taxonomy',
+      imported_at: existingWs?.imported_at ?? now,
+      verified_at: now,
+      verified_source: 'Official JKSSB / J&K Bank Syllabi',
+      revision_days_json: '[1,3,7,14]',
+      profile_json: JSON.stringify(profile),
+    };
+    insertWorkspaceRow(nextWs);
+
+    // Seed all 98 atomic topics idempotently without overwriting existing user progress
+    const existingTopicById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+    const existingLinkKeys = new Set(
+      s.workspaceTopics.map((wt) => `${wt.workspace_id}::${wt.topic_id}`),
+    );
+    const addedTopics: DbCanonicalTopicRow[] = [];
+    const addedLinks: DbWorkspaceTopicRow[] = [];
+    let order = 1;
+    for (const tp of TRI_EXAM_TOPICS) {
+      if (!existingTopicById.has(tp.id)) {
+        const row: DbCanonicalTopicRow = {
+          id: tp.id,
+          title: tp.title,
+          subject: tp.subject,
+          yield_marks: tp.yieldMarks,
+          est_hours: tp.estHours,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: JSON.stringify(tp.subtopics),
+          subtopics_done_json: '[]',
+          pyq_frequency_label: `${tp.recommendedMins}m`,
+          trap_2026_note: tp.beyondSyllabusNote,
+          course_guidance: tp.sourceLabel,
+          is_custom: 0,
+          is_customized: 0,
+          is_high_yield: tp.tier === 1 ? 1 : 0,
+          priority_order: order,
+        };
+        upsertCustomCanonicalTopic(row, workspaceId, 0, tp.tier === 1 ? 2 : 1);
+        addedTopics.push(row);
+        addedLinks.push({
+          workspace_id: workspaceId,
+          topic_id: tp.id,
+          is_delta: 0,
+          exam_weight: tp.tier === 1 ? 2 : 1,
+        });
+      } else {
+        const key = `${workspaceId}::${tp.id}`;
+        if (!existingLinkKeys.has(key)) {
+          linkTopicToWorkspace(workspaceId, tp.id, 0, tp.tier === 1 ? 2 : 1);
+          addedLinks.push({
+            workspace_id: workspaceId,
+            topic_id: tp.id,
+            is_delta: 0,
+            exam_weight: tp.tier === 1 ? 2 : 1,
+          });
+        }
+      }
+      order += 1;
+    }
+
+    setPref('onboarding_completed', '1');
+    setPref('active_workspace', workspaceId);
+    setPref('personal_role', 'his_competitive');
+    const nextWorkspaces = existingWs
+      ? s.workspaces.map((w) => (w.id === workspaceId ? nextWs : w))
+      : [...s.workspaces, nextWs];
+
+    set({
+      workspaces: nextWorkspaces,
+      canonicalTopics: [...s.canonicalTopics, ...addedTopics],
+      workspaceTopics: [...s.workspaceTopics, ...addedLinks],
+      activeWorkspaceId: workspaceId,
+      onboardingCompleted: true,
+      showSetupWizard: false,
+      toastMessage: 'My Prep ready.',
+    });
+  },
+
+  activatePersonalHerProfile: (payload) => {
+    get().activateNursingWorkspace(payload.nursingSemester);
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === 'bsc_nursing_inc');
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      personalRole: 'her_nursing',
+      displayName: payload.displayName?.trim() || 'Her B.Sc. Nursing',
+      profileLocked: true,
+      semesterExamDate: payload.semesterExamDate,
+      vacationPaused: false,
+      vacationPausedAt: null,
+      revisionWeekday: 0,
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      exam_date: payload.semesterExamDate,
+      profile_json: JSON.stringify(nextProfile),
+    };
+    insertWorkspaceRow(nextWs);
+    setPref('personal_role', 'her_nursing');
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      onboardingCompleted: true,
+      showSetupWizard: false,
+      toastMessage: `Sem ${payload.nursingSemester} ready.`,
+    });
+  },
+
+  updatePersonalScheduleConfig: (patch) => {
+    const s = get();
+    if (patch.nursingSemester) {
+      const wsCur = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+      const profCur = wsCur ? parseWorkspaceProfile(wsCur.profile_json, wsCur.typing_benchmark_wpm) : null;
+      if (profCur && profCur.nursingSemester !== patch.nursingSemester) {
+        get().switchNursingSemester(patch.nursingSemester);
+      }
+    }
+    const fresh = get();
+    const ws = fresh.workspaces.find((w) => w.id === fresh.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      ...(patch.examDates !== undefined ? { examDates: patch.examDates } : {}),
+      ...(patch.subjectWeekdays !== undefined
+        ? {
+            subjectWeekdays: patch.subjectWeekdays,
+            mathsHeroWeekdays: patch.subjectWeekdays.Maths ?? prev.mathsHeroWeekdays,
+          }
+        : {}),
+      ...(patch.revisionWeekday !== undefined ? { revisionWeekday: patch.revisionWeekday } : {}),
+      ...(patch.semesterExamDate !== undefined ? { semesterExamDate: patch.semesterExamDate } : {}),
+      ...(patch.nursingSemester !== undefined ? { nursingSemester: patch.nursingSemester } : {}),
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      exam_date: patch.semesterExamDate !== undefined ? patch.semesterExamDate : ws.exam_date,
+      profile_json: JSON.stringify(nextProfile),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: 'Schedule updated.',
+    });
+  },
+
+  setHisActiveBatch: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const todayIso = getLogicalStudyDate(Date.now());
+    const cleanIds = Array.from(new Set(payload.topicIds));
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      activeBatchTopicIds: cleanIds.length > 0 ? cleanIds : null,
+      activeBatchTargetDays: Math.max(1, Math.min(365, Math.round(payload.targetDays))),
+      activeBatchStartedAt: todayIso,
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: `Batch started (${cleanIds.length} topics).`,
+    });
+  },
+
+  clearHisActiveBatch: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      activeBatchTopicIds: null,
+      activeBatchTargetDays: null,
+      activeBatchStartedAt: null,
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: 'Switched to full syllabus queue.',
+    });
+  },
+
+  toggleTopicInHisBatch: (topicId) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const cur = prev.activeBatchTopicIds ?? [];
+    const exists = cur.includes(topicId);
+    const nextIds = exists ? cur.filter((id) => id !== topicId) : [...cur, topicId];
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      activeBatchTopicIds: nextIds.length > 0 ? nextIds : null,
+      activeBatchTargetDays: prev.activeBatchTargetDays ?? 14,
+      activeBatchStartedAt: prev.activeBatchStartedAt ?? getLogicalStudyDate(Date.now()),
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: exists ? 'Removed from batch.' : 'Added to batch.',
+    });
+  },
+
+  setHerVacationPaused: (paused) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const todayIso = getLogicalStudyDate(Date.now());
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      vacationPaused: paused,
+      vacationPausedAt: paused ? todayIso : null,
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: paused ? 'Paused for travel.' : 'Semester plan resumed.',
+    });
+  },
+
+  togglePersonalCardDone: ({ card, todayIso }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { becameDone: false };
+    const now = Date.now();
+    const recordId = `pcard_${card.id}_${todayIso}`;
+    const existingBlk = s.studyBlocks.find(
+      (b) => b.workspace_id === ws.id && (b.id === recordId || (card.isDone && b.id === card.id)),
+    );
+    const isCurrentlyDone = Boolean(card.isDone || existingBlk?.status === 'DONE');
+    const becameDone = !isCurrentlyDone;
+
+    // 1. Update canonical_topics strictly when card is linked to a topic
+    let nextTopics = s.canonicalTopics;
+    if (card.topicId) {
+      const target = s.canonicalTopics.find((ct) => ct.id === card.topicId);
+      if (target) {
+        const allSubs = parseStringList(target.subtopics_json);
+        const nextStatus = becameDone ? 'SOLID' : 'TODO';
+        const nextSubsDone = becameDone ? JSON.stringify(allSubs) : '[]';
+        const updated: DbCanonicalTopicRow = {
+          ...target,
+          mastery_status: nextStatus,
+          subtopics_done_json: nextSubsDone,
+        };
+        updateCanonicalTopicRow(updated);
+        nextTopics = s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct));
+      }
+    }
+
+    // 2. Track completion inside study_blocks for Today X/Y done & 7-day Revisions & Mocks log
+    let nextBlocks = s.studyBlocks;
+    if (becameDone) {
+      const newBlk: DbStudyBlockRow = {
+        id: recordId,
+        workspace_id: ws.id,
+        day_index: Math.max(1, s.todayDayIndex),
+        topic_id: card.topicId,
+        title: card.title,
+        subject: card.subject,
+        mins: card.mins,
+        status: 'DONE',
+        completed_at: now,
+        pushed_from_day: null,
+        class_number: null,
+        is_custom: 0,
+        block_kind: card.kind === 'REVISION_MOCK' ? 'REVISION' : 'STUDY',
+        revision_step: null,
+        track_kind: 'PRIMARY',
+      };
+      insertStudyBlockRow(newBlk);
+      nextBlocks = [...s.studyBlocks.filter((b) => b.id !== recordId), newBlk];
+    } else if (existingBlk) {
+      deleteStudyBlockRow(existingBlk.id);
+      nextBlocks = s.studyBlocks.filter((b) => b.id !== existingBlk.id);
+    }
+
+    set({
+      canonicalTopics: nextTopics,
+      studyBlocks: nextBlocks,
+    });
+    return { becameDone };
+  },
+
+  logRevisionOrMockEntry: ({ title, subject, mins, dateIso }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const now = Date.now();
+    const blk: DbStudyBlockRow = {
+      id: `pcard_revlog_${dateIso}_${now}`,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      topic_id: null,
+      title: title.trim() || 'Revision & Mock',
+      subject: subject.trim() || 'Revision & Mock',
+      mins: Math.max(5, Math.min(300, Math.round(mins || 30))),
+      status: 'DONE',
+      completed_at: now,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 1,
+      block_kind: 'REVISION',
+      revision_step: null,
+      track_kind: 'PRIMARY',
+    };
+    insertStudyBlockRow(blk);
+    set({
+      studyBlocks: [...s.studyBlocks, blk],
+      toastMessage: 'Logged revision / mock.',
+    });
+  },
+
+  saveSimpleDailyNote: ({ id, dateIso, body }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const clean = body.trim();
+    if (!clean) return;
+    const now = Date.now();
+    const noteRow: DbDailyNoteRow = {
+      id: id ?? `note_${ws.id}_${dateIso}_${now}`,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      date_iso: dateIso,
+      body: clean,
+      applied_summary: '',
+      updated_at: now,
+    };
+    upsertDailyNoteRow(noteRow);
+    const exists = s.dailyNotes.some((n) => n.id === noteRow.id);
+    set({
+      dailyNotes: exists
+        ? s.dailyNotes.map((n) => (n.id === noteRow.id ? noteRow : n))
+        : [noteRow, ...s.dailyNotes],
+      toastMessage: 'Note saved.',
+    });
+  },
+
+  deleteSimpleDailyNote: (noteId) => {
+    deleteDailyNoteRow(noteId);
+    set((s) => ({
+      dailyNotes: s.dailyNotes.filter((n) => n.id !== noteId),
+      toastMessage: 'Note deleted.',
+    }));
+  },
+
+  switchPersonalUser: () => {
+    set({ showSetupWizard: true, setupWizardCanDismiss: true });
   },
 
   setIfThenCue: (cue) => {
