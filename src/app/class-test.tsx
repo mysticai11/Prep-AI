@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Calendar, Check } from 'lucide-react-native';
+import { ArrowLeft, Calendar, Check, Minus, Plus } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../components/manga/MangaPrimitives';
 import {
   SimpleCalendarPicker,
@@ -21,11 +21,15 @@ import {
 } from '../core/onboarding/onboardingGuard';
 import {
   buildClassTestDaySessions,
+  buildPersonalSchedule,
   evaluatePlanPace,
   formatCalendarDayLabel,
+  mapStudyBlocksToCompletedHistory,
   normalizeClassTestTitle,
+  type PersonalPlanCard,
 } from '../core/planner/personalPlanner';
-import { addDays, diffDays, getLogicalStudyDate } from '../core/time/studyDate';
+import { addDays, diffDays, getCurrentCalendarDate } from '../core/time/studyDate';
+import { useLiveCalendarDate } from '../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../core/native/haptics';
 import type { StudyDate } from '../types/schema';
 import { useExamStore } from '../stores/useExamStore';
@@ -35,23 +39,26 @@ import { FONTS, GRID, RADIUS, TYPE } from '../theme/tokens';
 
 /**
  * Dedicated full-screen route for Her B.Sc. Nursing Class Tests / Pre-Sems / Internals.
- * - Explicit Pause Main Plan vs Half Main Plan (50%) choice
- * - Clean normalized titles (zero "Class Test: Class Test ...")
- * - Live even multi-day session spread preview (zero Day-1 dumping)
+ * - Pick whole Units OR individual atomic Topics
+ * - Explicit Pause Main Plan vs Half Main Plan (50%)
+ * - When active: Today's Class Test cards (inline Studied / Finished) + full multi-day schedule
  * - Optional Test Score logging on Finish -> Notes -> Revisions & Mocks
  */
 export default function ClassTestScreen() {
   const t = useTokens();
   const router = useRouter();
+  const { todayIso } = useLiveCalendarDate();
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
+  const studyBlocks = useExamStore((s) => s.studyBlocks);
   const startNursingClassTestMode = useExamStore((s) => s.startNursingClassTestMode);
   const finishNursingClassTestMode = useExamStore((s) => s.finishNursingClassTestMode);
+  const logTopicSessionKeepGoing = useExamStore((s) => s.logTopicSessionKeepGoing);
+  const finishLivingTopic = useExamStore((s) => s.finishLivingTopic);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -77,6 +84,19 @@ export default function ClassTestScreen() {
       .sort((a, b) => a.subject.localeCompare(b.subject) || (a.priority_order ?? 100) - (b.priority_order ?? 100));
   }, [canonicalTopics, workspaceTopics, activeWorkspaceId]);
 
+  // Group by Subject -> Unit for clean whole-unit OR individual-topic selection
+  const groupedUnits = useMemo(() => {
+    const map = new Map<string, { key: string; subject: string; unitLabel: string; topics: typeof semTopics }>();
+    for (const ct of semTopics) {
+      const unitLabel = ct.pyq_frequency_label?.trim() || ct.subject;
+      const key = `${ct.subject}::${unitLabel}`;
+      const existing = map.get(key);
+      if (existing) existing.topics.push(ct);
+      else map.set(key, { key, subject: ct.subject, unitLabel, topics: [ct] });
+    }
+    return Array.from(map.values());
+  }, [semTopics]);
+
   const [title, setTitle] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [testDate, setTestDate] = useState<string>(() => addDays(todayIso as StudyDate, 7));
@@ -85,6 +105,7 @@ export default function ClassTestScreen() {
   const [mainPlanBehavior, setMainPlanBehavior] = useState<ClassTestMainPlanBehavior>('PAUSE');
   const [convertDoneToRev, setConvertDoneToRev] = useState(true);
   const [scoreInput, setScoreInput] = useState('');
+  const [sessionMins, setSessionMins] = useState<number>(45);
 
   const totalDays = useMemo(
     () => Math.max(1, diffDays(todayIso as StudyDate, testDate as StudyDate)),
@@ -105,23 +126,6 @@ export default function ClassTestScreen() {
       }));
   }, [selectedIds, semTopics]);
 
-  const totalMins = useMemo(
-    () => selectedTopics.reduce((sum, tp) => sum + tp.recommendedMins, 0),
-    [selectedTopics],
-  );
-
-  const pace = useMemo(
-    () =>
-      evaluatePlanPace({
-        role: 'her_nursing',
-        topicCount: selectedTopics.length,
-        totalRecommendedMins: totalMins,
-        targetDays: totalDays,
-        studyDaysPerWeek: 7,
-      }),
-    [selectedTopics.length, totalMins, totalDays],
-  );
-
   const previewSpread = useMemo(() => {
     if (selectedTopics.length === 0) return null;
     return buildClassTestDaySessions({
@@ -133,6 +137,49 @@ export default function ClassTestScreen() {
       horizonDays: Math.min(14, totalDays),
     });
   }, [selectedTopics, title, testDate, todayIso, totalDays]);
+
+  const pace = useMemo(
+    () =>
+      evaluatePlanPace({
+        role: 'her_nursing',
+        topicCount: previewSpread?.totalSessions ?? selectedTopics.length,
+        totalRecommendedMins: selectedTopics.reduce((sum, tp) => sum + tp.recommendedMins, 0),
+        targetDays: totalDays,
+        studyDaysPerWeek: 7,
+      }),
+    [previewSpread?.totalSessions, selectedTopics, totalDays],
+  );
+
+  // Active schedule built by the exact same personalPlanner
+  const activeSchedule = useMemo(() => {
+    if (!activeMode) return null;
+    const topics = semTopics.map((ct) => ({
+      id: ct.id,
+      title: ct.title,
+      subject: ct.subject,
+      recommendedMins: Math.max(20, Math.round(ct.est_hours * 60)),
+      isDone: ct.mastery_status === 'SOLID',
+      priorityOrder: ct.priority_order,
+    }));
+    const completedHistory = mapStudyBlocksToCompletedHistory(
+      studyBlocks,
+      activeWorkspaceId,
+      getCurrentCalendarDate,
+    );
+    return buildPersonalSchedule({
+      role: 'her_nursing',
+      todayIso,
+      horizonDays: 14,
+      dailyMinutes: profile?.dailyMinutes ?? 120,
+      topicStates: profile?.topicStates,
+      manualDayOverrides: profile?.manualDayOverrides,
+      nursingSemester: profile?.nursingSemester,
+      semesterExamDate: profile?.semesterExamDate ?? activeWs?.exam_date ?? null,
+      activeClassTestMode: activeMode,
+      topics,
+      completedHistory,
+    });
+  }, [activeMode, semTopics, studyBlocks, activeWorkspaceId, todayIso, profile, activeWs?.exam_date]);
 
   const activeProgress = useMemo(() => {
     if (!activeMode) return { done: 0, total: 0 };
@@ -149,6 +196,15 @@ export default function ClassTestScreen() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
+  };
+
+  const toggleWholeUnit = (unitTopicIds: string[]) => {
+    triggerHaptic('selection');
+    setSelectedIds((prev) => {
+      const allPicked = unitTopicIds.every((id) => prev.includes(id));
+      if (allPicked) return prev.filter((id) => !unitTopicIds.includes(id));
+      return Array.from(new Set([...prev, ...unitTopicIds]));
+    });
   };
 
   const handleDaysChange = (raw: string) => {
@@ -194,6 +250,32 @@ export default function ClassTestScreen() {
     router.back();
   };
 
+  const handleInlineKeepGoing = (card: PersonalPlanCard) => {
+    if (!card.topicId) return;
+    triggerHaptic('success');
+    logTopicSessionKeepGoing({
+      topicId: card.topicId,
+      title: card.title,
+      subject: card.subject,
+      mins: sessionMins,
+      dateIso: todayIso,
+      recordCardId: card.id,
+    });
+  };
+
+  const handleInlineFinish = (card: PersonalPlanCard) => {
+    if (!card.topicId) return;
+    triggerHaptic('success');
+    finishLivingTopic({
+      topicId: card.topicId,
+      title: card.title,
+      subject: card.subject,
+      mins: sessionMins,
+      dateIso: todayIso,
+      recordCardId: card.id,
+    });
+  };
+
   return (
     <SafeAreaView edges={['top', 'bottom']} style={[styles.safe, { backgroundColor: t.bg }]}>
       <View style={[styles.header, { borderBottomColor: t.fg }]}>
@@ -220,13 +302,11 @@ export default function ClassTestScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        {activeMode ? (
+        {activeMode && activeSchedule ? (
           <View style={styles.activeWrap}>
             <View style={[styles.summaryCard, { borderColor: t.nowFill, backgroundColor: t.plane }]}>
               <Text style={[styles.metaTag, { color: t.nowText }]}>
-                {activeMode.mainPlanBehavior === 'HALF'
-                  ? 'MAIN PLAN AT 50%'
-                  : 'MAIN PLAN PAUSED'}
+                {activeMode.mainPlanBehavior === 'HALF' ? 'MAIN PLAN AT 50%' : 'MAIN PLAN PAUSED'}
               </Text>
               <Text style={[styles.summaryTitle, { color: t.fg }]}>
                 {normalizeClassTestTitle(activeMode.title)}
@@ -236,6 +316,99 @@ export default function ClassTestScreen() {
               </Text>
             </View>
 
+            {/* Today's Class Test cards with inline Studied / Finished */}
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.label, { color: t.fg }]}>TODAY&apos;S TEST SESSION</Text>
+              <View style={styles.nudgeInline}>
+                <Pressable
+                  onPress={() => setSessionMins((m) => Math.max(15, m - 15))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Minus 15 minutes"
+                  style={[styles.nudgeBtn, { borderColor: t.controlOutline }]}
+                >
+                  <Minus size={12} color={t.fg} />
+                </Pressable>
+                <Text style={[styles.nudgeVal, { color: t.fg }]}>{sessionMins}m</Text>
+                <Pressable
+                  onPress={() => setSessionMins((m) => Math.min(180, m + 15))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Plus 15 minutes"
+                  style={[styles.nudgeBtn, { borderColor: t.controlOutline }]}
+                >
+                  <Plus size={12} color={t.fg} />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={[styles.listWrap, { borderTopColor: t.fg }]}>
+              {activeSchedule.todayCards.map((card) => (
+                <View key={card.id} style={[styles.activeCardRow, { borderBottomColor: t.hairline, backgroundColor: card.isDone ? t.plane : t.bg }]}>
+                  <Text
+                    style={[
+                      styles.topicTitle,
+                      {
+                        color: card.isDone ? t.inkMuted : t.fg,
+                        textDecorationLine: card.isDone ? 'line-through' : 'none',
+                      },
+                    ]}
+                  >
+                    {card.title}
+                  </Text>
+                  <Text style={[styles.hint, { color: t.inkMuted }]}>
+                    {card.subject} · {card.mins}m
+                  </Text>
+                  {!card.isDone && card.topicId ? (
+                    <View style={styles.inlineActionRow}>
+                      <Pressable
+                        onPress={() => handleInlineKeepGoing(card)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Studied ${card.title}, keep going`}
+                        style={[styles.keepBtn, { borderColor: t.nowFill }]}
+                      >
+                        <Text style={[styles.keepText, { color: t.nowText }]}>
+                          Studied (+{sessionMins}m)
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleInlineFinish(card)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Finished ${card.title}`}
+                        style={[styles.finishSmallBtn, { backgroundColor: t.nowFill }]}
+                      >
+                        <Text style={[styles.finishSmallText, { color: t.onFill }]}>
+                          Finished
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+
+            {/* Full multi-day Class Test schedule */}
+            <Text style={[styles.label, { color: t.fg, marginTop: 4 }]}>FULL TEST SCHEDULE</Text>
+            <View style={[styles.scheduleCard, { borderColor: t.hairline, backgroundColor: t.plane }]}>
+              {activeSchedule.days.map((day) => (
+                <View key={day.dateIso} style={[styles.schedDayRow, { borderBottomColor: t.hairline }]}>
+                  <Text style={[styles.schedDayLabel, { color: day.isToday ? t.nowText : t.fg }]}>
+                    {day.isToday ? 'TODAY' : day.label.toUpperCase()}
+                  </Text>
+                  <View style={styles.schedItems}>
+                    {day.cards.length === 0 ? (
+                      <Text style={[styles.hint, { color: t.inkMuted }]}>Light recap</Text>
+                    ) : (
+                      day.cards.map((c) => (
+                        <Text key={c.id} style={[styles.schedItemText, { color: c.isDone ? t.inkMuted : t.fg }]}>
+                          {c.title} ({c.mins}m)
+                        </Text>
+                      ))
+                    )}
+                  </View>
+                </View>
+              ))}
+            </View>
+
+            {/* Finish & Score */}
             <View style={styles.field}>
               <Text style={[styles.label, { color: t.fg }]}>Test score (optional)</Text>
               <TextInput
@@ -400,7 +573,7 @@ export default function ClassTestScreen() {
                 <View style={[styles.previewList, { borderTopColor: t.hairline }]}>
                   {Array.from(previewSpread.sessionsByDay.entries())
                     .sort(([a], [b]) => a.localeCompare(b))
-                    .slice(0, 5)
+                    .slice(0, 6)
                     .map(([dIso, cards]) => (
                       <Text key={dIso} style={[styles.previewRow, { color: t.fg }]}>
                         {formatCalendarDayLabel(dIso)}: {cards.map((c) => c.title).join(', ')}
@@ -416,48 +589,70 @@ export default function ClassTestScreen() {
             ) : null}
 
             <Text style={[styles.label, { color: t.fg, marginTop: 4 }]}>
-              Pick units / topics ({selectedIds.length} selected)
+              Pick whole Units or individual Topics ({selectedIds.length} selected)
             </Text>
-            <View style={[styles.listWrap, { borderTopColor: t.hairline }]}>
-              {semTopics.map((ct) => {
-                const picked = selectedIds.includes(ct.id);
-                const mins = Math.max(30, Math.round(ct.est_hours * 60));
-                return (
+
+            {groupedUnits.map((unit) => {
+              const unitIds = unit.topics.map((x) => x.id);
+              const allPicked = unitIds.length > 0 && unitIds.every((id) => selectedIds.includes(id));
+              return (
+                <View key={unit.key} style={[styles.unitGroup, { borderColor: t.hairline }]}>
                   <Pressable
-                    key={ct.id}
-                    onPress={() => toggleTopic(ct.id)}
+                    onPress={() => toggleWholeUnit(unitIds)}
                     accessibilityRole="checkbox"
-                    accessibilityState={{ checked: picked }}
-                    accessibilityLabel={`${ct.title}, ${ct.subject}`}
-                    style={[
-                      styles.topicRow,
-                      {
-                        borderBottomColor: t.hairline,
-                        backgroundColor: picked ? t.plane : t.bg,
-                      },
-                    ]}
+                    accessibilityState={{ checked: allPicked }}
+                    accessibilityLabel={`Select all topics in ${unit.unitLabel}`}
+                    style={[styles.unitHead, { backgroundColor: t.plane, borderBottomColor: t.hairline }]}
                   >
                     <View
                       style={[
                         styles.checkBox,
                         {
-                          borderColor: picked ? t.nowFill : t.controlOutline,
-                          backgroundColor: picked ? t.nowFill : 'transparent',
+                          borderColor: allPicked ? t.nowFill : t.controlOutline,
+                          backgroundColor: allPicked ? t.nowFill : 'transparent',
                         },
                       ]}
                     >
-                      {picked ? <Check size={14} color={t.onFill} strokeWidth={3} /> : null}
+                      {allPicked ? <Check size={14} color={t.onFill} strokeWidth={3} /> : null}
                     </View>
                     <View style={styles.topicMeta}>
-                      <Text style={[styles.topicTitle, { color: t.fg }]}>{ct.title}</Text>
+                      <Text style={[styles.unitHeadTitle, { color: t.fg }]}>{unit.unitLabel}</Text>
                       <Text style={[styles.hint, { color: t.inkMuted }]}>
-                        {ct.subject} · ~{mins}m
+                        {unit.subject} · Tap to pick whole unit
                       </Text>
                     </View>
                   </Pressable>
-                );
-              })}
-            </View>
+                  {unit.topics.map((ct) => {
+                    const picked = selectedIds.includes(ct.id);
+                    const mins = Math.max(20, Math.round(ct.est_hours * 60));
+                    return (
+                      <Pressable
+                        key={ct.id}
+                        onPress={() => toggleTopic(ct.id)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: picked }}
+                        accessibilityLabel={`${ct.title}`}
+                        style={[styles.topicRow, { borderBottomColor: t.hairline, backgroundColor: picked ? t.plane : t.bg }]}
+                      >
+                        <View
+                          style={[
+                            styles.smallBox,
+                            {
+                              borderColor: picked ? t.nowFill : t.controlOutline,
+                              backgroundColor: picked ? t.nowFill : 'transparent',
+                            },
+                          ]}
+                        >
+                          {picked ? <Check size={12} color={t.onFill} strokeWidth={3} /> : null}
+                        </View>
+                        <Text style={[styles.topicTitle, { color: t.fg, flex: 1 }]}>{ct.title}</Text>
+                        <Text style={[styles.hint, { color: t.inkMuted }]}>{mins}m</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              );
+            })}
           </>
         )}
       </ScrollView>
@@ -547,14 +742,24 @@ const styles = StyleSheet.create({
   previewHead: { fontFamily: FONTS.bold, fontSize: 13 },
   previewList: { borderTopWidth: GRID.ruleHair, paddingTop: 6, gap: 4 },
   previewRow: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },
-  listWrap: { borderTopWidth: GRID.ruleHair },
+  unitGroup: { borderWidth: GRID.ruleHair },
+  unitHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderBottomWidth: GRID.ruleHair,
+    minHeight: 50,
+  },
+  unitHeadTitle: { fontFamily: FONTS.bold, fontSize: 13 },
+  listWrap: { borderTopWidth: GRID.ruleThick },
   topicRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 54,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
+    gap: 10,
+    minHeight: 46,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderBottomWidth: GRID.ruleHair,
   },
   checkBox: {
@@ -565,12 +770,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  smallBox: {
+    width: 20,
+    height: 20,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   topicMeta: { flex: 1, gap: 2 },
-  topicTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
+  topicTitle: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18 },
   activeWrap: { gap: 14 },
   summaryCard: { borderWidth: GRID.ruleThick, padding: 16, gap: 6 },
   metaTag: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 1 },
   summaryTitle: { fontFamily: FONTS.condensed, fontSize: 24 },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  nudgeInline: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nudgeBtn: { width: 32, minHeight: 32, borderWidth: GRID.ruleHair, borderRadius: RADIUS.control, alignItems: 'center', justifyContent: 'center' },
+  nudgeVal: { fontFamily: FONTS.bold, fontSize: 12, minWidth: 34, textAlign: 'center' },
+  activeCardRow: { paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: GRID.ruleHair, gap: 6 },
+  inlineActionRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  keepBtn: { flex: 1, minHeight: 40, borderWidth: GRID.ruleHair, borderRadius: RADIUS.control, alignItems: 'center', justifyContent: 'center' },
+  keepText: { fontFamily: FONTS.bold, fontSize: 12 },
+  finishSmallBtn: { flex: 1, minHeight: 40, borderRadius: RADIUS.control, alignItems: 'center', justifyContent: 'center' },
+  finishSmallText: { fontFamily: FONTS.bold, fontSize: 12 },
+  scheduleCard: { borderWidth: GRID.ruleHair },
+  schedDayRow: { flexDirection: 'row', gap: 10, padding: 10, borderBottomWidth: GRID.ruleHair },
+  schedDayLabel: { width: 82, fontFamily: FONTS.condensed, fontSize: 13 },
+  schedItems: { flex: 1, gap: 3 },
+  schedItemText: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

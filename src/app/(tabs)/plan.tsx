@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { Calendar, Edit3 } from 'lucide-react-native';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
@@ -35,6 +36,7 @@ const TRI_META_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
 
 export default function PlanScreen() {
   const t = useTokens();
+  const router = useRouter();
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
@@ -43,7 +45,6 @@ export default function PlanScreen() {
 
   const openEditSchedule = useModalHostStore((s) => s.openEditSchedule);
   const openBatchPlanner = useModalHostStore((s) => s.openBatchPlanner);
-  const openClassTest = useModalHostStore((s) => s.openClassTest);
 
   const [editingDay, setEditingDay] = useState<{
     dateIso: string;
@@ -156,7 +157,7 @@ export default function PlanScreen() {
   const handlePaceAction = () => {
     if (isHer) {
       if (schedule.mainPlanOnHold) {
-        openClassTest();
+        router.push('/class-test' as never);
       } else {
         openEditSchedule();
       }
@@ -241,9 +242,22 @@ export default function PlanScreen() {
           </Text>
         </View>
 
-        {/* Top summary strip */}
+        {/* Top summary strip + Custom Plan trigger */}
         <View style={[styles.summaryStrip, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-          <Text style={[styles.summaryText, { color: t.fg }]}>{schedule.summaryLine}</Text>
+          <Text style={[styles.summaryText, { color: t.fg, flex: 1 }]}>{schedule.summaryLine}</Text>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              openBatchPlanner();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={isHer ? 'Build custom plan' : 'Plan small batch'}
+            style={[styles.customPlanBtn, { borderColor: accentFill }]}
+          >
+            <Text style={[styles.customPlanText, { color: accentText }]}>
+              {isHer ? 'CUSTOM PLAN' : 'BATCH'}
+            </Text>
+          </Pressable>
         </View>
 
         {/* Pace advisor pill only when underloaded or overloaded */}
@@ -425,11 +439,23 @@ const styles = StyleSheet.create({
   phaseLabel: { fontFamily: FONTS.semibold, fontSize: 11, lineHeight: 14 },
   etaText: { fontFamily: FONTS.medium, fontSize: 11 },
   summaryStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     borderWidth: GRID.ruleHair,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   summaryText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  customPlanBtn: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customPlanText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.7 },
   paceCard: {
     flexDirection: 'row',
     alignItems: 'center',

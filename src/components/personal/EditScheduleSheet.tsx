@@ -99,6 +99,7 @@ export function EditScheduleSheet({
   const [showSemCal, setShowSemCal] = useState(false);
   const [subjectExamDates, setSubjectExamDates] = useState<Record<string, string | null>>({});
   const [editingPaperSubject, setEditingPaperSubject] = useState<string | null>(null);
+  const [dailyMinutes, setDailyMinutes] = useState<number>(120);
 
   const nursingSubjects = useMemo(() => {
     if (!isHer) return [];
@@ -122,6 +123,7 @@ export function EditScheduleSheet({
     setSemester((profile.nursingSemester ?? 3) as NursingSemesterNumber);
     setSemesterExamDate(profile.semesterExamDate ?? activeWs?.exam_date ?? null);
     setSubjectExamDates({ ...(profile.nursingSubjectExamDates ?? {}) });
+    setDailyMinutes(profile.dailyMinutes ?? 120);
     setEditingExamId(null);
     setEditingPaperSubject(null);
     setShowSemCal(false);
@@ -165,6 +167,8 @@ export function EditScheduleSheet({
       updatePersonalScheduleConfig({
         nursingSemester: semester,
         semesterExamDate,
+        dailyMinutes,
+        subjectWeekdays,
         nursingSubjectExamDates: subjectExamDates,
       });
     } else {
@@ -282,6 +286,88 @@ export function EditScheduleSheet({
 
               {nursingSubjects.length > 0 ? (
                 <>
+                  <Text style={[styles.sectionHead, { color: t.fg, marginTop: 18 }]}>
+                    DAILY STUDY TARGET
+                  </Text>
+                  <View style={styles.dailyRow}>
+                    {[60, 90, 120, 180].map((m) => {
+                      const active = dailyMinutes === m;
+                      return (
+                        <Pressable
+                          key={m}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setDailyMinutes(m);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Daily target ${m} minutes`}
+                          accessibilityState={{ selected: active }}
+                          style={[
+                            styles.dailyPill,
+                            {
+                              borderColor: active ? accent : t.controlOutline,
+                              backgroundColor: active ? accent : t.plane,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.dailyPillText, { color: active ? t.onFill : t.fg }]}>
+                            {m}m
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={[styles.sectionHead, { color: t.fg, marginTop: 18 }]}>
+                    WEEKLY SUBJECT DAYS (OPTIONAL)
+                  </Text>
+                  <View style={[styles.gridCard, { borderColor: t.hairline, backgroundColor: t.plane }]}>
+                    {nursingSubjects.map((subj, idx) => {
+                      const days = subjectWeekdays[subj] ?? [];
+                      return (
+                        <View
+                          key={`w_${subj}`}
+                          style={[
+                            styles.gridRowStacked,
+                            idx > 0 ? { borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline } : null,
+                          ]}
+                        >
+                          <View style={styles.subHeadLine}>
+                            <Text style={[styles.gridSubLabel, { color: t.fg }]}>{subj}</Text>
+                            <Text style={[styles.subCount, { color: t.inkMuted }]}>
+                              {days.length === 0 ? 'Auto rotate' : `${days.length}d/wk`}
+                            </Text>
+                          </View>
+                          <View style={styles.daysRowFull}>
+                            {WEEKDAYS.map((d) => {
+                              const on = days.includes(d.index);
+                              return (
+                                <Pressable
+                                  key={d.index}
+                                  onPress={() => toggleDay(subj, d.index)}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`${subj} on ${d.short}`}
+                                  accessibilityState={{ selected: on }}
+                                  style={[
+                                    styles.dayCellStacked,
+                                    {
+                                      borderColor: on ? accent : t.controlOutline,
+                                      backgroundColor: on ? accent : t.bg,
+                                    },
+                                  ]}
+                                >
+                                  <Text style={[styles.dayCellLabel, { color: on ? t.onFill : t.fg }]}>
+                                    {d.short}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+
                   <Text style={[styles.sectionHead, { color: t.fg, marginTop: 18 }]}>
                     PER-SUBJECT EXAM DATES (OPTIONAL)
                   </Text>
@@ -628,4 +714,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   saveText: { fontFamily: FONTS.bold, fontSize: 13, letterSpacing: 0.8 },
+  dailyRow: { flexDirection: 'row', gap: 8 },
+  dailyPill: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dailyPillText: { fontFamily: FONTS.bold, fontSize: 13 },
 });

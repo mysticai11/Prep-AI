@@ -10,22 +10,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, X } from 'lucide-react-native';
-import { triggerHaptic } from '../../core/native/haptics';
 import {
   evaluatePlanPace,
   isHisLectureSubject,
+  resolveTopicLivingState,
 } from '../../core/planner/personalPlanner';
 import {
+  isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
+import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
-const SELF_STUDY_SUBJECTS = ['English', 'GA & J&K UT', 'Computers'] as const;
 const EMPTY_ARR: readonly [] = [];
-
 const MINS_BY_ID = new Map<string, number>(
   TRI_EXAM_TOPICS.map((tp) => [tp.id, tp.recommendedMins]),
 );
@@ -56,21 +56,44 @@ export function BatchPlannerSheet({
         : null,
     [activeWs],
   );
+  const isHer = Boolean(
+    profile && (profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile)),
+  );
+  const accent = isHer ? t.nowFill : t.actionFill;
 
-  const selfStudyTopics = useMemo(() => {
+  // Exclude HABIT topics in His Mode; show all unfinished Nursing atomic topics in Her Mode
+  const eligibleChapters = useMemo(() => {
     const linked = new Set(
       workspaceTopics
         .filter((wt) => wt.workspace_id === activeWorkspaceId)
         .map((wt) => wt.topic_id),
     );
-    return canonicalTopics.filter(
-      (ct) =>
-        linked.has(ct.id) &&
-        !isHisLectureSubject(ct.subject) &&
-        ct.mastery_status !== 'SOLID' &&
-        ct.skipped === 0,
+    return canonicalTopics.filter((ct) => {
+      if (!linked.has(ct.id) || ct.skipped !== 0) return false;
+      if (!isHer && isHisLectureSubject(ct.subject)) return false;
+      const metaMins = MINS_BY_ID.get(ct.id) ?? Math.max(20, Math.round(ct.est_hours * 60));
+      const st = resolveTopicLivingState(
+        {
+          id: ct.id,
+          title: ct.title,
+          subject: ct.subject,
+          recommendedMins: metaMins,
+          isDone: ct.mastery_status === 'SOLID',
+        },
+        profile?.topicStates?.[ct.id],
+        isHer,
+      );
+      if (st.sizeTier === 'HABIT') return false;
+      return st.stage !== 'LEARNED';
+    });
+  }, [canonicalTopics, workspaceTopics, activeWorkspaceId, isHer, profile?.topicStates]);
+
+  const subjectFilters = useMemo(() => {
+    const subs = Array.from(new Set(eligibleChapters.map((ct) => ct.subject))).sort((a, b) =>
+      a.localeCompare(b),
     );
-  }, [canonicalTopics, workspaceTopics, activeWorkspaceId]);
+    return ['ALL', ...subs];
+  }, [eligibleChapters]);
 
   const initialSelected = profile?.activeBatchTopicIds ?? EMPTY_ARR;
   const [selectedIds, setSelectedIds] = useState<string[]>(() => [...initialSelected]);
@@ -81,42 +104,47 @@ export function BatchPlannerSheet({
 
   React.useEffect(() => {
     if (!visible) return;
-    setSelectedIds([...(profile?.activeBatchTopicIds ?? [])]);
+    const validIds = new Set(eligibleChapters.map((c) => c.id));
+    setSelectedIds((profile?.activeBatchTopicIds ?? []).filter((id) => validIds.has(id)));
     setDaysInput(String(profile?.activeBatchTargetDays ?? 14));
-  }, [visible, profile?.activeBatchTopicIds, profile?.activeBatchTargetDays]);
+    setSubjectFilter('ALL');
+  }, [visible, profile?.activeBatchTopicIds, profile?.activeBatchTargetDays, eligibleChapters]);
 
   const targetDays = useMemo(() => {
     const n = parseInt(daysInput, 10);
     return Number.isFinite(n) && n >= 1 ? Math.min(90, n) : 14;
   }, [daysInput]);
 
-  const totalRecommendedMins = useMemo(
-    () =>
-      selectedIds.reduce((sum, id) => {
-        const mins = MINS_BY_ID.get(id) ?? 40;
-        return sum + mins;
-      }, 0),
-    [selectedIds],
-  );
+  const totalRecommendedMins = useMemo(() => {
+    const byId = new Map(eligibleChapters.map((c) => [c.id, c]));
+    return selectedIds.reduce((sum, id) => {
+      const ct = byId.get(id);
+      const mins =
+        MINS_BY_ID.get(id) ??
+        (ct ? Math.max(20, Math.round(ct.est_hours * 60)) : 40);
+      return sum + mins;
+    }, 0);
+  }, [selectedIds, eligibleChapters]);
 
+  // Exact same studyDaysPerWeek & chapter pool as personalPlanner.ts!
   const pace = useMemo(
     () =>
       evaluatePlanPace({
-        role: 'his_competitive',
+        role: isHer ? 'her_nursing' : 'his_competitive',
         topicCount: selectedIds.length,
         totalRecommendedMins,
         targetDays,
         studyDaysPerWeek: 6,
       }),
-    [selectedIds.length, totalRecommendedMins, targetDays],
+    [isHer, selectedIds.length, totalRecommendedMins, targetDays],
   );
 
   const visibleTopics = useMemo(
     () =>
       subjectFilter === 'ALL'
-        ? selfStudyTopics
-        : selfStudyTopics.filter((ct) => ct.subject === subjectFilter),
-    [selfStudyTopics, subjectFilter],
+        ? eligibleChapters
+        : eligibleChapters.filter((ct) => ct.subject === subjectFilter),
+    [eligibleChapters, subjectFilter],
   );
 
   const toggleTopic = (id: string) => {
@@ -143,17 +171,19 @@ export function BatchPlannerSheet({
       ? t.nowFill
       : pace.status === 'UNDERLOADED'
         ? t.controlOutline
-        : t.actionFill;
+        : accent;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
         <View style={[styles.header, { borderBottomColor: t.fg }]}>
-          <Text style={[styles.title, { color: t.fg }]}>PLAN SMALL BATCH</Text>
+          <Text style={[styles.title, { color: t.fg }]}>
+            {isHer ? 'BUILD CUSTOM PLAN' : 'PLAN SMALL BATCH'}
+          </Text>
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="Close batch planner"
+            accessibilityLabel="Close custom plan builder"
             style={styles.closeBtn}
           >
             <X size={20} color={t.fg} strokeWidth={2.2} />
@@ -166,7 +196,9 @@ export function BatchPlannerSheet({
           keyboardShouldPersistTaps="handled"
         >
           <Text style={[styles.hint, { color: t.inkMuted }]}>
-            Pick self-study topics from English, GA &amp; J&amp;K UT, and Computers. Maths Hero and Reasoning stay on their lecture days.
+            {isHer
+              ? 'Pick the Nursing topics you want to focus on next. Does not trigger Class Test Mode.'
+              : 'Pick chapters from English, GA & J&K UT, and Computers. Habits & lectures run on their scheduled days.'}
           </Text>
 
           <View style={styles.daysRow}>
@@ -177,7 +209,7 @@ export function BatchPlannerSheet({
               keyboardType="number-pad"
               returnKeyType="done"
               maxLength={2}
-              accessibilityLabel="Target batch days"
+              accessibilityLabel="Target plan days"
               style={[
                 styles.daysInput,
                 { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
@@ -193,7 +225,7 @@ export function BatchPlannerSheet({
               ]}
             >
               <Text style={[styles.paceHeadline, { color: t.fg }]}>
-                {pace.headline} · {selectedIds.length} topics · {targetDays}d
+                {pace.headline} · {selectedIds.length} chapters · {targetDays}d
               </Text>
               <Text style={[styles.paceSub, { color: t.inkMuted }]}>{pace.suggestion}</Text>
               {pace.status !== 'BALANCED' && pace.recommendedDays !== targetDays ? (
@@ -211,8 +243,8 @@ export function BatchPlannerSheet({
             </View>
           ) : null}
 
-          <View style={styles.filterRow}>
-            {(['ALL', ...SELF_STUDY_SUBJECTS] as const).map((sub) => {
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+            {subjectFilters.map((sub) => {
               const active = subjectFilter === sub;
               const label = sub === 'ALL' ? 'All' : sub === 'GA & J&K UT' ? 'GA & J&K' : sub;
               return (
@@ -225,8 +257,8 @@ export function BatchPlannerSheet({
                   style={[
                     styles.filterPill,
                     {
-                      borderColor: active ? t.actionFill : t.controlOutline,
-                      backgroundColor: active ? t.actionFill : t.bg,
+                      borderColor: active ? accent : t.controlOutline,
+                      backgroundColor: active ? accent : t.bg,
                     },
                   ]}
                 >
@@ -236,17 +268,18 @@ export function BatchPlannerSheet({
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           <View style={[styles.listWrap, { borderTopColor: t.hairline }]}>
             {visibleTopics.length === 0 ? (
               <Text style={[styles.empty, { color: t.inkMuted }]}>
-                No unfinished self-study topics left in this subject.
+                No unfinished chapters left in this subject.
               </Text>
             ) : (
               visibleTopics.map((ct) => {
                 const picked = selectedIds.includes(ct.id);
-                const mins = MINS_BY_ID.get(ct.id) ?? 40;
+                const mins =
+                  MINS_BY_ID.get(ct.id) ?? Math.max(20, Math.round(ct.est_hours * 60));
                 return (
                   <Pressable
                     key={ct.id}
@@ -266,8 +299,8 @@ export function BatchPlannerSheet({
                       style={[
                         styles.checkBox,
                         {
-                          borderColor: picked ? t.actionFill : t.controlOutline,
-                          backgroundColor: picked ? t.actionFill : 'transparent',
+                          borderColor: picked ? accent : t.controlOutline,
+                          backgroundColor: picked ? accent : 'transparent',
                         },
                       ]}
                     >
@@ -276,7 +309,7 @@ export function BatchPlannerSheet({
                     <View style={styles.topicMeta}>
                       <Text style={[styles.topicTitle, { color: t.fg }]}>{ct.title}</Text>
                       <Text style={[styles.topicSub, { color: t.inkMuted }]}>
-                        {ct.subject} · {mins}m
+                        {ct.subject} · ~{mins}m
                       </Text>
                     </View>
                   </Pressable>
@@ -291,28 +324,28 @@ export function BatchPlannerSheet({
             <Pressable
               onPress={handleClear}
               accessibilityRole="button"
-              accessibilityLabel="Clear active batch"
+              accessibilityLabel="Clear active custom plan"
               style={[styles.secondaryBtn, { borderColor: t.controlOutline }]}
             >
-              <Text style={[styles.secondaryBtnText, { color: t.fg }]}>CLEAR BATCH</Text>
+              <Text style={[styles.secondaryBtnText, { color: t.fg }]}>CLEAR</Text>
             </Pressable>
           ) : null}
           <Pressable
             onPress={handleStart}
             disabled={selectedIds.length === 0}
             accessibilityRole="button"
-            accessibilityLabel="Start batch"
+            accessibilityLabel="Start custom plan"
             style={[
               styles.primaryBtn,
               {
-                backgroundColor: t.actionFill,
+                backgroundColor: accent,
                 opacity: selectedIds.length === 0 ? 0.4 : 1,
                 flex: 1,
               },
             ]}
           >
             <Text style={[styles.primaryBtnText, { color: t.onFill }]}>
-              START BATCH ({selectedIds.length})
+              START PLAN ({selectedIds.length})
             </Text>
           </Pressable>
         </View>
@@ -363,17 +396,17 @@ const styles = StyleSheet.create({
   paceBtn: {
     alignSelf: 'flex-start',
     marginTop: 4,
-    minHeight: 44,
-    paddingHorizontal: 14,
+    minHeight: 40,
+    paddingHorizontal: 12,
     borderWidth: GRID.ruleHair,
     borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  paceBtnText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.5 },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  paceBtnText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
+  filterRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
   filterPill: {
-    minHeight: 44,
+    minHeight: 40,
     paddingHorizontal: 12,
     borderWidth: GRID.ruleHair,
     borderRadius: RADIUS.control,
