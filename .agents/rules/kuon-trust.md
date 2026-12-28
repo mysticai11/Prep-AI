@@ -42,3 +42,5 @@ trigger: always_on
 - Never write raw SQL referencing columns outside a shared tested query module executed against a real migrated `node:sqlite` database.
 - Fit condensed numeric readouts (`MM:SS`, `HH:MM:SS`) dynamically against measured container width via `computeFittedClockMetrics` — never assume 5-char widths.
 - Never hardcode `todayIso` as an uneditable plan start date, and never force binary `PENDING`/`DONE` on multi-concept tasks; always support editable start dates and partial completion ("Finished part" → carry remaining forward).
+- Whenever adding a new `SwissThemeMode` in `src/theme/tokens.ts`, update `getThemePref()` in `src/db/repository.ts` and add the palette (plus any tint/wash surface) to `src/__tests__/wcagContrast.test.ts` so the theme persists across restarts and stays WCAG AA compliant.
+- Gate Her Mode personalized layers (`SAKURA` default, greeting, note envelope, blossom hanko stamps, Travel Home card) strictly behind `isHer === true`, keep `displayName` editable with graceful blank fallback, and reset `SAKURA` back to `SYSTEM` when switching to His Mode.
