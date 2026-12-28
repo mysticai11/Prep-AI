@@ -125,6 +125,7 @@ export default function PlanScreen() {
   const setWorkspaceExamDate = useExamStore((s) => s.setWorkspaceExamDate);
   const setWorkspaceStartDate = useExamStore((s) => s.setWorkspaceStartDate);
   const scheduleUnscheduledTopics = useExamStore((s) => s.scheduleUnscheduledTopics);
+  const realignPlanOneTopicPerSubject = useExamStore((s) => s.realignPlanOneTopicPerSubject);
   const rebuildPendingInSyllabusOrder = useExamStore((s) => s.rebuildPendingInSyllabusOrder);
   const respreadRemainingPlan = useExamStore((s) => s.respreadRemainingPlan);
   const changeStudyPlanDates = useExamStore((s) => s.changeStudyPlanDates);
@@ -607,6 +608,29 @@ export default function PlanScreen() {
           variant="action"
           height={42}
           onPress={() => setShowAdaptiveSheet(true)}
+        />
+        <OutlineButton
+          label="Re-align (1 topic/subject, keep Done)"
+          height={42}
+          onPress={() => {
+            const doneCount = wsBlocks.filter((b) => b.status === 'DONE').length;
+            const lockedCount = wsBlocks.filter(
+              (b) => b.status === 'PENDING' && ((b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1),
+            ).length;
+            showKuonAlert(
+              'Re-align plan?',
+              `Groups each subject to strictly 1 active topic per day (Part 1 → Part 2 → Part 3). Keeps ${doneCount} done and ${lockedCount} locked/custom task${lockedCount === 1 ? '' : 's'} safe.`,
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Re-align',
+                  onPress: () => {
+                    realignPlanOneTopicPerSubject();
+                  },
+                },
+              ],
+            );
+          }}
         />
 
         {prevWeekNum >= 1 &&

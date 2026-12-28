@@ -16,6 +16,10 @@ import {
   type PhaseBreakdown,
   type TrackKind,
 } from './durationRecommender';
+import {
+  computeTopicPartCount,
+  formatPartTitle,
+} from '../topicContinuity';
 
 export interface SpreaderTopicInput {
   id: string;
@@ -204,46 +208,77 @@ export function compileIntelligentPlan(params: SpreaderParams): SpreaderResult {
     pushBlock(md, 'Mock Review', 'Error Analysis & Weak Topics', reviewMins, 'PRIMARY', 'REVISION');
   }
 
-  // Zero-drop distribution of PRIMARY topics across p1StudyDays
+  // Zero-drop distribution of PRIMARY topics across p1StudyDays:
+  // Strict max 1 active topic per subject per day; multi-hour topics run continuously Part 1/N -> Part N/N.
   if (pendingPrimary.length > 0) {
-    const totalSlots = p1StudyDays.length;
-    const basePerDay = Math.floor(pendingPrimary.length / totalSlots);
-    let remainder = pendingPrimary.length % totalSlots;
-    let cursor = 0;
+    const bySubject = new Map<string, Array<{ item: SpreaderTopicInput; part: number; totalParts: number; title: string; mins: number }>>();
+    const subjectList: string[] = [];
+    const seenPrimary = new Set<string>();
+    const rawPrimary = topics.filter((t) => t.trackKind === 'PRIMARY' && !doneTopicIds.has(t.id));
+    for (const item of rawPrimary) {
+      if (seenPrimary.has(item.id)) continue;
+      seenPrimary.add(item.id);
+      if (!bySubject.has(item.subject)) {
+        bySubject.set(item.subject, []);
+        subjectList.push(item.subject);
+      }
+      const perSubDaily = Math.max(
+        35,
+        Math.round(
+          Math.max(60, dailyMinutes - (pendingSide.length > 0 ? sideTrackDailyMinutes : 0)) /
+            Math.max(1, Math.min(3, new Set(rawPrimary.map((x) => x.subject)).size)),
+        ),
+      );
+      const totalParts = computeTopicPartCount(item.estHours, perSubDaily);
+      const mins = Math.max(30, Math.min(75, clampBlockMins(item.estHours, perSubDaily)));
+      const list = bySubject.get(item.subject)!;
+      for (let p = 1; p <= totalParts; p++) {
+        list.push({
+          item,
+          part: p,
+          totalParts,
+          title: formatPartTitle(item.title, p, totalParts),
+          mins,
+        });
+      }
+    }
 
+    const totalSlots = p1StudyDays.length;
+    const cursors = new Map<string, number>();
+    const maxSubjectsPerDay = Math.max(
+      1,
+      Math.min(subjectList.length, Math.max(1, Math.floor(Math.max(60, dailyMinutes) / 45))),
+    );
+
+    // Fill each day with at most 1 active topic per subject in continuous part order
     for (let i = 0; i < totalSlots; i++) {
       const day = p1StudyDays[i];
-      const count = basePerDay + (remainder > 0 ? 1 : 0);
-      if (remainder > 0) remainder -= 1;
-
+      const usedSubjectsToday = new Set<string>();
       const dayPrimarySubjects: string[] = [];
-      for (let j = 0; j < count && cursor < pendingPrimary.length; j++) {
-        const item = pendingPrimary[cursor++];
-        const defaultSlotMins = Math.max(
-          25,
-          Math.min(
-            75,
-            Math.round(
-              Math.max(60, dailyMinutes - (pendingSide.length > 0 ? sideTrackDailyMinutes : 0)) /
-                Math.max(1, count),
-            ),
-          ),
-        );
-        const mins = count <= 2 ? clampBlockMins(item.estHours, defaultSlotMins) : defaultSlotMins;
+      for (let sIdx = 0; sIdx < subjectList.length; sIdx++) {
+        if (dayPrimarySubjects.length >= maxSubjectsPerDay && i < totalSlots - 1) break;
+        const sub = subjectList[(sIdx + (i % Math.max(1, subjectList.length))) % subjectList.length];
+        if (usedSubjectsToday.has(sub)) continue;
+        const q = bySubject.get(sub) ?? [];
+        const cur = cursors.get(sub) ?? 0;
+        if (cur >= q.length) continue;
+        const entry = q[cur];
+        cursors.set(sub, cur + 1);
+        usedSubjectsToday.add(sub);
         pushBlock(
           day,
-          item.subject,
-          item.title,
-          mins,
+          entry.item.subject,
+          entry.title,
+          entry.mins,
           'PRIMARY',
           'STUDY',
-          item.id,
-          item.classNumber ?? null,
+          entry.item.id,
+          entry.item.classNumber ?? null,
         );
-        if (!dayPrimarySubjects.includes(item.subject)) dayPrimarySubjects.push(item.subject);
+        dayPrimarySubjects.push(sub);
       }
 
-      // Weave spaced revision every 3rd study day in Phase 1 (after initial learning)
+      // Weave spaced revision every 3rd study day in Phase 1 (only when subject isn't overloaded)
       if (i >= 2 && (i + 1) % 3 === 0 && dayPrimarySubjects.length > 0) {
         const revSub = dayPrimarySubjects[0];
         pushBlock(
@@ -255,6 +290,32 @@ export function compileIntelligentPlan(params: SpreaderParams): SpreaderResult {
           'REVISION',
         );
       }
+    }
+
+    // Zero-drop guarantee: if any parts remain past p1StudyDays, append sequentially on remaining days
+    // keeping strictly 1 topic per subject per day.
+    let overflowOffset = 1;
+    while (subjectList.some((sub) => (cursors.get(sub) ?? 0) < (bySubject.get(sub)?.length ?? 0))) {
+      const overflowDay = Math.min(endDay, coverageEndDay + overflowOffset);
+      for (const sub of subjectList) {
+        const q = bySubject.get(sub) ?? [];
+        const cur = cursors.get(sub) ?? 0;
+        if (cur >= q.length) continue;
+        const entry = q[cur];
+        cursors.set(sub, cur + 1);
+        pushBlock(
+          overflowDay,
+          entry.item.subject,
+          entry.title,
+          entry.mins,
+          'PRIMARY',
+          'STUDY',
+          entry.item.id,
+          entry.item.classNumber ?? null,
+        );
+      }
+      overflowOffset += 1;
+      if (overflowOffset > 365) break;
     }
   }
 
@@ -429,9 +490,9 @@ interface HybridChunk {
 }
 
 function splitTopicIntoChunks(tp: HybridTopicInput): HybridChunk[] {
-  const targetMins = Math.max(45, Math.min(165, Math.round(tp.estHours * 30)));
-  const totalParts =
-    tp.estHours >= 3.0 ? Math.min(3, Math.max(2, Math.ceil(targetMins / 55))) : 1;
+  const totalParts = computeTopicPartCount(tp.estHours, 50);
+  const targetMins = Math.max(45, Math.min(220, Math.round(tp.estHours * 35)));
+  // Keep FULL subtopic list as an optional lecture-order checklist on every part (never force rigid slices!)
   const subList = [...tp.subtopics];
   if (totalParts === 1) {
     return [
@@ -439,8 +500,8 @@ function splitTopicIntoChunks(tp: HybridTopicInput): HybridChunk[] {
         topic: tp,
         partIndex: 1,
         totalParts: 1,
-        title: tp.title,
-        mins: Math.min(60, Math.max(45, Math.round(tp.estHours * 20))),
+        title: formatPartTitle(tp.title, 1, 1),
+        mins: Math.min(60, Math.max(40, Math.round(tp.estHours * 28))),
         points: subList,
       },
     ];
@@ -448,16 +509,13 @@ function splitTopicIntoChunks(tp: HybridTopicInput): HybridChunk[] {
   const perPartMins = Math.min(60, Math.max(40, Math.round(targetMins / totalParts)));
   const chunks: HybridChunk[] = [];
   for (let p = 0; p < totalParts; p++) {
-    const startIdx = Math.floor((p * subList.length) / totalParts);
-    const endIdx = Math.floor(((p + 1) * subList.length) / totalParts);
-    const partPts = subList.slice(startIdx, endIdx);
     chunks.push({
       topic: tp,
       partIndex: p + 1,
       totalParts,
-      title: `${tp.title} (Part ${p + 1}/${totalParts})`,
+      title: formatPartTitle(tp.title, p + 1, totalParts),
       mins: perPartMins,
-      points: partPts.length > 0 ? partPts : subList,
+      points: subList,
     });
   }
   return chunks;
@@ -635,28 +693,36 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
   const pickBestChunk = (
     kind: 'ANALYTICAL' | 'DECLARATIVE' | 'ANY',
     dayWeights: HybridWeightsResult,
-    lastSubject: string,
+    usedSubjectsToday: Set<string>,
+    activeTopicBySubject: Map<string, string>,
     remainingAcq: number,
   ): number => {
     let bestIdx = -1;
     let bestScore = -Infinity;
     for (let i = 0; i < pendingChunks.length; i++) {
       const c = pendingChunks[i];
+      // HARD RULE: strict max 1 active topic per subject per day (no Syllogism + Coding-Decoding on same day!)
+      if (usedSubjectsToday.has(c.topic.subject)) continue;
+      // HARD RULE: finish active topic completely (Part 1 -> Part 2 -> Part 3) before starting another topic in that subject!
+      const lockedTopicId = activeTopicBySubject.get(c.topic.subject);
+      if (lockedTopicId && lockedTopicId !== c.topic.id) continue;
       // Enforce part ordering: Part 2 only eligible after Part 1 is scheduled
       const doneParts = scheduledPartsCount.get(c.topic.id) ?? 0;
       if (c.partIndex !== doneParts + 1) continue;
       if (kind !== 'ANY' && c.topic.cognitiveKind !== kind) continue;
       if (c.mins > remainingAcq + 15) continue;
-      // Avoid wasting slots on exclusive topics of a passed exam when active exams still have work
-      const sc = scoreChunkForDay(c, dayWeights, lastSubject);
-      if (sc > bestScore) {
-        bestScore = sc;
+      const sc = scoreChunkForDay(c, dayWeights, '');
+      // Strong continuity preference for continuing an already-started topic
+      const finalScore = sc + (lockedTopicId === c.topic.id ? 100 : 0);
+      if (finalScore > bestScore) {
+        bestScore = finalScore;
         bestIdx = i;
       }
     }
     return bestIdx;
   };
 
+  const activeTopicBySubject = new Map<string, string>();
   const endDay = startDay + totalDays - 1;
   let totalAcqMins = 0;
   let totalRetMins = 0;
@@ -701,7 +767,7 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
 
     activeDays += 1;
     let usedAcq = 0;
-    let lastSubject = '';
+    const usedSubjectsToday = new Set<string>();
     const dayBlocksCountBefore = generated.length;
 
     // 1. Place Maths Hero sequential class on selected batch weekdays FIRST (unless final 3-day taper)
@@ -724,46 +790,45 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
       nextMhClass += 1;
       mathsHeroClassesScheduled += 1;
       usedAcq += 60;
-      lastSubject = 'Maths Hero';
+      usedSubjectsToday.add('Maths Hero');
     }
 
-    // 2. Interleaved ANALYTICAL chunks first, DECLARATIVE second (skip heavy new topics in final 3d taper)
+    const commitChunk = (c: HybridChunk) => {
+      push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
+      const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
+      scheduledPartsCount.set(c.topic.id, doneParts);
+      if (doneParts >= c.totalParts) {
+        activeTopicBySubject.delete(c.topic.subject);
+        queueRevisions(d, c.topic);
+      } else {
+        activeTopicBySubject.set(c.topic.subject, c.topic.id);
+      }
+      usedAcq += c.mins;
+      usedSubjectsToday.add(c.topic.subject);
+    };
+
+    // 2. ANALYTICAL chunks first (max 1 per subject today), DECLARATIVE second
     if (!isFinalExamTaper) {
       while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
-        const idx = pickBestChunk('ANALYTICAL', dayWeights, lastSubject, acqBudget - usedAcq);
+        const idx = pickBestChunk('ANALYTICAL', dayWeights, usedSubjectsToday, activeTopicBySubject, acqBudget - usedAcq);
         if (idx < 0) break;
         const c = pendingChunks.splice(idx, 1)[0];
-        push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
-        const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
-        scheduledPartsCount.set(c.topic.id, doneParts);
-        if (doneParts === c.totalParts) queueRevisions(d, c.topic);
-        usedAcq += c.mins;
-        lastSubject = c.topic.subject;
+        commitChunk(c);
       }
 
       while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
-        const idx = pickBestChunk('DECLARATIVE', dayWeights, lastSubject, acqBudget - usedAcq);
+        const idx = pickBestChunk('DECLARATIVE', dayWeights, usedSubjectsToday, activeTopicBySubject, acqBudget - usedAcq);
         if (idx < 0) break;
         const c = pendingChunks.splice(idx, 1)[0];
-        push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
-        const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
-        scheduledPartsCount.set(c.topic.id, doneParts);
-        if (doneParts === c.totalParts) queueRevisions(d, c.topic);
-        usedAcq += c.mins;
-        lastSubject = c.topic.subject;
+        commitChunk(c);
       }
 
-      // Honest fallback: fill remaining acquisition budget with any ready chunk so zero capacity is wasted
+      // Honest fallback: fill remaining acquisition budget with any unused subject's ready chunk
       while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
-        const idx = pickBestChunk('ANY', dayWeights, lastSubject, acqBudget - usedAcq);
+        const idx = pickBestChunk('ANY', dayWeights, usedSubjectsToday, activeTopicBySubject, acqBudget - usedAcq);
         if (idx < 0) break;
         const c = pendingChunks.splice(idx, 1)[0];
-        push(d, c.topic.subject, c.title, c.mins, 'STUDY', c.topic.id, null, null, c.points);
-        const doneParts = (scheduledPartsCount.get(c.topic.id) ?? 0) + 1;
-        scheduledPartsCount.set(c.topic.id, doneParts);
-        if (doneParts === c.totalParts) queueRevisions(d, c.topic);
-        usedAcq += c.mins;
-        lastSubject = c.topic.subject;
+        commitChunk(c);
       }
     }
 

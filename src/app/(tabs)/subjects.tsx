@@ -25,6 +25,7 @@ import {
 } from 'lucide-react-native';
 import { UnitReaderModal } from '../../components/syllabus/UnitReaderModal';
 import { TriExamSyllabusView } from '../../components/syllabus/TriExamSyllabusView';
+import { FullPageSyllabusView } from '../../components/syllabus/FullPageSyllabusView';
 import { FullPaperSyllabusView } from '../../components/nursing/FullPaperSyllabusView';
 import { TopicEditorSheet } from '../../components/subjects/SubjectEditors';
 import { useModalHostStore } from '../../stores/useModalHostStore';
@@ -32,6 +33,7 @@ import type { DbCanonicalTopicRow } from '../../db/repository';
 import {
   PrimaryButton,
   Row,
+  Segmented,
   Sheet,
   TimeCell,
 } from '../../components/primitives';
@@ -89,6 +91,7 @@ export default function SyllabusScreen() {
   const [spreadWeekends, setSpreadWeekends] = useState(false);
   const [intelFilter, setIntelFilter] = useState<SyllabusFilterMode>('ALL');
   const [intelQuery, setIntelQuery] = useState('');
+  const [syllabusViewMode, setSyllabusViewMode] = useState<'FULL' | 'COMPACT'>('FULL');
 
   const studyBlocks = useExamStore((s) => s.studyBlocks);
   const todayDayIndex = useExamStore((s) => s.todayDayIndex);
@@ -307,6 +310,16 @@ export default function SyllabusScreen() {
 
       {!isNursing ? (
         <View style={[styles.progressStrip, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+          <View style={{ paddingHorizontal: GRID.outerMargin, paddingTop: 10 }}>
+            <Segmented
+              options={[
+                { value: 'FULL', label: 'Full page' },
+                { value: 'COMPACT', label: 'By subject' },
+              ]}
+              value={syllabusViewMode}
+              onChange={setSyllabusViewMode}
+            />
+          </View>
           <View style={styles.intelSearchWrap}>
             <TextInput
               value={intelQuery}
@@ -518,6 +531,13 @@ export default function SyllabusScreen() {
             })
           )}
         </ScrollView>
+      ) : syllabusViewMode === 'FULL' ? (
+        <FullPageSyllabusView
+          subjects={subjects}
+          topics={linkedTopics}
+          onOpenTopic={(tp) => setActivePaperUnit({ topic: tp, planMode: false })}
+          onPlanTopic={(tp) => openAddStudy({ initialSubject: tp.subject, initialTopicId: tp.id })}
+        />
       ) : isTriExamHybrid ? (
         <TriExamSyllabusView profile={wsProfile} linkedTopics={linkedTopics} />
       ) : (

@@ -42,6 +42,8 @@ import { LogStudiedSheet } from '../../components/subjects/LogStudiedSheet';
 import { DailyNotesSheet } from '../../components/subjects/DailyNotesSheet';
 import { OverdueRecoverySheet } from '../../components/today/OverdueRecoverySheet';
 import { WorkspaceSwitcherSheet } from '../../components/today/WorkspaceSwitcherSheet';
+import { TopicWrapSheet } from '../../components/today/TopicWrapSheet';
+import { detectFinalPartInfo } from '../../core/topicContinuity';
 import {
   formatFriendlyDate,
   SimpleCalendarPicker,
@@ -127,6 +129,7 @@ export default function TodayScreen() {
   const setSelectedDayIndex = useExamStore((s) => s.setSelectedDayIndex);
   const syncTodayDay = useExamStore((s) => s.syncTodayDay);
   const toggleBlockDone = useExamStore((s) => s.toggleBlockDone);
+  const applyTopicWrap = useExamStore((s) => s.applyTopicWrap);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
   const pushBlockToTomorrow = useExamStore((s) => s.pushBlockToTomorrow);
   const moveBlockToDay = useExamStore((s) => s.moveBlockToDay);
@@ -179,6 +182,11 @@ export default function TodayScreen() {
   const [wsStartDraft, setWsStartDraft] = useState('');
   const [showLogStudied, setShowLogStudied] = useState(false);
   const [showDailyNotes, setShowDailyNotes] = useState(false);
+  const [wrapPrompt, setWrapPrompt] = useState<{
+    blockId: string;
+    topicTitle: string;
+    subject: string;
+  } | null>(null);
   const [remindersEnabled, setRemindersEnabled] = useState(
     () => getPref('study_reminders_enabled', '0') === '1',
   );
@@ -332,6 +340,7 @@ export default function TodayScreen() {
     if (!blk) return;
 
     if (blk.status === 'PENDING' && sakugaEnabled) {
+      const wrapInfo = detectFinalPartInfo(blk, useExamStore.getState().studyBlocks);
       // Local row slash plays for 249ms inside the owning row; commit reorder strictly after (260ms)
       const existing = pendingCutTimersRef.current.get(blockId);
       if (existing) clearTimeout(existing);
@@ -363,6 +372,13 @@ export default function TodayScreen() {
           }
         }
         scrollRef.current?.scrollTo({ y: 0, animated: true });
+        if (wrapInfo.isFinalPart) {
+          setWrapPrompt({
+            blockId: blk.id,
+            topicTitle: wrapInfo.topicTitle,
+            subject: blk.subject,
+          });
+        }
         if (res.allDayDone) {
           triggerSakuga({
             kind: 'DAY_CLEARED',
@@ -373,6 +389,10 @@ export default function TodayScreen() {
       }, MOTION.cutReorderDelayMs);
       pendingCutTimersRef.current.set(blockId, timerId);
     } else {
+      const wrapInfo =
+        blk.status === 'PENDING'
+          ? detectFinalPartInfo(blk, useExamStore.getState().studyBlocks)
+          : null;
       const res = toggleBlockDone(blockId);
       if (blk.status === 'PENDING' && blk.topic_id && blk.subtopic_id) {
         const subRow = useLearningStore
@@ -400,6 +420,13 @@ export default function TodayScreen() {
       }
       if (blk.status === 'PENDING') {
         scrollRef.current?.scrollTo({ y: 0, animated: true });
+        if (wrapInfo?.isFinalPart) {
+          setWrapPrompt({
+            blockId: blk.id,
+            topicTitle: wrapInfo.topicTitle,
+            subject: blk.subject,
+          });
+        }
         if (res.allDayDone) {
           triggerSakuga({
             kind: 'DAY_CLEARED',
@@ -1401,6 +1428,18 @@ export default function TodayScreen() {
         initialDayIndex={selectedDayIndex}
         subjects={wsSubjects}
         onClose={() => setShowDailyNotes(false)}
+      />
+      <TopicWrapSheet
+        visible={wrapPrompt !== null}
+        topicTitle={wrapPrompt?.topicTitle ?? ''}
+        subject={wrapPrompt?.subject ?? ''}
+        onChoose={(choice) => {
+          if (wrapPrompt) {
+            applyTopicWrap(wrapPrompt.blockId, choice);
+          }
+          setWrapPrompt(null);
+        }}
+        onClose={() => setWrapPrompt(null)}
       />
     </SafeAreaView>
   );

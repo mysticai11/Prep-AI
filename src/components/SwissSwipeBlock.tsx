@@ -1,4 +1,4 @@
-import React, { type ComponentRef, useMemo, useRef, useState } from 'react';
+import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -12,17 +12,16 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
-  Edit3,
-  MoreHorizontal,
   Play,
 } from 'lucide-react-native';
 import { computeProportionalBlockHeight } from '../core/dayScale';
 import { resolveCutInkColors } from '../core/inkContrast';
+import { parsePartTag, stripPartSuffix } from '../core/topicContinuity';
 import { LocalInkSlash } from './LocalInkSlash';
+import { MangaHandTick } from './manga/MangaHandTick';
 import type { DbStudyBlockRow } from '../db/repository';
 import { useTokens } from '../theme/ThemeProvider';
 import { FONTS, GRID, MOTION, RADIUS, TYPE } from '../theme/tokens';
@@ -36,6 +35,13 @@ export interface MeasuredRect {
   height: number;
 }
 
+/**
+ * Ultra-simple editorial manga study card for Today:
+ * - Bold 6dp left ink subject band (Cobalt = Study, Rose = Mixed Practice / Review, Ink = Queued)
+ * - Clean wrapped topic title + quiet "Part 1/3" tag when multi-day
+ * - Big GPU Skia handwritten manga tick circle (draws ink slash & check on tap)
+ * - One compact Start timer button (Tomorrow / Edit / Split / Lock live cleanly inside tap-to-edit)
+ */
 export function SwissSwipeBlock({
   block,
   variant = 'queue',
@@ -73,34 +79,59 @@ export function SwissSwipeBlock({
   const crossedThreshold = useSharedValue(false);
   const [expanded, setExpanded] = useState(false);
   const [cutKey, setCutKey] = useState(0);
+  const [optimisticDone, setOptimisticDone] = useState(block.status === 'DONE');
+
+  useEffect(() => {
+    setOptimisticDone(block.status === 'DONE');
+  }, [block.status]);
 
   const rowRef = useRef<ComponentRef<typeof View>>(null);
   const numeralRef = useRef<ComponentRef<typeof View>>(null);
 
   const isNext = variant === 'next';
   const isDone = variant === 'done' || block.status === 'DONE';
-  const isRevision = block.block_kind === 'REVISION';
+  const isRevision =
+    block.block_kind === 'REVISION' || /^Mixed\s+Practice:/i.test(block.title);
+  const partTag = parsePartTag(block.title);
+  const isExtraPart = /·\s*Extra\s+Part\s*$/i.test(block.title);
+  const baseTitle = stripPartSuffix(block.title).replace(/\s*\+\s*typing\s*$/i, '');
   const showChecklist = !isRevision && subtopics.length > 1;
   const doneSet = useMemo(() => new Set(subtopicsDone), [subtopicsDone]);
   const doneSubCount = subtopics.filter((s) => doneSet.has(s)).length;
 
-  const cleanTitle = block.title.replace(/\s*\+\s*typing\s*$/i, '');
-  const surfaceKind = isNext ? 'cobalt' : t.isDark ? 'dark' : 'light';
-  const cutColors = resolveCutInkColors(surfaceKind);
+  const bandColor = isRevision
+    ? t.nowFill
+    : isNext || isDone
+      ? t.actionFill
+      : t.fg;
+  const tickTone: 'action' | 'now' = isRevision ? 'now' : 'action';
+  const cutColors = resolveCutInkColors(t.isDark ? 'dark' : 'light');
   const clampedFill = Math.max(0, Math.min(1, liveFillProgress));
   const scaledMinHeight =
     scaleHeight && !isDone ? computeProportionalBlockHeight(block.mins) : undefined;
 
-  const a11yRowLabel = `${isNext ? 'Next up. ' : isDone ? 'Completed. ' : ''}${block.subject}, ${block.mins} minutes. ${cleanTitle}${showChecklist ? `. ${doneSubCount} of ${subtopics.length} subtopics done` : ''}`;
+  const eyebrow = isRevision
+    ? /^Mixed\s+Practice:/i.test(block.title)
+      ? `${block.subject} · MIXED PRACTICE`
+      : `${block.subject} · REVIEW`
+    : partTag
+      ? `${block.subject} · PART ${partTag.partNumber}/${partTag.totalParts}`
+      : isExtraPart
+        ? `${block.subject} · EXTRA PART`
+        : `${block.subject} · ${block.mins}M`;
+
+  const a11yRowLabel = `${eyebrow}. ${baseTitle}`;
 
   const fireThresholdHaptic = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
   };
 
   const measureAndToggleDone = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     if (!isDone) {
+      setOptimisticDone(true);
       setCutKey(Date.now());
+    } else {
+      setOptimisticDone(false);
     }
     const node = rowRef.current;
     if (node && typeof node.measureInWindow === 'function') {
@@ -113,7 +144,7 @@ export function SwissSwipeBlock({
   };
 
   const measureAndStart = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     const node = numeralRef.current;
     if (node && typeof node.measureInWindow === 'function') {
       node.measureInWindow((x: number, y: number, width: number, height: number) => {
@@ -142,7 +173,6 @@ export function SwissSwipeBlock({
     .onUpdate((e) => {
       const tx = Math.max(-108, Math.min(260, e.translationX));
       if (tx >= 0) {
-        // Right swipe draws a velocity-weighted ink cut under the finger
         translateX.value = reduced ? 0 : tx * 0.25;
         swipeCutWidth.value = tx * 1.4;
         const speed = Math.min(1, Math.abs(e.velocityX) / 1400);
@@ -154,7 +184,6 @@ export function SwissSwipeBlock({
           crossedThreshold.value = false;
         }
       } else {
-        // Left swipe pushes to tomorrow
         translateX.value = tx;
         swipeCutWidth.value = 0;
         crossedThreshold.value = false;
@@ -200,247 +229,6 @@ export function SwissSwipeBlock({
     { name: 'edit', label: 'Edit task' },
   ];
 
-  // --- ONLY ONE SOLID COBALT BLOCK ON TODAY: `NEXT` ---
-  if (isNext) {
-    return (
-      <GestureDetector gesture={pan}>
-        <Animated.View
-          ref={rowRef}
-          collapsable={false}
-          accessible={false}
-          accessibilityLabel={a11yRowLabel}
-          accessibilityActions={a11yActions}
-          onAccessibilityAction={handleA11yAction}
-          style={[styles.nextOuter, { backgroundColor: t.actionFill }, animStyle]}
-        >
-          <LocalInkSlash triggerKey={cutKey} surface="cobalt" />
-          {/* Live running ink fill on NEXT */}
-          {clampedFill > 0 ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.liveInkFill,
-                {
-                  width: `${clampedFill * 100}%`,
-                  backgroundColor: 'rgba(255,255,255,0.16)',
-                  borderRightColor: 'rgba(255,255,255,0.72)',
-                },
-              ]}
-            />
-          ) : null}
-          {/* Hand-drawn velocity-tracked finger stroke */}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.fingerCut,
-              { backgroundColor: cutColors.slash },
-              fingerCutStyle,
-            ]}
-          />
-
-          <View style={styles.nextTopRow}>
-            <View ref={numeralRef} collapsable={false} style={styles.timeCol}>
-              <Text style={[TYPE.numeral, { color: t.onFill }]} allowFontScaling={false}>
-                {block.mins}
-              </Text>
-              <Text
-                style={[TYPE.label, { color: 'rgba(255,255,255,0.78)', fontSize: 10, lineHeight: 12 }]}
-                allowFontScaling={false}
-              >
-                MIN
-              </Text>
-            </View>
-
-            <View style={[styles.vertRule, { backgroundColor: 'rgba(255,255,255,0.32)' }]} />
-
-            <View style={styles.nextContent}>
-              <View style={styles.metaRow}>
-                <Text style={[TYPE.label, { color: 'rgba(255,255,255,0.88)', flexShrink: 1 }]}>
-                  NEXT · {block.track_kind === 'SIDE' ? 'SIDE · ' : ''}
-                  {isRevision ? 'REVIEW · ' : ''}
-                  {block.subject}
-                </Text>
-                {showChecklist ? (
-                  <Pressable
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => undefined);
-                      setExpanded((v) => !v);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${doneSubCount} of ${subtopics.length} subtopics. Tap to ${expanded ? 'collapse' : 'expand'}`}
-                    style={({ pressed }) => [
-                      styles.nextChip,
-                      pressed ? { backgroundColor: 'rgba(255,255,255,0.16)' } : null,
-                    ]}
-                  >
-                    <Text style={[TYPE.label, { color: t.onFill, fontSize: 11, lineHeight: 14 }]}>
-                      {doneSubCount}/{subtopics.length}
-                    </Text>
-                    {expanded ? (
-                      <ChevronUp size={13} strokeWidth={2.2} color={t.onFill} />
-                    ) : (
-                      <ChevronDown size={13} strokeWidth={2.2} color={t.onFill} />
-                    )}
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <Pressable onPress={onPressBlock} accessibilityRole="button">
-                <Text style={[TYPE.title, { color: t.onFill, marginTop: 6 }]}>
-                  {cleanTitle}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          {expanded && showChecklist ? (
-            <View style={[styles.nextSubList, { borderTopColor: 'rgba(255,255,255,0.24)' }]}>
-              {subtopics.map((st) => {
-                const checked = doneSet.has(st);
-                return (
-                  <Pressable
-                    key={st}
-                    onPress={() => {
-                      Haptics.selectionAsync().catch(() => undefined);
-                      onToggleSubtopic?.(st);
-                    }}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked }}
-                    style={styles.subRow}
-                  >
-                    <View
-                      style={[
-                        styles.subCheck,
-                        {
-                          borderColor: t.onFill,
-                          backgroundColor: checked ? t.onFill : 'transparent',
-                        },
-                      ]}
-                    >
-                      {checked ? <Check size={12} strokeWidth={2.8} color={t.actionFill} /> : null}
-                    </View>
-                    <Text
-                      style={[
-                        styles.subText,
-                        {
-                          color: checked ? 'rgba(255,255,255,0.68)' : t.onFill,
-                          textDecorationLine: checked ? 'line-through' : 'none',
-                        },
-                      ]}
-                    >
-                      {st}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-
-          <View style={styles.nextActions}>
-            {isUpcoming ? (
-              <Pressable
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                  onMoveToToday?.();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Study ${cleanTitle} today instead`}
-                style={({ pressed }) => [
-                  styles.startBtn,
-                  { backgroundColor: t.onFill, opacity: pressed ? 0.86 : 1 },
-                ]}
-              >
-                <Text style={[styles.startBtnText, { color: t.actionFill }]}>
-                  STUDY TODAY INSTEAD
-                </Text>
-              </Pressable>
-            ) : (
-              <>
-                <Pressable
-                  onPress={measureAndStart}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Start timer for ${cleanTitle}`}
-                  style={({ pressed }) => [
-                    styles.startBtn,
-                    { backgroundColor: t.onFill, opacity: pressed ? 0.86 : 1 },
-                  ]}
-                >
-                  <Play size={16} strokeWidth={2.4} color={t.actionFill} fill={t.actionFill} />
-                  <Text style={[styles.startBtnText, { color: t.actionFill }]}>START</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={measureAndToggleDone}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: false }}
-                  accessibilityLabel={isRevision ? `Mark ${cleanTitle} reviewed` : `Mark ${cleanTitle} done`}
-                  style={({ pressed }) => [
-                    styles.nextDoneBtn,
-                    isRevision ? { width: 'auto', paddingHorizontal: 14, flexDirection: 'row', gap: 6 } : null,
-                    {
-                      borderColor: t.onFill,
-                      backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
-                    },
-                  ]}
-                >
-                  <Check size={20} strokeWidth={2.6} color={t.onFill} />
-                  {isRevision ? (
-                    <Text style={[TYPE.label, { color: t.onFill, fontSize: 11.5 }]}>
-                      Mark reviewed
-                    </Text>
-                  ) : null}
-                </Pressable>
-
-                <Pressable
-                  onPress={onPressBlock}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Finished part, move, or edit ${cleanTitle}`}
-                  style={({ pressed }) => [
-                    styles.nextDoneBtn,
-                    {
-                      borderColor: 'rgba(255,255,255,0.65)',
-                      backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent',
-                    },
-                  ]}
-                >
-                  <MoreHorizontal size={20} strokeWidth={2.4} color={t.onFill} />
-                </Pressable>
-              </>
-            )}
-          </View>
-
-          {/* Visible secondary actions on NEXT: Tomorrow & Edit (>= 48dp targets) */}
-          <View style={styles.nextSecondaryRow}>
-            <Pressable
-              onPress={firePush}
-              accessibilityRole="button"
-              accessibilityLabel={`Move ${cleanTitle} to tomorrow`}
-              style={({ pressed }) => [
-                styles.nextSecondaryBtn,
-                pressed ? { backgroundColor: 'rgba(255,255,255,0.14)' } : null,
-              ]}
-            >
-              <Text style={[TYPE.label, { color: 'rgba(255,255,255,0.9)' }]}>TOMORROW</Text>
-              <ArrowRight size={14} strokeWidth={2} color="rgba(255,255,255,0.9)" />
-            </Pressable>
-            <Pressable
-              onPress={onPressBlock}
-              accessibilityRole="button"
-              accessibilityLabel={`Edit ${cleanTitle}`}
-              style={({ pressed }) => [
-                styles.nextSecondaryBtn,
-                pressed ? { backgroundColor: 'rgba(255,255,255,0.14)' } : null,
-              ]}
-            >
-              <Edit3 size={14} strokeWidth={2} color="rgba(255,255,255,0.9)" />
-              <Text style={[TYPE.label, { color: 'rgba(255,255,255,0.9)' }]}>EDIT</Text>
-            </Pressable>
-          </View>
-        </Animated.View>
-      </GestureDetector>
-    );
-  }
-
   // --- COMPACT DONE ROW ---
   if (isDone) {
     return (
@@ -452,18 +240,10 @@ export function SwissSwipeBlock({
           { backgroundColor: t.bg, borderBottomColor: t.hairline },
         ]}
       >
-        <View style={styles.timeCol}>
-          <Text
-            style={[TYPE.numeral, { color: t.inkMuted, fontSize: 24, lineHeight: 26 }]}
-            allowFontScaling={false}
-          >
-            {block.mins}
-          </Text>
-        </View>
-        <View style={[styles.vertRule, { backgroundColor: t.railAccent }]} />
+        <View style={[styles.subjectBand, { backgroundColor: t.actionFill }]} />
         <Pressable onPress={onPressBlock} style={styles.doneBody}>
           <Text style={[TYPE.label, { color: t.actionText, fontSize: 10.5, lineHeight: 13 }]}>
-            {block.subject}
+            {eyebrow}
           </Text>
           <Text
             style={[
@@ -471,32 +251,35 @@ export function SwissSwipeBlock({
               { color: t.inkMuted, textDecorationLine: 'line-through', marginTop: 2 },
             ]}
           >
-            {cleanTitle}
+            {baseTitle}
           </Text>
         </Pressable>
-        <Pressable
+        <MangaHandTick
+          checked
+          tone={tickTone}
+          size={28}
+          accessibilityLabel={`Undo done for ${baseTitle}`}
           onPress={measureAndToggleDone}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: true }}
-          accessibilityLabel={`Undo done for ${cleanTitle}`}
-          style={styles.tickHit}
-        >
-          <View style={[styles.tickBox, { borderColor: t.railAccent, backgroundColor: t.railAccent }]}>
-            <Check size={16} strokeWidth={2.6} color={t.onFill} />
-          </View>
-        </Pressable>
+        />
       </View>
     );
   }
 
-  // --- FLAT QUEUED ROW ---
+  // --- CLEAN COLOURED MANGA CARD (NEXT & QUEUE) ---
   return (
     <View
       ref={rowRef}
       collapsable={false}
       style={[
         styles.outer,
-        { borderBottomColor: t.hairline, backgroundColor: t.plane },
+        {
+          backgroundColor: t.plane,
+          borderBottomColor: t.hairline,
+          borderTopWidth: isNext ? GRID.ruleThick : 0,
+          borderTopColor: isNext ? bandColor : 'transparent',
+          marginTop: isNext ? 10 : 0,
+          marginBottom: isNext ? 6 : 0,
+        },
       ]}
     >
       <View style={styles.underlay} pointerEvents="none">
@@ -507,8 +290,12 @@ export function SwissSwipeBlock({
       <GestureDetector gesture={pan}>
         <Animated.View
           style={[
-            styles.surface,
-            { backgroundColor: t.bg },
+            styles.cardSurface,
+            {
+              backgroundColor: isNext ? t.plane : t.bg,
+              borderBottomWidth: isNext ? GRID.ruleThick : 0,
+              borderBottomColor: isNext ? bandColor : 'transparent',
+            },
             scaledMinHeight ? { minHeight: scaledMinHeight } : null,
             animStyle,
           ]}
@@ -517,7 +304,8 @@ export function SwissSwipeBlock({
           onAccessibilityAction={handleA11yAction}
         >
           <LocalInkSlash triggerKey={cutKey} surface={t.isDark ? 'dark' : 'light'} />
-          {/* Live running ink fill on queued row */}
+
+          {/* Live running ink fill */}
           {clampedFill > 0 ? (
             <View
               pointerEvents="none"
@@ -533,7 +321,7 @@ export function SwissSwipeBlock({
               ]}
             />
           ) : null}
-          {/* Hand-drawn velocity-tracked finger stroke */}
+
           <Animated.View
             pointerEvents="none"
             style={[
@@ -543,106 +331,138 @@ export function SwissSwipeBlock({
             ]}
           />
 
-          <View ref={numeralRef} collapsable={false} style={styles.timeCol}>
-            <Text style={[TYPE.numeral, { color: t.fg }]} allowFontScaling={false}>
-              {block.mins}
-            </Text>
-            <Text
-              style={[TYPE.label, { color: t.inkMuted, fontSize: 10, lineHeight: 12 }]}
-              allowFontScaling={false}
-            >
-              MIN
-            </Text>
-          </View>
+          {/* Left 6dp solid manga ink subject band */}
+          <View style={[styles.subjectBand, { backgroundColor: bandColor }]} />
 
-          <View style={[styles.vertRule, { backgroundColor: t.hairline }]} />
-
-          <View style={styles.queueBody}>
+          <View style={styles.cardBody}>
             <View style={styles.mainRow}>
               <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
-                  setExpanded((v) => !v);
-                }}
+                onPress={onPressBlock}
                 accessibilityRole="button"
-                accessibilityLabel={`${a11yRowLabel}. Tap to ${expanded ? 'collapse' : 'expand'}`}
+                accessibilityLabel={`${a11yRowLabel}. Tap to edit, move, or split`}
                 style={styles.textCol}
               >
-                <View style={styles.metaRow}>
+                <View style={styles.metaLine}>
                   <Text
                     style={[
                       TYPE.label,
                       {
-                        color: isRevision || block.track_kind === 'SIDE' ? t.nowText : t.inkMuted,
-                        flexShrink: 1,
+                        color: isRevision ? t.nowText : isNext ? t.actionText : t.inkMuted,
+                        fontSize: 11,
                       },
                     ]}
                   >
-                    {block.track_kind === 'SIDE' ? 'SIDE · ' : ''}
-                    {isRevision ? 'REVIEW · ' : ''}
-                    {block.subject}
-                    {block.pushed_from_day && !isRevision ? ` · D${block.pushed_from_day}` : ''}
+                    {eyebrow}
                   </Text>
-                  {showChecklist ? (
-                    <View style={styles.chipInline}>
-                      <Text style={[TYPE.label, { color: t.actionText, fontSize: 11, lineHeight: 14 }]}>
-                        {doneSubCount}/{subtopics.length}
-                      </Text>
-                      {expanded ? (
-                        <ChevronUp size={13} strokeWidth={2.2} color={t.actionText} />
-                      ) : (
-                        <ChevronDown size={13} strokeWidth={2.2} color={t.actionText} />
-                      )}
-                    </View>
+                  {partTag ? (
+                    <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 11 }]}>
+                      · {block.mins}M
+                    </Text>
+                  ) : null}
+                  {(block.is_locked ?? 0) === 1 ? (
+                    <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>
+                      · LOCKED
+                    </Text>
                   ) : null}
                 </View>
 
-                <Text style={[TYPE.body, { color: t.fg, marginTop: 3 }]}>
-                  {cleanTitle}
-                </Text>
-              </Pressable>
-
-              {isUpcoming ? (
-                <Pressable
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                    onMoveToToday?.();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Study ${cleanTitle} today instead`}
-                  style={({ pressed }) => [
-                    styles.inlineAction,
+                <Text
+                  style={[
+                    isNext ? TYPE.title : TYPE.body,
                     {
-                      borderWidth: GRID.ruleThick,
-                      borderColor: t.actionFill,
-                      backgroundColor: pressed ? t.plane : 'transparent',
+                      color: optimisticDone ? t.inkMuted : t.fg,
+                      textDecorationLine: optimisticDone ? 'line-through' : 'none',
+                      marginTop: 4,
                     },
                   ]}
                 >
-                  <Text style={[TYPE.label, { color: t.actionText, fontSize: 11 }]}>
-                    STUDY TODAY
-                  </Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  onPress={measureAndToggleDone}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: false }}
-                  accessibilityLabel={`Mark ${block.subject} ${cleanTitle} complete`}
-                  style={({ pressed }) => [
-                    styles.tickHit,
-                    pressed ? { backgroundColor: t.plane } : null,
-                  ]}
-                >
-                  <View style={[styles.tickBox, { borderColor: t.controlOutline }]} />
-                </Pressable>
-              )}
+                  {baseTitle}
+                </Text>
+              </Pressable>
+
+              {/* Right controls: compact Start + big handwritten manga tick */}
+              <View style={styles.rightControls}>
+                {isUpcoming ? (
+                  <Pressable
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                      onMoveToToday?.();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Study ${baseTitle} today instead`}
+                    style={[
+                      styles.studyTodayBtn,
+                      { borderColor: t.actionFill },
+                    ]}
+                  >
+                    <Text style={[TYPE.label, { color: t.actionText, fontSize: 10.5 }]}>
+                      TODAY
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <>
+                    <View ref={numeralRef} collapsable={false}>
+                      <Pressable
+                        onPress={measureAndStart}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Start timer for ${baseTitle}`}
+                        style={({ pressed }) => [
+                          styles.timerBtn,
+                          isNext
+                            ? {
+                                backgroundColor: t.actionFill,
+                                borderColor: t.actionFill,
+                              }
+                            : {
+                                backgroundColor: 'transparent',
+                                borderColor: t.controlOutline,
+                              },
+                          pressed ? { opacity: 0.78 } : null,
+                        ]}
+                      >
+                        <Play
+                          size={15}
+                          strokeWidth={2.4}
+                          color={isNext ? t.onFill : t.actionText}
+                          fill={isNext ? t.onFill : t.actionText}
+                        />
+                      </Pressable>
+                    </View>
+                    <MangaHandTick
+                      checked={optimisticDone}
+                      tone={tickTone}
+                      size={isNext ? 34 : 30}
+                      accessibilityLabel={`Mark ${baseTitle} done`}
+                      onPress={measureAndToggleDone}
+                    />
+                  </>
+                )}
+              </View>
             </View>
 
-            {expanded ? (
-              <View style={[styles.expandedArea, { borderTopColor: t.hairline }]}>
-                {showChecklist ? (
-                  <View style={styles.subList}>
+            {/* Optional lecture-order checklist (never forced sequence!) */}
+            {showChecklist ? (
+              <View style={styles.checklistSection}>
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => undefined);
+                    setExpanded((v) => !v);
+                  }}
+                  accessibilityRole="button"
+                  style={styles.checklistToggle}
+                >
+                  <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                    Concepts checklist · {doneSubCount}/{subtopics.length}
+                  </Text>
+                  {expanded ? (
+                    <ChevronUp size={15} strokeWidth={2} color={t.inkMuted} />
+                  ) : (
+                    <ChevronDown size={15} strokeWidth={2} color={t.inkMuted} />
+                  )}
+                </Pressable>
+
+                {expanded ? (
+                  <View style={[styles.subList, { borderTopColor: t.hairline }]}>
                     {subtopics.map((st) => {
                       const checked = doneSet.has(st);
                       return (
@@ -654,21 +474,20 @@ export function SwissSwipeBlock({
                           }}
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked }}
-                          style={({ pressed }) => [
-                            styles.subRow,
-                            pressed ? { backgroundColor: t.plane } : null,
-                          ]}
+                          style={styles.subRow}
                         >
                           <View
                             style={[
                               styles.subCheck,
                               {
-                                borderColor: checked ? t.railAccent : t.controlOutline,
-                                backgroundColor: checked ? t.railAccent : 'transparent',
+                                borderColor: checked ? t.actionFill : t.controlOutline,
+                                backgroundColor: checked ? t.actionFill : 'transparent',
                               },
                             ]}
                           >
-                            {checked ? <Check size={12} strokeWidth={2.6} color={t.onFill} /> : null}
+                            {checked ? (
+                              <Check size={12} strokeWidth={2.8} color={t.onFill} />
+                            ) : null}
                           </View>
                           <Text
                             style={[
@@ -686,51 +505,6 @@ export function SwissSwipeBlock({
                     })}
                   </View>
                 ) : null}
-
-                <View style={styles.expandedActions}>
-                  {isRevision ? (
-                    <Pressable
-                      onPress={measureAndToggleDone}
-                      style={({ pressed }) => [
-                        styles.inlineAction,
-                        pressed ? { backgroundColor: t.plane } : null,
-                      ]}
-                    >
-                      <Check size={14} strokeWidth={2.4} color={t.actionText} />
-                      <Text style={[TYPE.label, { color: t.actionText }]}>MARK REVIEWED</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    onPress={measureAndStart}
-                    style={({ pressed }) => [
-                      styles.inlineAction,
-                      pressed ? { backgroundColor: t.plane } : null,
-                    ]}
-                  >
-                    <Play size={14} strokeWidth={2.2} color={t.actionText} />
-                    <Text style={[TYPE.label, { color: t.actionText }]}>START</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={firePush}
-                    style={({ pressed }) => [
-                      styles.inlineAction,
-                      pressed ? { backgroundColor: t.plane } : null,
-                    ]}
-                  >
-                    <Text style={[TYPE.label, { color: t.inkMuted }]}>TOMORROW</Text>
-                    <ArrowRight size={14} strokeWidth={2} color={t.inkMuted} />
-                  </Pressable>
-                  <Pressable
-                    onPress={onPressBlock}
-                    style={({ pressed }) => [
-                      styles.inlineAction,
-                      pressed ? { backgroundColor: t.plane } : null,
-                    ]}
-                  >
-                    <Edit3 size={14} strokeWidth={2} color={t.fg} />
-                    <Text style={[TYPE.label, { color: t.fg }]}>EDIT</Text>
-                  </Pressable>
-                </View>
               </View>
             ) : null}
           </View>
@@ -741,97 +515,6 @@ export function SwissSwipeBlock({
 }
 
 const styles = StyleSheet.create({
-  nextOuter: {
-    marginHorizontal: 0,
-    marginTop: 12,
-    marginBottom: 8,
-    paddingHorizontal: GRID.outerMargin,
-    paddingTop: 16,
-    paddingBottom: 6,
-    borderRadius: RADIUS.none,
-    overflow: 'hidden',
-  },
-  fingerCut: {
-    position: 'absolute',
-    left: 0,
-    top: '50%',
-    transform: [{ rotate: '-2.2deg' }],
-    zIndex: 4,
-  },
-  liveInkFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    borderRightWidth: 2.5,
-  },
-  nextTopRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  nextContent: {
-    flex: 1,
-    minWidth: 0,
-    justifyContent: 'center',
-  },
-  nextChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 8,
-    minHeight: 32,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.55)',
-    borderRadius: RADIUS.control,
-  },
-  nextSubList: {
-    marginTop: 14,
-    paddingTop: 10,
-    borderTopWidth: GRID.ruleHair,
-    gap: 2,
-  },
-  nextActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 16,
-  },
-  startBtn: {
-    flex: 1,
-    height: GRID.ctaHeight,
-    borderRadius: RADIUS.control,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  startBtnText: {
-    fontFamily: FONTS.bold,
-    fontSize: 15,
-    letterSpacing: 1.2,
-  },
-  nextDoneBtn: {
-    width: 52,
-    height: GRID.ctaHeight,
-    borderRadius: RADIUS.control,
-    borderWidth: GRID.ruleThick,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nextSecondaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-  },
-  nextSecondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: GRID.touchMin,
-    paddingHorizontal: 8,
-    borderRadius: RADIUS.control,
-  },
   outer: {
     borderBottomWidth: GRID.ruleHair,
     overflow: 'hidden',
@@ -847,38 +530,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 20,
   },
-  surface: {
+  cardSurface: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 14,
     overflow: 'hidden',
   },
-  doneRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 11,
-    borderBottomWidth: GRID.ruleHair,
+  subjectBand: {
+    width: 6,
+    flexShrink: 0,
   },
-  doneBody: {
+  cardBody: {
     flex: 1,
-    minWidth: 0,
-    justifyContent: 'center',
-  },
-  timeCol: {
-    width: GRID.timeColWidth,
-    paddingRight: 10,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  vertRule: {
-    width: GRID.ruleThick,
-    marginRight: 12,
-  },
-  queueBody: {
-    flex: 1,
-    minWidth: 0,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 14,
     justifyContent: 'center',
   },
   mainRow: {
@@ -890,39 +555,73 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  metaRow: {
+  metaLine: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 4,
   },
-  chipInline: {
+  rightControls: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
+    flexShrink: 0,
   },
-  tickHit: {
-    width: GRID.touchMin,
-    height: GRID.touchMin,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: RADIUS.control,
-  },
-  tickBox: {
-    width: 24,
-    height: 24,
+  timerBtn: {
+    width: 40,
+    height: 40,
     borderRadius: RADIUS.control,
     borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  expandedArea: {
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: GRID.ruleHair,
-    gap: 10,
+  studyTodayBtn: {
+    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 10,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: GRID.ruleHair,
+    paddingRight: 8,
+  },
+  doneBody: {
+    flex: 1,
+    paddingLeft: 14,
+    paddingVertical: 12,
+  },
+  fingerCut: {
+    position: 'absolute',
+    left: 0,
+    top: '50%',
+    transform: [{ rotate: '-2.2deg' }],
+    zIndex: 4,
+  },
+  liveInkFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    borderRightWidth: 2.5,
+  },
+  checklistSection: {
+    marginTop: 8,
+  },
+  checklistToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
   },
   subList: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: GRID.ruleHair,
     gap: 2,
   },
   subRow: {
@@ -930,8 +629,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
-    minHeight: GRID.touchMin,
-    borderRadius: RADIUS.control,
+    minHeight: 40,
   },
   subCheck: {
     width: 18,
@@ -945,23 +643,7 @@ const styles = StyleSheet.create({
   subText: {
     flex: 1,
     fontFamily: FONTS.medium,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  expandedActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    maxWidth: '100%',
-    paddingTop: 2,
-  },
-  inlineAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: GRID.touchMin,
-    paddingHorizontal: 8,
-    borderRadius: RADIUS.control,
+    fontSize: 14,
+    lineHeight: 19,
   },
 });

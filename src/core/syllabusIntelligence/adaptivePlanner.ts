@@ -277,26 +277,34 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
   if (candidateDays.length === 0) candidateDays.push(safeStart);
 
   const remainingItems = [...queue];
+  const activeTopicBySubject = new Map<string, string>();
   for (const day of candidateDays) {
     if (remainingItems.length === 0) break;
     let used = usedMinsByDay.get(day) ?? 0;
+    const usedSubjectsToday = new Set<string>();
+    for (const b of protectedBlocks) {
+      if (b.status === 'PENDING' && b.day_index === day && (b.block_kind ?? 'STUDY') === 'STUDY') {
+        usedSubjectsToday.add(b.subject);
+      }
+    }
     let guard = 0;
     while (remainingItems.length > 0 && guard < 12) {
       guard++;
       const avail = safeBudget - used;
       if (avail < 15) break;
 
-      const lastSub = lastSubjectByDay.get(day);
-      // Prefer an item that fits AND interleaves subject when possible.
-      let pickIdx = remainingItems.findIndex(
-        (it) => it.estMins <= avail && it.subject !== lastSub,
-      );
-      if (pickIdx < 0) {
-        pickIdx = remainingItems.findIndex((it) => it.estMins <= avail);
-      }
+      // HARD RULE: strict max 1 active topic per subject per day; finish started topic before opening another in that subject!
+      const isEligible = (it: SchedulableUnit, checkAvail: boolean) => {
+        if (checkAvail && it.estMins > avail) return false;
+        if (usedSubjectsToday.has(it.subject)) return false;
+        const lockedTopic = activeTopicBySubject.get(it.subject);
+        if (lockedTopic && lockedTopic !== it.topicId) return false;
+        return true;
+      };
+
+      let pickIdx = remainingItems.findIndex((it) => isEligible(it, true));
       if (pickIdx < 0 && used === 0) {
-        // Empty day must accept even a slightly larger session rather than stalling forever.
-        pickIdx = 0;
+        pickIdx = remainingItems.findIndex((it) => isEligible(it, false));
       }
       if (pickIdx < 0) break;
 
@@ -327,7 +335,14 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
 
       used += Math.round(item.estMins);
       usedMinsByDay.set(day, used);
+      usedSubjectsToday.add(item.subject);
       lastSubjectByDay.set(day, item.subject);
+      const stillHasPartsForTopic = remainingItems.some((it) => it.topicId === item.topicId);
+      if (stillHasPartsForTopic) {
+        activeTopicBySubject.set(item.subject, item.topicId);
+      } else {
+        activeTopicBySubject.delete(item.subject);
+      }
       if (day > maxAssignedDay) maxAssignedDay = day;
       if (item.taskType === 'QUESTION_PRACTICE') scheduledPracticeCount++;
       else scheduledLearningCount++;

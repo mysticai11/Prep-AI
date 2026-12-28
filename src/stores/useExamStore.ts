@@ -3,6 +3,7 @@ import { showKuonAlert } from './useDialogStore';
 import { useLearningStore } from './useLearningStore';
 import { buildMaintenanceLoopWeek } from '../core/maintenanceLoop';
 import { buildMultiSubjectSchedule } from '../core/syllabusImport/spreadScheduler';
+import { applyTopicWrapChoice, type TopicWrapChoice } from '../core/topicContinuity';
 import {
   compileHybridTriExamPlan,
   compileIntelligentPlan,
@@ -559,6 +560,8 @@ interface ExamStoreState {
     };
   }) => { workspaceId: string; topicCount: number; subjectCount: number; topicIdBySubjectAndTitle?: Map<string, string> };
   replaceWorkspaceStudyBlocks: (workspaceId: string, nextBlocks: DbStudyBlockRow[]) => void;
+  applyTopicWrap: (blockId: string, choice: TopicWrapChoice) => void;
+  realignPlanOneTopicPerSubject: () => { keptDone: number; scheduled: number; endDay: number };
   scheduleSyllabusAcrossDays: (params: {
     startDay: number;
     topicsPerDay: number;
@@ -3583,6 +3586,61 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         ...wsOnly,
       ],
     }));
+  },
+
+  applyTopicWrap: (blockId, choice) => {
+    const s = get();
+    const blk = s.studyBlocks.find((b) => b.id === blockId);
+    if (!blk) return;
+    const nextAll = applyTopicWrapChoice({
+      choice,
+      block: blk,
+      allBlocks: s.studyBlocks,
+    });
+    const wsOnly = nextAll.filter((b) => b.workspace_id === blk.workspace_id);
+    upsertStudyBlocksForWorkspace(blk.workspace_id, wsOnly);
+    set({
+      studyBlocks: nextAll,
+      toastMessage:
+        choice === 'MIXED_PRACTICE'
+          ? `Added Mixed Practice tomorrow (shifted later ${blk.subject} topics +1 day).`
+          : `Added Extra Part tomorrow (shifted later ${blk.subject} topics +1 day).`,
+    });
+  },
+
+  realignPlanOneTopicPerSubject: () => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { keptDone: 0, scheduled: 0, endDay: 1 };
+    let subs: string[] = ['General'];
+    try {
+      const parsed = JSON.parse(ws.subjects_json);
+      if (Array.isArray(parsed) && parsed.length > 0) subs = parsed;
+    } catch {
+      subs = ['General'];
+    }
+    const keptDone = s.studyBlocks.filter(
+      (b) => b.workspace_id === ws.id && b.status === 'DONE',
+    ).length;
+    const res = buildMultiSubjectSchedule({
+      workspaceId: ws.id,
+      subjects: subs,
+      canonicalTopics: s.canonicalTopics,
+      workspaceTopics: s.workspaceTopics,
+      subjectConfigs: s.subjectConfigs,
+      courseClasses: s.courseClasses,
+      existingBlocks: s.studyBlocks,
+      startDay: Math.max(1, s.todayDayIndex),
+      topicsPerDay: Math.max(1, Math.min(4, subs.length)),
+      minsPerTopic: 50,
+      includeWeekends: true,
+    });
+    upsertStudyBlocksForWorkspace(ws.id, res.blocks);
+    set({
+      studyBlocks: [...s.studyBlocks.filter((b) => b.workspace_id !== ws.id), ...res.blocks],
+      toastMessage: `Re-aligned: 1 topic per subject/day (${keptDone} done kept safe).`,
+    });
+    return { keptDone, scheduled: res.addedCount, endDay: res.endDay };
   },
 
   scheduleSyllabusAcrossDays: (params) => {
