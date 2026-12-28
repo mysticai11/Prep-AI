@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { Lock, Unlock } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Segmented, Sheet } from '../primitives';
 import { buildAdaptiveStudyPlan } from '../../core/syllabusIntelligence/adaptivePlanner';
+import { parseWorkspaceProfile } from '../../core/onboarding/onboardingGuard';
 import { EMPTY_LOCKED_DAYS, useLearningStore } from '../../stores/useLearningStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -33,6 +34,7 @@ export function AdaptivePlanSheet({
 }) {
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const workspaces = useExamStore((s) => s.workspaces);
   const todayDayIndex = useExamStore((s) => s.todayDayIndex);
   const selectedDayIndex = useExamStore((s) => s.selectedDayIndex);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
@@ -56,6 +58,15 @@ export function AdaptivePlanSheet({
   const [weakCutoffDraft, setWeakCutoffDraft] = useState(String(thresholds.needsPracticeMax));
   const [masteryMinDraft, setMasteryMinDraft] = useState(String(thresholds.masteryAccuracyMin));
 
+  const activeWs = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0],
+    [workspaces, activeWorkspaceId],
+  );
+  const wsProfile = useMemo(
+    () => parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm),
+    [activeWs?.profile_json, activeWs?.typing_benchmark_wpm],
+  );
+
   const preview = useMemo(() => {
     const wsTopicIds = workspaceTopics
       .filter((wt) => wt.workspace_id === activeWorkspaceId)
@@ -71,12 +82,24 @@ export function AdaptivePlanSheet({
       startDay: Math.max(1, todayDayIndex),
       targetDays: Math.max(1, Number(targetDays) || 30),
       dailyMinsBudget: Math.max(20, Number(dailyMins) || 120),
+      startDateIso: activeWs?.start_date ?? null,
+      weeklyStudyMode: wsProfile.weeklyStudyMode,
+      subjectWeekdays: wsProfile.subjectWeekdays,
+      sequentialSubjectOrder: wsProfile.sequentialSubjectOrder,
+      revisionWeekday: wsProfile.revisionWeekday,
+      enableDailyRecap: wsProfile.enableDailyRecap,
       lockedDays,
       thresholds,
       mode,
     });
   }, [
     activeWorkspaceId,
+    activeWs?.start_date,
+    wsProfile.weeklyStudyMode,
+    wsProfile.subjectWeekdays,
+    wsProfile.sequentialSubjectOrder,
+    wsProfile.revisionWeekday,
+    wsProfile.enableDailyRecap,
     canonicalTopics,
     workspaceTopics,
     subtopics,

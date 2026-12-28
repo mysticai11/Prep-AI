@@ -41,6 +41,16 @@ import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors'
 import { WeeklyReviewCard } from '../../components/plan/WeeklyReviewCard';
 import { MasteryDashboardCard } from '../../components/analytics/MasteryDashboardCard';
 import { AdaptivePlanSheet } from '../../components/plan/AdaptivePlanSheet';
+import {
+  allSubjectsPaused,
+  formatWeekdayRhythmLine,
+  WeeklyTimetableGrid,
+  type WeeklyTimetableValue,
+} from '../../components/plan/WeeklyTimetableGrid';
+import {
+  buildCalmWeekdayPreset,
+  DEFAULT_MATHS_HERO_WEEKDAYS,
+} from '../../core/onboarding/hybridPriority';
 import { computeWeeklyTruthReview } from '../../core/analytics/weeklyReview';
 import { EMPTY_LOCKED_DAYS, useLearningStore } from '../../stores/useLearningStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
@@ -143,7 +153,16 @@ export default function PlanScreen() {
   const [showProgressSheet, setShowProgressSheet] = useState(false);
   const [showAdaptiveSheet, setShowAdaptiveSheet] = useState(false);
   const [showRealignSheet, setShowRealignSheet] = useState(false);
+  const [showEditWeekSheet, setShowEditWeekSheet] = useState(false);
+  const [weekDraft, setWeekDraft] = useState<WeeklyTimetableValue>({
+    weeklyStudyMode: 'WEEKLY_TIMETABLE',
+    subjectWeekdays: {},
+    sequentialSubjectOrder: [],
+    revisionWeekday: 0,
+    enableDailyRecap: true,
+  });
   const [realignSubjectsPerDay, setRealignSubjectsPerDay] = useState<1 | 2 | 3>(2);
+  const updateWeeklyTimetable = useExamStore((s) => s.updateWeeklyTimetable);
   const [showTargetSheet, setShowTargetSheet] = useState(false);
   const lockedDays = useLearningStore(
     (s) => s.lockedDaysByWorkspace[activeWorkspaceId] ?? EMPTY_LOCKED_DAYS,
@@ -574,6 +593,48 @@ export default function PlanScreen() {
           value={planViewMode}
           onChange={setPlanViewMode}
         />
+
+        {!isNursing ? (() => {
+          const wp = parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm);
+          const mhOn = Boolean(wp.mathsHeroEnabled);
+          const mhDays = wp.mathsHeroWeekdays ?? DEFAULT_MATHS_HERO_WEEKDAYS;
+          const revDay = wp.revisionWeekday ?? 0;
+          const savedVal: WeeklyTimetableValue = {
+            weeklyStudyMode: wp.weeklyStudyMode ?? 'WEEKLY_TIMETABLE',
+            subjectWeekdays:
+              wp.subjectWeekdays ?? buildCalmWeekdayPreset(subjects, mhOn, mhDays, revDay),
+            sequentialSubjectOrder: wp.sequentialSubjectOrder ?? subjects.filter((s) => s !== 'Maths Hero'),
+            revisionWeekday: revDay,
+            enableDailyRecap: wp.enableDailyRecap ?? true,
+          };
+          const todayDow = new Date(`${todayIso}T12:00:00`).getDay();
+          return (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                backgroundColor: t.plane,
+                borderWidth: GRID.ruleHair,
+                borderColor: t.hairline,
+              }}
+            >
+              <Text style={[TYPE.meta, { color: t.fg, flex: 1 }]}>
+                {formatWeekdayRhythmLine(subjects, savedVal, todayDow)}
+              </Text>
+              <OutlineButton
+                label="Edit week"
+                height={40}
+                onPress={() => {
+                  setWeekDraft(savedVal);
+                  setShowEditWeekSheet(true);
+                }}
+              />
+            </View>
+          );
+        })() : null}
 
         {planViewMode === 'WEEK' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -1240,6 +1301,47 @@ export default function PlanScreen() {
         visible={showAdaptiveSheet}
         onClose={() => setShowAdaptiveSheet(false)}
       />
+
+      <Sheet
+        visible={showEditWeekSheet}
+        title="EDIT WEEK"
+        subtitle="Changes only future pending tasks"
+        onClose={() => setShowEditWeekSheet(false)}
+      >
+        <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+          <WeeklyTimetableGrid
+            subjects={subjects}
+            mathsHeroEnabled={Boolean(
+              parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm).mathsHeroEnabled,
+            )}
+            mathsHeroWeekdays={
+              parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm).mathsHeroWeekdays
+            }
+            value={weekDraft}
+            onChange={setWeekDraft}
+          />
+          <PrimaryButton
+            label="Save week"
+            onPress={() => {
+              if (
+                weekDraft.weeklyStudyMode === 'WEEKLY_TIMETABLE' &&
+                allSubjectsPaused(subjects, weekDraft.subjectWeekdays)
+              ) {
+                showKuonAlert(
+                  'Pick at least one weekday',
+                  'Assign at least one weekday to a subject before saving.',
+                );
+                return;
+              }
+              updateWeeklyTimetable({
+                ...weekDraft,
+                lockedDays: [...lockedDays],
+              });
+              setShowEditWeekSheet(false);
+            }}
+          />
+        </ScrollView>
+      </Sheet>
 
       <Sheet
         visible={showRealignSheet}

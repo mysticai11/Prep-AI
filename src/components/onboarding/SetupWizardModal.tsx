@@ -33,6 +33,12 @@ import {
   SimpleCalendarPicker,
 } from '../primitives/SimpleCalendarPicker';
 import {
+  allSubjectsPaused,
+  WeeklyTimetableGrid,
+  type WeeklyTimetableValue,
+} from '../plan/WeeklyTimetableGrid';
+import {
+  buildCalmWeekdayPreset,
   computeHybridExamWeights,
   DEFAULT_EXAM_ORDER,
   DEFAULT_MATHS_HERO_WEEKDAYS,
@@ -137,6 +143,18 @@ export function SetupWizardModal({
   const [totalDays, setTotalDays] = useState(90);
   const [startDateIso, setStartDateIso] = useState<string>(todayIso);
   const [showStartCal, setShowStartCal] = useState(false);
+  const [weeklySchedule, setWeeklySchedule] = useState<WeeklyTimetableValue>(() => ({
+    weeklyStudyMode: 'WEEKLY_TIMETABLE',
+    subjectWeekdays: buildCalmWeekdayPreset(
+      ['Maths Hero', ...TRI_EXAM_SUBJECTS],
+      true,
+      DEFAULT_MATHS_HERO_WEEKDAYS,
+      0,
+    ),
+    sequentialSubjectOrder: [...TRI_EXAM_SUBJECTS],
+    revisionWeekday: 0,
+    enableDailyRecap: true,
+  }));
 
   const existingHybridWs = useMemo(
     () => workspaces.find((w) => w.id === 'tri_exam_hybrid') ?? null,
@@ -190,6 +208,25 @@ export function SetupWizardModal({
           ? existingHybridWs.start_date
           : todayIso,
       );
+      const mhOn = p.mathsHeroEnabled ?? true;
+      const mhDays =
+        p.mathsHeroWeekdays && p.mathsHeroWeekdays.length > 0
+          ? p.mathsHeroWeekdays
+          : [...DEFAULT_MATHS_HERO_WEEKDAYS];
+      const baseSubs = mhOn ? ['Maths Hero', ...TRI_EXAM_SUBJECTS] : [...TRI_EXAM_SUBJECTS];
+      const revDay = p.revisionWeekday ?? 0;
+      setWeeklySchedule({
+        weeklyStudyMode: p.weeklyStudyMode ?? 'WEEKLY_TIMETABLE',
+        subjectWeekdays:
+          p.subjectWeekdays ??
+          buildCalmWeekdayPreset(baseSubs, mhOn, mhDays, revDay),
+        sequentialSubjectOrder:
+          p.sequentialSubjectOrder && p.sequentialSubjectOrder.length > 0
+            ? p.sequentialSubjectOrder
+            : [...TRI_EXAM_SUBJECTS],
+        revisionWeekday: revDay,
+        enableDailyRecap: p.enableDailyRecap ?? true,
+      });
       setShowStartCal(false);
     }
   }, [visible, existingHybridWs]);
@@ -308,6 +345,12 @@ export function SetupWizardModal({
         mathsHeroWeekdays,
         mathsHeroStartClass,
         includeMocks: enabledModules.pyqMocks,
+        startDateIso,
+        weeklyStudyMode: weeklySchedule.weeklyStudyMode,
+        subjectWeekdays: weeklySchedule.subjectWeekdays,
+        sequentialSubjectOrder: weeklySchedule.sequentialSubjectOrder,
+        revisionWeekday: weeklySchedule.revisionWeekday,
+        enableDailyRecap: weeklySchedule.enableDailyRecap,
       }),
     [
       selectedExams,
@@ -323,6 +366,7 @@ export function SetupWizardModal({
       mathsHeroWeekdays,
       mathsHeroStartClass,
       enabledModules.pyqMocks,
+      weeklySchedule,
     ],
   );
 
@@ -338,7 +382,25 @@ export function SetupWizardModal({
     setStep((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : prev));
   };
 
+  const activeWizardSubjects = useMemo(() => {
+    const eSet = new Set(selectedExams);
+    const activeSubs = TRI_EXAM_SUBJECTS.filter((sub) =>
+      TRI_EXAM_TOPICS.some((tp) => tp.subject === sub && tp.exams.some((e) => eSet.has(e))),
+    );
+    return mathsHeroEnabled ? ['Maths Hero', ...activeSubs] : [...activeSubs];
+  }, [selectedExams, mathsHeroEnabled]);
+
   const handleConfirmLock = () => {
+    if (
+      weeklySchedule.weeklyStudyMode === 'WEEKLY_TIMETABLE' &&
+      allSubjectsPaused(activeWizardSubjects, weeklySchedule.subjectWeekdays)
+    ) {
+      showKuonAlert(
+        'Pick at least one weekday',
+        'Assign at least one weekday to a subject before saving your plan.',
+      );
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
       () => undefined,
     );
@@ -362,6 +424,11 @@ export function SetupWizardModal({
       totalDays,
       startDateIso,
       selectedTopicIds: scopeMode === 'SLICE' ? selectedSliceIds : null,
+      weeklyStudyMode: weeklySchedule.weeklyStudyMode,
+      subjectWeekdays: weeklySchedule.subjectWeekdays,
+      sequentialSubjectOrder: weeklySchedule.sequentialSubjectOrder,
+      revisionWeekday: weeklySchedule.revisionWeekday,
+      enableDailyRecap: weeklySchedule.enableDailyRecap,
     });
     onClose();
   };
@@ -1041,6 +1108,14 @@ export function SetupWizardModal({
                     );
                   })}
                 </View>
+
+                <WeeklyTimetableGrid
+                  subjects={activeWizardSubjects}
+                  mathsHeroEnabled={mathsHeroEnabled}
+                  mathsHeroWeekdays={mathsHeroWeekdays}
+                  value={weeklySchedule}
+                  onChange={setWeeklySchedule}
+                />
 
                 {/* Live Plan Trust Report (Zero Silent Drops) */}
                 <View
