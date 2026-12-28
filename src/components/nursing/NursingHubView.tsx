@@ -152,9 +152,9 @@ export function NursingHubView() {
           <View>
             <View style={styles.ctaWrap}>
               <PrimaryButton
-                label="Plan Study / New Test"
+                label="New Class Test"
                 icon={<CalendarPlus size={16} strokeWidth={2.2} color={t.onFill} />}
-                onPress={() => openAddStudy()}
+                onPress={() => openAddStudy({ initialAsClassTest: true })}
               />
             </View>
             {milestones.length === 0 ? (

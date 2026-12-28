@@ -29,7 +29,13 @@ import {
   buildPointStudyPlan,
   type PlanPointItem,
 } from '../../core/studyPlanEngine';
-import { addDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+  type ActiveClassTestMode,
+} from '../../core/onboarding/onboardingGuard';
+import type { NursingSemesterNumber } from '../../seeds/nursing/incBscNursingCurriculum';
+import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
 import { computeTopicProgress, parseStringList } from '../../core/trustAudit';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
@@ -40,11 +46,18 @@ import type { StudyDate } from '../../types/schema';
 const TIME_PER_POINT_OPTIONS = [10, 15, 20, 30, 45, 60] as const;
 const DATE_PRESETS = [
   { label: 'Today', days: 0 },
-  { label: '3 days', days: 2 },
-  { label: '1 week', days: 6 },
-  { label: '2 weeks', days: 13 },
-  { label: '1 month', days: 29 },
+  { label: '3d', days: 2 },
+  { label: '7d', days: 6 },
+  { label: '14d', days: 13 },
+  { label: '20d', days: 19 },
+  { label: '30d', days: 29 },
 ] as const;
+const TEST_KIND_OPTIONS: ReadonlyArray<{ value: ActiveClassTestMode['kind']; label: string }> = [
+  { value: 'CLASS_TEST', label: 'Class Test' },
+  { value: 'SESSIONAL_1', label: 'Sessional 1' },
+  { value: 'SESSIONAL_2', label: 'Sessional 2' },
+  { value: 'PRE_SEM', label: 'Pre-Sem' },
+];
 const WEEKDAY_CHIPS = [
   { day: 1, label: 'M' },
   { day: 2, label: 'T' },
@@ -69,6 +82,7 @@ export function MicroTargetSearchModal({
   initialPickedPoints = null,
   initialStep = null,
   initialPlanName = null,
+  initialAsClassTest = false,
   onWriteOwn,
   onClose,
 }: {
@@ -79,15 +93,31 @@ export function MicroTargetSearchModal({
   initialPickedPoints?: PlanPointItem[] | null;
   initialStep?: 1 | 2 | 3 | null;
   initialPlanName?: string | null;
+  initialAsClassTest?: boolean;
   onWriteOwn?: () => void;
   onClose: () => void;
 }) {
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const workspaces = useExamStore((s) => s.workspaces);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const todayDayIndex = useExamStore((s) => s.todayDayIndex);
   const createStudyPlan = useExamStore((s) => s.createStudyPlan);
+  const createExamMilestone = useExamStore((s) => s.createExamMilestone);
+  const startNursingClassTestMode = useExamStore((s) => s.startNursingClassTestMode);
+
+  const activeWs = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0],
+    [workspaces, activeWorkspaceId],
+  );
+  const wsProfile = useMemo(
+    () => parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm),
+    [activeWs?.profile_json, activeWs?.typing_benchmark_wpm],
+  );
+  const isNursing = isNursingWorkspaceProfile(wsProfile);
+  const nursingSemester = (wsProfile.nursingSemester ?? 3) as NursingSemesterNumber;
+  const activeClassTestMode = isNursing ? wsProfile.activeClassTestMode ?? null : null;
 
   const todayIso = getLogicalStudyDate(Date.now()) as StudyDate;
 
@@ -106,6 +136,9 @@ export function MicroTargetSearchModal({
   const [studyWeekdays, setStudyWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]);
   const [minsPerPoint, setMinsPerPoint] = useState<number>(15);
   const [subjectOrder, setSubjectOrder] = useState<'MIX' | 'SEQUENTIAL'>('MIX');
+  const [asClassTest, setAsClassTest] = useState<boolean>(initialAsClassTest);
+  const [classTestKind, setClassTestKind] = useState<ActiveClassTestMode['kind']>('CLASS_TEST');
+  const [customDaysDraft, setCustomDaysDraft] = useState<string>('7');
 
   const activeTopics = useMemo(() => {
     const linked = new Set(
@@ -148,6 +181,9 @@ export function MicroTargetSearchModal({
     );
     setStudyWeekdays([1, 2, 3, 4, 5, 6, 0]);
     setMinsPerPoint(15);
+    setAsClassTest(Boolean(initialAsClassTest));
+    setClassTestKind('CLASS_TEST');
+    setCustomDaysDraft('7');
 
     if (initialPickedPoints && initialPickedPoints.length > 0) {
       const map: Record<string, PlanPointItem> = {};
@@ -355,10 +391,54 @@ export function MicroTargetSearchModal({
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     const defaultName =
       chosenSubjectsList.length === 1
-        ? `${chosenSubjectsList[0]} Plan`
-        : `${chosenSubjectsList.length || 1} Subjects Plan`;
+        ? `${chosenSubjectsList[0]} ${isNursing && asClassTest ? 'Class Test' : 'Plan'}`
+        : `${chosenSubjectsList.length || 1} Subjects ${isNursing && asClassTest ? 'Class Test' : 'Plan'}`;
+    const finalName = planName.trim() || defaultName;
+
+    if (isNursing && asClassTest) {
+      const uniqueTopicIds = Array.from(new Set(selectedPointsList.map((p) => p.topicId)));
+      const estDailyMins = Math.max(
+        60,
+        Math.min(360, Math.round(planPreview.avgMinsPerDay || 120)),
+      );
+      const launch = (switchFromActive: boolean) => {
+        const ms = createExamMilestone({
+          title: finalName,
+          kind: classTestKind,
+          examDate: targetDateIso,
+          unitTopicIds: uniqueTopicIds,
+          dailyMins: estDailyMins,
+          semester: nursingSemester,
+        });
+        startNursingClassTestMode({
+          milestoneId: ms.id,
+          title: ms.title,
+          kind: ms.kind,
+          testDate: ms.exam_date,
+          topicIds: uniqueTopicIds,
+          dailyMinutes: estDailyMins,
+          switchFromActive,
+        });
+        resetAndClose();
+      };
+
+      if (activeClassTestMode) {
+        showKuonAlert(
+          'Another test is running',
+          `"${activeClassTestMode.title}" is active. Switch to "${finalName}"?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Switch test', onPress: () => launch(true) },
+          ],
+        );
+        return;
+      }
+      launch(false);
+      return;
+    }
+
     createStudyPlan({
-      name: planName.trim() || defaultName,
+      name: finalName,
       startDateIso,
       targetDateIso,
       studyWeekdays,
@@ -760,11 +840,85 @@ export function MicroTargetSearchModal({
               ) : null}
             </View>
 
+            {isNursing ? (
+              <View style={styles.field}>
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => undefined);
+                    setAsClassTest((v) => !v);
+                  }}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: asClassTest }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 12,
+                    minHeight: 50,
+                    borderWidth: GRID.ruleThick,
+                    borderColor: asClassTest ? t.nowFill : t.controlOutline,
+                    backgroundColor: asClassTest ? t.plane : t.bg,
+                    borderRadius: RADIUS.control,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderWidth: GRID.ruleThick,
+                      borderRadius: RADIUS.control,
+                      borderColor: asClassTest ? t.nowFill : t.controlOutline,
+                      backgroundColor: asClassTest ? t.nowFill : t.bg,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {asClassTest ? <Check size={12} strokeWidth={3} color={t.onFill} /> : null}
+                  </View>
+                  <View style={styles.flex1}>
+                    <Text style={[TYPE.body, { color: t.fg, fontSize: 15 }]}>
+                      Start as Class Test (pause main plan)
+                    </Text>
+                    <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                      Keeps Today separate until the test finishes
+                    </Text>
+                  </View>
+                </Pressable>
+                {asClassTest ? (
+                  <View style={[styles.chipRow, { marginTop: 8 }]}>
+                    {TEST_KIND_OPTIONS.map((opt) => {
+                      const active = classTestKind === opt.value;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => setClassTestKind(opt.value)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: active }}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: active ? t.nowFill : t.controlOutline,
+                              backgroundColor: active ? t.nowFill : t.bg,
+                            },
+                          ]}
+                        >
+                          <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
             <View style={styles.field}>
               <Text style={[TYPE.label, { color: t.inkMuted }]}>TARGET DATE</Text>
               <View style={styles.chipRow}>
                 {DATE_PRESETS.map((p) => {
-                  const iso = addDays(todayIso, p.days);
+                  const iso = addDays(startDateIso as StudyDate, p.days);
                   const active = !showCalendar && targetDateIso === iso;
                   return (
                     <Pressable
@@ -772,6 +926,7 @@ export function MicroTargetSearchModal({
                       onPress={() => {
                         setShowCalendar(false);
                         setTargetDateIso(iso);
+                        setCustomDaysDraft(String(p.days + 1));
                       }}
                       style={[
                         styles.chip,
@@ -805,19 +960,55 @@ export function MicroTargetSearchModal({
                   </Text>
                 </Pressable>
               </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
+                <Text style={[TYPE.label, { color: t.inkMuted }]}>CUSTOM DAYS</Text>
+                <TextInput
+                  value={customDaysDraft}
+                  onChangeText={(raw) => {
+                    const digits = raw.replace(/[^0-9]/g, '');
+                    setCustomDaysDraft(digits);
+                    const n = Number(digits);
+                    if (Number.isFinite(n) && n >= 1) {
+                      const clamped = Math.max(1, Math.min(365, Math.floor(n)));
+                      setTargetDateIso(addDays(startDateIso as StudyDate, clamped - 1));
+                      setShowCalendar(false);
+                    }
+                  }}
+                  keyboardType="number-pad"
+                  returnKeyType="done"
+                  placeholder="20"
+                  placeholderTextColor={t.inkMuted}
+                  accessibilityLabel="Custom plan days"
+                  style={{
+                    minWidth: 72,
+                    minHeight: 44,
+                    paddingHorizontal: 12,
+                    borderWidth: GRID.ruleThick,
+                    borderColor: t.controlOutline,
+                    borderRadius: RADIUS.control,
+                    color: t.fg,
+                    backgroundColor: t.plane,
+                    fontFamily: FONTS.bold,
+                    fontSize: 15,
+                    textAlign: 'center',
+                  }}
+                />
+                <Text style={[TYPE.meta, { color: t.inkMuted, flex: 1 }]}>
+                  Ends {formatFriendlyDate(targetDateIso)}
+                </Text>
+              </View>
               {showCalendar ? (
                 <SimpleCalendarPicker
                   selectedDate={targetDateIso}
                   minDate={todayIso}
                   onSelectDate={(iso) => {
                     setTargetDateIso(iso);
+                    const span = Math.max(1, diffDays(startDateIso as StudyDate, iso as StudyDate) + 1);
+                    setCustomDaysDraft(String(span));
                     setShowCalendar(false);
                   }}
                 />
               ) : null}
-              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
-                Finish by {formatFriendlyDate(targetDateIso)}
-              </Text>
             </View>
 
             <View style={styles.field}>
@@ -964,7 +1155,10 @@ export function MicroTargetSearchModal({
               }}
             />
           ) : (
-            <PrimaryButton label="Create plan" onPress={handleCreate} />
+            <PrimaryButton
+              label={isNursing && asClassTest ? 'Start Class Test Mode' : 'Create plan'}
+              onPress={handleCreate}
+            />
           )}
         </View>
       </SafeAreaView>

@@ -14,6 +14,7 @@ export interface AddStudyModalParams {
   initialPickedPoints?: PlanPointItem[] | null;
   initialStep?: 1 | 2 | 3 | null;
   initialPlanName?: string | null;
+  initialAsClassTest?: boolean;
   onWriteOwn?: () => void;
 }
 

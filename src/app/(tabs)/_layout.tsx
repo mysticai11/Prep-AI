@@ -327,6 +327,7 @@ export default function TabsLayout() {
         initialPickedPoints={addStudyParams.initialPickedPoints ?? null}
         initialStep={addStudyParams.initialStep ?? null}
         initialPlanName={addStudyParams.initialPlanName ?? null}
+        initialAsClassTest={addStudyParams.initialAsClassTest ?? false}
         onWriteOwn={addStudyParams.onWriteOwn}
         onClose={closeAddStudy}
       />
