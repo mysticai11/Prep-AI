@@ -14,6 +14,16 @@ export interface TriExamEnabledModules {
   speedDrills: boolean;
 }
 
+export interface ActiveClassTestMode {
+  milestoneId: string;
+  title: string;
+  kind: 'CLASS_TEST' | 'SESSIONAL_1' | 'SESSIONAL_2' | 'PRE_SEM' | 'END_SEM';
+  testDate: string; // YYYY-MM-DD
+  startedAtDate: string; // YYYY-MM-DD (exact pause start date)
+  pausedFromDayIndex: number;
+  topicIds: string[];
+}
+
 export interface WorkspaceProfileConfig {
   goalCategory: WorkspaceGoalCategory;
   enableMocks: boolean;
@@ -31,6 +41,7 @@ export interface WorkspaceProfileConfig {
   enableNursingPyqVault?: boolean;
   enableNursingInternals?: boolean;
   enableNursingClinicalLogbook?: boolean;
+  activeClassTestMode?: ActiveClassTestMode | null;
   // Hybrid 3-exam planner & strict profile lock-in (all optional & additive)
   profileLocked?: boolean;
   lockedExamIds?: TriExamId[];
@@ -102,6 +113,45 @@ export function parseWorkspaceProfile(
         ? (rawSem as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8)
         : undefined;
     const isNursing = nursingSemester !== undefined;
+
+    const validMilestoneKind = (
+      v: unknown,
+    ): v is ActiveClassTestMode['kind'] =>
+      v === 'CLASS_TEST' ||
+      v === 'SESSIONAL_1' ||
+      v === 'SESSIONAL_2' ||
+      v === 'PRE_SEM' ||
+      v === 'END_SEM';
+    const rawCtm = parsed.activeClassTestMode;
+    const activeClassTestMode: ActiveClassTestMode | null =
+      isNursing &&
+      rawCtm &&
+      typeof rawCtm === 'object' &&
+      typeof rawCtm.milestoneId === 'string' &&
+      rawCtm.milestoneId.trim().length > 0 &&
+      typeof rawCtm.title === 'string' &&
+      rawCtm.title.trim().length > 0 &&
+      validMilestoneKind(rawCtm.kind) &&
+      typeof rawCtm.testDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(rawCtm.testDate) &&
+      typeof rawCtm.startedAtDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(rawCtm.startedAtDate) &&
+      typeof rawCtm.pausedFromDayIndex === 'number' &&
+      Number.isInteger(rawCtm.pausedFromDayIndex) &&
+      rawCtm.pausedFromDayIndex >= 1 &&
+      Array.isArray(rawCtm.topicIds)
+        ? {
+            milestoneId: rawCtm.milestoneId.trim(),
+            title: rawCtm.title.trim(),
+            kind: rawCtm.kind,
+            testDate: rawCtm.testDate,
+            startedAtDate: rawCtm.startedAtDate,
+            pausedFromDayIndex: rawCtm.pausedFromDayIndex,
+            topicIds: rawCtm.topicIds.filter(
+              (id): id is string => typeof id === 'string' && id.trim().length > 0,
+            ),
+          }
+        : null;
 
     const validExamId = (v: unknown): v is TriExamId =>
       v === 'jkbank_ba' || v === 'jkssb_ja' || v === 'jkpsi';
@@ -243,6 +293,7 @@ export function parseWorkspaceProfile(
               typeof parsed.enableNursingClinicalLogbook === 'boolean'
                 ? parsed.enableNursingClinicalLogbook
                 : true,
+            ...(activeClassTestMode ? { activeClassTestMode } : {}),
           }
         : {}),
     };
