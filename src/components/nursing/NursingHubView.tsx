@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarPlus, Check, SlidersHorizontal, Trash2 } from 'lucide-react-native';
+import { router } from 'expo-router';
 import { OutlineButton, PrimaryButton, Segmented, Sheet } from '../primitives';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { ClinicalLogbookView } from './ClinicalLogbookView';
+import { FinishClassTestSheet } from './FinishClassTestSheet';
 import { InternalsSgpaView } from './InternalsSgpaView';
 import { Sem3PyqVaultView } from './Sem3PyqVaultView';
 import { useModalHostStore } from '../../stores/useModalHostStore';
@@ -34,7 +36,7 @@ export function NursingHubView() {
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const examMilestones = useExamStore((s) => s.examMilestones);
   const deleteExamMilestone = useExamStore((s) => s.deleteExamMilestone);
-  const spreadMilestoneToPlan = useExamStore((s) => s.spreadMilestoneToPlan);
+  const startNursingClassTestMode = useExamStore((s) => s.startNursingClassTestMode);
   const updateWorkspaceProfile = useExamStore((s) => s.updateWorkspaceProfile);
 
   const ws = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
@@ -61,6 +63,8 @@ export function NursingHubView() {
   const [activeTab, setActiveTab] = useState<HubTab>('TESTS');
   const openAddStudy = useModalHostStore((s) => s.openAddStudy);
   const [showModulesSheet, setShowModulesSheet] = useState(false);
+  const [showFinishTestSheet, setShowFinishTestSheet] = useState(false);
+  const activeClassTestMode = profile.activeClassTestMode ?? null;
 
   const effectiveTab = tabOptions.some((o) => o.value === activeTab)
     ? activeTab
@@ -165,11 +169,43 @@ export function NursingHubView() {
                 const unitIds = parseStringList(m.unit_topic_ids_json);
                 const prog = computeMilestoneProgress(unitIds, topicRefs);
                 const daysLeft = diffDays(todayIso as StudyDate, m.exam_date as StudyDate);
+                const isActive = activeClassTestMode?.milestoneId === m.id;
+                const launchTest = (switchFromActive: boolean) => {
+                  const res = startNursingClassTestMode({
+                    milestoneId: m.id,
+                    title: m.title,
+                    kind: m.kind,
+                    testDate: m.exam_date,
+                    topicIds: unitIds,
+                    dailyMinutes: m.daily_mins,
+                    switchFromActive,
+                  });
+                  showKuonAlert(
+                    'Class Test Mode started',
+                    res.warning
+                      ? `${res.warning} Main plan is paused.`
+                      : `Added ${res.addedBlocks} focused blocks. Main plan is paused until you resume.`,
+                    [
+                      { text: 'Stay here', style: 'cancel' },
+                      { text: 'Open Today', onPress: () => router.navigate('/') },
+                    ],
+                  );
+                };
                 return (
-                  <View key={m.id} style={[styles.msRow, { borderBottomColor: t.hairline }]}>
+                  <View
+                    key={m.id}
+                    style={[
+                      styles.msRow,
+                      {
+                        borderBottomColor: t.hairline,
+                        backgroundColor: isActive ? t.plane : t.bg,
+                      },
+                    ]}
+                  >
                     <View style={styles.msTop}>
                       <View style={styles.flex1}>
-                        <Text style={[TYPE.label, { color: daysLeft <= 3 ? t.nowText : t.actionText }]}>
+                        <Text style={[TYPE.label, { color: isActive || daysLeft <= 3 ? t.nowText : t.actionText }]}>
+                          {isActive ? 'ACTIVE · ' : ''}
                           {MILESTONE_KIND_LABELS[m.kind]} · {daysLeft >= 0 ? `D−${daysLeft}` : 'PAST'} · {m.exam_date}
                         </Text>
                         <Text style={[TYPE.title, { color: t.fg, marginTop: 2 }]}>{m.title}</Text>
@@ -177,35 +213,64 @@ export function NursingHubView() {
                           {prog.doneUnits}/{prog.totalUnits} units done · {prog.readinessPct}% ready · {prog.remainingHours}h left
                         </Text>
                       </View>
-                      <Pressable
-                        onPress={() =>
-                          showKuonAlert('Delete test?', `Remove "${m.title}"?`, [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: 'Delete',
-                              style: 'destructive',
-                              onPress: () => deleteExamMilestone(m.id),
-                            },
-                          ])
-                        }
-                        hitSlop={8}
-                        style={styles.trashBtn}
-                      >
-                        <Trash2 size={17} strokeWidth={2} color={t.nowText} />
-                      </Pressable>
+                      {!isActive ? (
+                        <Pressable
+                          onPress={() =>
+                            showKuonAlert('Delete test?', `Remove "${m.title}"?`, [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Delete',
+                                style: 'destructive',
+                                onPress: () => deleteExamMilestone(m.id),
+                              },
+                            ])
+                          }
+                          hitSlop={8}
+                          accessibilityLabel={`Delete ${m.title}`}
+                          style={styles.trashBtn}
+                        >
+                          <Trash2 size={17} strokeWidth={2} color={t.nowText} />
+                        </Pressable>
+                      ) : null}
                     </View>
-                    <OutlineButton
-                      label="Spread into Plan"
-                      height={42}
-                      variant="action"
-                      onPress={() => {
-                        const res = spreadMilestoneToPlan(m.id);
-                        showKuonAlert(
-                          'Scheduled',
-                          `Added ${res.addedBlocks} focused blocks (${res.paceStatus.replace('_', ' ')}).`,
-                        );
-                      }}
-                    />
+                    {isActive ? (
+                      <PrimaryButton
+                        label="Resume main plan"
+                        onPress={() => setShowFinishTestSheet(true)}
+                      />
+                    ) : (
+                      <View style={{ gap: 4 }}>
+                        <OutlineButton
+                          label="Start Class Test Mode"
+                          height={44}
+                          variant="action"
+                          onPress={() => {
+                            if (activeClassTestMode && activeClassTestMode.milestoneId !== m.id) {
+                              showKuonAlert(
+                                'Another test is running',
+                                `"${activeClassTestMode.title}" is active. Finish it first or switch to "${m.title}"?`,
+                                [
+                                  { text: 'Cancel', style: 'cancel' },
+                                  {
+                                    text: 'Finish current',
+                                    onPress: () => setShowFinishTestSheet(true),
+                                  },
+                                  {
+                                    text: 'Switch test',
+                                    onPress: () => launchTest(true),
+                                  },
+                                ],
+                              );
+                            } else {
+                              launchTest(false);
+                            }
+                          }}
+                        />
+                        <Text style={[TYPE.meta, { color: t.inkMuted }]}>
+                          Pauses your main plan until the test is done
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 );
               })
@@ -219,6 +284,12 @@ export function NursingHubView() {
           <ClinicalLogbookView semester={semester} />
         )}
       </ScrollView>
+
+      <FinishClassTestSheet
+        visible={showFinishTestSheet}
+        activeMode={activeClassTestMode}
+        onClose={() => setShowFinishTestSheet(false)}
+      />
 
       <Sheet
         visible={showModulesSheet}
