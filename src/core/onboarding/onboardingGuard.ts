@@ -3,7 +3,26 @@ import type { PhaseBreakdown, SyllabusDepth } from './durationRecommender';
 
 export type WorkspaceGoalCategory = 'COMPETITIVE' | 'SEMESTER' | 'TECH_SKILL' | 'CUSTOM';
 
-export type TriExamId = 'jkbank_ba' | 'jkssb_ja' | 'jkpsi';
+export type TriExamId = 'jkbank_ba' | 'jkssb_ja' | 'jkpsi' | 'jkp_constable';
+export type QuadExamId = TriExamId;
+
+export type PersonalRole = 'his_competitive' | 'her_nursing';
+
+export interface PersonalProfileExtras {
+  personalRole?: PersonalRole;
+  displayName?: string;
+  // His mode: lecture subjects & small-batch self-study
+  lectureSubjects?: string[];
+  mathsHeroLabel?: string;
+  reasoningCourseLabel?: string;
+  activeBatchTopicIds?: string[] | null;
+  activeBatchTargetDays?: number | null;
+  activeBatchStartedAt?: string | null; // YYYY-MM-DD
+  // Her mode: travel/vacation pause
+  vacationPaused?: boolean;
+  vacationPausedAt?: string | null; // YYYY-MM-DD
+  semesterExamDate?: string | null; // YYYY-MM-DD
+}
 
 export type WeeklyStudyMode = 'WEEKLY_TIMETABLE' | 'SEQUENTIAL_SUBJECT' | 'ALL_DAILY';
 
@@ -24,7 +43,7 @@ export interface ActiveClassTestMode {
   topicIds: string[];
 }
 
-export interface WorkspaceProfileConfig {
+export interface WorkspaceProfileConfig extends PersonalProfileExtras {
   goalCategory: WorkspaceGoalCategory;
   enableMocks: boolean;
   enableSpeedDrills: boolean;
@@ -154,7 +173,7 @@ export function parseWorkspaceProfile(
         : null;
 
     const validExamId = (v: unknown): v is TriExamId =>
-      v === 'jkbank_ba' || v === 'jkssb_ja' || v === 'jkpsi';
+      v === 'jkbank_ba' || v === 'jkssb_ja' || v === 'jkpsi' || v === 'jkp_constable';
     const lockedExamIds = Array.isArray(parsed.lockedExamIds)
       ? parsed.lockedExamIds.filter(validExamId)
       : undefined;
@@ -221,6 +240,61 @@ export function parseWorkspaceProfile(
         : undefined;
     const enableDailyRecap =
       typeof parsed.enableDailyRecap === 'boolean' ? parsed.enableDailyRecap : undefined;
+    const personalRole: PersonalRole | undefined =
+      parsed.personalRole === 'his_competitive' || parsed.personalRole === 'her_nursing'
+        ? parsed.personalRole
+        : undefined;
+    const displayName =
+      typeof parsed.displayName === 'string' && parsed.displayName.trim().length > 0
+        ? parsed.displayName.trim()
+        : undefined;
+    const lectureSubjects = Array.isArray(parsed.lectureSubjects)
+      ? parsed.lectureSubjects.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      : undefined;
+    const mathsHeroLabel =
+      typeof parsed.mathsHeroLabel === 'string' && parsed.mathsHeroLabel.trim().length > 0
+        ? parsed.mathsHeroLabel.trim()
+        : undefined;
+    const reasoningCourseLabel =
+      typeof parsed.reasoningCourseLabel === 'string' && parsed.reasoningCourseLabel.trim().length > 0
+        ? parsed.reasoningCourseLabel.trim()
+        : undefined;
+    const activeBatchTopicIds =
+      parsed.activeBatchTopicIds === null
+        ? null
+        : Array.isArray(parsed.activeBatchTopicIds)
+          ? parsed.activeBatchTopicIds.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+          : undefined;
+    const activeBatchTargetDays =
+      parsed.activeBatchTargetDays === null
+        ? null
+        : typeof parsed.activeBatchTargetDays === 'number' &&
+            Number.isFinite(parsed.activeBatchTargetDays)
+          ? Math.max(1, Math.min(365, Math.round(parsed.activeBatchTargetDays)))
+          : undefined;
+    const activeBatchStartedAt =
+      parsed.activeBatchStartedAt === null
+        ? null
+        : typeof parsed.activeBatchStartedAt === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(parsed.activeBatchStartedAt)
+          ? parsed.activeBatchStartedAt
+          : undefined;
+    const vacationPaused =
+      typeof parsed.vacationPaused === 'boolean' ? parsed.vacationPaused : undefined;
+    const vacationPausedAt =
+      parsed.vacationPausedAt === null
+        ? null
+        : typeof parsed.vacationPausedAt === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(parsed.vacationPausedAt)
+          ? parsed.vacationPausedAt
+          : undefined;
+    const semesterExamDate =
+      parsed.semesterExamDate === null
+        ? null
+        : typeof parsed.semesterExamDate === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(parsed.semesterExamDate)
+          ? parsed.semesterExamDate
+          : undefined;
 
     return {
       goalCategory,
@@ -274,6 +348,17 @@ export function parseWorkspaceProfile(
         : {}),
       ...(revisionWeekday !== undefined ? { revisionWeekday } : {}),
       ...(enableDailyRecap !== undefined ? { enableDailyRecap } : {}),
+      ...(personalRole ? { personalRole } : {}),
+      ...(displayName ? { displayName } : {}),
+      ...(lectureSubjects && lectureSubjects.length > 0 ? { lectureSubjects } : {}),
+      ...(mathsHeroLabel ? { mathsHeroLabel } : {}),
+      ...(reasoningCourseLabel ? { reasoningCourseLabel } : {}),
+      ...(activeBatchTopicIds !== undefined ? { activeBatchTopicIds } : {}),
+      ...(activeBatchTargetDays !== undefined ? { activeBatchTargetDays } : {}),
+      ...(activeBatchStartedAt !== undefined ? { activeBatchStartedAt } : {}),
+      ...(vacationPaused !== undefined ? { vacationPaused } : {}),
+      ...(vacationPausedAt !== undefined ? { vacationPausedAt } : {}),
+      ...(semesterExamDate !== undefined ? { semesterExamDate } : {}),
       ...(isNursing
         ? {
             nursingSemester,

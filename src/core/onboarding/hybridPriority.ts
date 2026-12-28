@@ -3,7 +3,12 @@ import { diffDays } from '../time/studyDate';
 import type { StudyDate } from '../../types/schema';
 import type { TriExamId } from './onboardingGuard';
 
-export const DEFAULT_EXAM_ORDER: readonly TriExamId[] = ['jkbank_ba', 'jkssb_ja', 'jkpsi'];
+export const DEFAULT_EXAM_ORDER: readonly TriExamId[] = [
+  'jkbank_ba',
+  'jkssb_ja',
+  'jkpsi',
+  'jkp_constable',
+];
 export const DEFAULT_MATHS_HERO_WEEKDAYS: readonly number[] = [1, 2, 4, 5]; // Editable placeholder: Mon/Tue/Thu/Fri
 export const MATHS_HERO_TOTAL_CLASSES = 83;
 
@@ -44,6 +49,7 @@ export function computeHybridExamWeights(params: {
     jkbank_ba: 0,
     jkssb_ja: 0,
     jkpsi: 0,
+    jkp_constable: 0,
   };
 
   if (uniqueIds.length === 0) {
@@ -122,10 +128,14 @@ export function computeHybridExamWeights(params: {
     if (nearestDays !== null && nearestDays <= 14) rawWeights = [1.0, 0.0];
     else if (nearestDays !== null && nearestDays <= 21) rawWeights = [0.85, 0.15];
     else rawWeights = [0.7, 0.3];
-  } else {
+  } else if (n === 3) {
     if (nearestDays !== null && nearestDays <= 14) rawWeights = [1.0, 0.0, 0.0];
     else if (nearestDays !== null && nearestDays <= 21) rawWeights = [0.85, 0.1, 0.05];
     else rawWeights = [0.6, 0.25, 0.15];
+  } else {
+    if (nearestDays !== null && nearestDays <= 14) rawWeights = [1.0, 0.0, 0.0, 0.0];
+    else if (nearestDays !== null && nearestDays <= 21) rawWeights = [0.85, 0.07, 0.05, 0.03];
+    else rawWeights = [0.5, 0.25, 0.15, 0.1];
   }
 
   const active: WeightedExamEntry[] = effectivePool.map((item, idx) => {
@@ -149,7 +159,8 @@ export const JKP_SI_ADV_MATHS_DELTA_IDS: ReadonlySet<string> = new Set([
   'tri_si_adv_algebra_surds',
   'tri_si_adv_geom_triangles',
   'tri_si_adv_geom_circles',
-  'tri_si_adv_mensuration',
+  'tri_si_adv_mensuration_2d',
+  'tri_si_adv_mensuration_3d',
   'tri_si_adv_trig_heights',
   'tri_si_adv_stats_sd',
 ]);

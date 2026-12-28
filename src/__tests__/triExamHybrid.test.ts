@@ -128,11 +128,11 @@ describe('triExamHybrid', () => {
       // Every scheduled topic appears at most once
       expect(new Set(res.scheduledTopicIds).size).toBe(res.scheduledTopicIds.length);
       // Duplicate Banking/JA/SI Arithmetic topics suppressed by Maths Hero
-      expect(res.suppressedMathsHeroCount).toBe(20);
+      expect(res.suppressedMathsHeroCount).toBe(22);
       // Sequential Maths Hero classes scheduled
       expect(res.mathsHeroClassesScheduled).toBeGreaterThan(0);
-      // All 6 JKP SI Advance Maths delta units remain eligible/scheduled
-      expect(JKP_SI_ADV_MATHS_DELTA_IDS.size).toBe(6);
+      // All 7 JKP SI Advance Maths delta units remain eligible/scheduled
+      expect(JKP_SI_ADV_MATHS_DELTA_IDS.size).toBe(7);
       for (const id of JKP_SI_ADV_MATHS_DELTA_IDS) {
         expect(res.scheduledTopicIds).toContain(id);
       }
@@ -202,11 +202,11 @@ describe('triExamHybrid', () => {
   });
 
   describe('triExamSeed & profile parsing integrity', () => {
-    it('ensures 78 atomic single-chapter topics (zero Franken-bundles) with valid metadata and LEGACY_TRI_TOPIC_MAP', () => {
-      expect(TRI_EXAM_TOPICS).toHaveLength(78);
+    it('ensures 98 atomic single-chapter topics (zero Franken-bundles) with valid metadata, recommendedMins, jkp_constable, and LEGACY_TRI_TOPIC_MAP', () => {
+      expect(TRI_EXAM_TOPICS).toHaveLength(98);
       const idSet = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
-      expect(idSet.size).toBe(78);
-      // Zero legacy bundled Franken-topic IDs remain (except unchanged 1:1 ID tri_si_adv_mensuration)
+      expect(idSet.size).toBe(98);
+      // Zero legacy bundled Franken-topic IDs remain
       for (const legacyId of Object.keys(LEGACY_TRI_TOPIC_MAP)) {
         const targets = LEGACY_TRI_TOPIC_MAP[legacyId];
         expect(targets.length).toBeGreaterThan(0);
@@ -220,6 +220,8 @@ describe('triExamHybrid', () => {
       for (const tp of TRI_EXAM_TOPICS) {
         expect(tp.subtopics.length).toBeGreaterThan(0);
         expect(tp.exams.length).toBeGreaterThan(0);
+        expect(tp.recommendedMins).toBeGreaterThanOrEqual(25);
+        expect(tp.recommendedMins).toBeLessThanOrEqual(60);
         expect(tp.beyondSyllabusNote.trim().length).toBeGreaterThan(0);
         expect(tp.sourceLabel.trim().length).toBeGreaterThan(0);
         if (tp.subject === 'Quant & Maths') {
@@ -227,8 +229,11 @@ describe('triExamHybrid', () => {
         }
       }
       const advUnits = TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus === 'BEYOND_MH');
-      expect(advUnits).toHaveLength(6);
-      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(58);
+      expect(advUnits).toHaveLength(7);
+      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(76);
+      expect(TRI_EXAM_TOPICS.some((tp) => tp.exams.includes('jkp_constable'))).toBe(true);
+      expect(TRI_EXAM_TOPICS.some((tp) => tp.id === 'tri_g_rti')).toBe(true);
+      expect(TRI_EXAM_TOPICS.some((tp) => tp.id === 'tri_g_indus_water')).toBe(true);
     });
 
     it('parses and preserves profileLocked and tri-exam config safely', () => {
