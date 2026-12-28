@@ -246,7 +246,7 @@ export function parseWorkspaceProfile(
         : [],
       totalPlannedDays:
         typeof parsed.totalPlannedDays === 'number' && Number.isFinite(parsed.totalPlannedDays)
-          ? Math.max(7, Math.min(365, Math.round(parsed.totalPlannedDays)))
+          ? Math.max(1, Math.min(365, Math.round(parsed.totalPlannedDays)))
           : base.totalPlannedDays,
       depth,
       phases: parsed.phases,

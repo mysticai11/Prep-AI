@@ -362,6 +362,19 @@ export default function TodayScreen() {
     [activeWorkspaceId, workspaces, workspaceTopics],
   );
 
+  const planCompleteEarly = useMemo(() => {
+    if (activeClassTestMode) return false;
+    const wsBlks = studyBlocks.filter((b) => b.workspace_id === activeWorkspaceId);
+    const hasDone = wsBlks.some((b) => b.status === 'DONE');
+    const pendingStudy = wsBlks.some(
+      (b) => b.status === 'PENDING' && (b.block_kind ?? 'STUDY') === 'STUDY',
+    );
+    const hasUnfinishedTopics = pickableTopics.some(
+      (tp) => !computeTopicProgress(tp).isStrictlyDone,
+    );
+    return hasDone && !pendingStudy && hasUnfinishedTopics;
+  }, [activeClassTestMode, studyBlocks, activeWorkspaceId, pickableTopics]);
+
   const handleToggleDone = (blockId: string, _rowRect?: MeasuredRect) => {
     const blk = dayBlocks.find((b) => b.id === blockId);
     if (!blk) return;
@@ -875,6 +888,28 @@ export default function TodayScreen() {
 
       {/* Main Timetable Feed */}
       <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        {planCompleteEarly ? (
+          <View
+            style={{
+              marginHorizontal: GRID.outerMargin,
+              marginTop: 12,
+              padding: 14,
+              backgroundColor: t.plane,
+              borderWidth: GRID.ruleThick,
+              borderColor: t.actionFill,
+              gap: 8,
+            }}
+          >
+            <Text style={[TYPE.label, { color: t.actionText }]}>PLAN COMPLETE EARLY</Text>
+            <Text style={[TYPE.body, { color: t.fg }]}>
+              All scheduled chapters are done. Ready for the next set?
+            </Text>
+            <PrimaryButton
+              label="Plan next chapters"
+              onPress={() => openAddStudy({ initialStep: 2 })}
+            />
+          </View>
+        ) : null}
         {dayBlocks.length === 0 ? (
           isNursingWorkspaceProfile(parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm)) ? (
             <View style={styles.emptyWrap}>

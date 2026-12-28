@@ -716,6 +716,37 @@ export default function PlanScreen() {
         {planViewMode === 'WEEK' ? <WeeklyReviewCard review={weeklyReview} /> : null}
 
         {!activeClassTestMode &&
+        (() => {
+          const allWs = studyBlocks.filter((b) => b.workspace_id === activeWorkspaceId);
+          const hasDone = allWs.some((b) => b.status === 'DONE');
+          const hasPendingStudy = allWs.some(
+            (b) => b.status === 'PENDING' && (b.block_kind ?? 'STUDY') === 'STUDY',
+          );
+          const hasMoreTopics = audit.doneTopics < audit.totalTopics;
+          if (!hasDone || hasPendingStudy || !hasMoreTopics) return null;
+          return (
+            <View
+              style={{
+                padding: 12,
+                backgroundColor: t.plane,
+                borderWidth: GRID.ruleThick,
+                borderColor: t.actionFill,
+                gap: 8,
+              }}
+            >
+              <Text style={[TYPE.label, { color: t.actionText }]}>PLAN COMPLETE EARLY</Text>
+              <Text style={[TYPE.meta, { color: t.fg }]}>
+                All scheduled chapters are done. Pick your next batch whenever you are ready.
+              </Text>
+              <PrimaryButton
+                label="Plan next chapters"
+                onPress={() => openAddStudy({ initialStep: 2 })}
+              />
+            </View>
+          );
+        })()}
+
+        {!activeClassTestMode &&
         prevWeekNum >= 1 &&
         prevWeekUnfinished.length > 0 &&
         dismissedCarryWeek !== prevWeekNum ? (

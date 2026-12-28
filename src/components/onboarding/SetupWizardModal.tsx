@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -61,12 +62,12 @@ import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 import type { StudyDate } from '../../types/schema';
 
 const EXAM_LIST: readonly TriExamId[] = ['jkbank_ba', 'jkssb_ja', 'jkpsi'];
 const DAILY_MINS_CHIPS = [120, 180, 240, 360, 480] as const;
-const HORIZON_CHIPS = [30, 60, 90, 120, 180] as const;
+const HORIZON_CHIPS = [7, 14, 20, 30, 60, 90] as const;
 const DAYS_PER_WEEK_OPTIONS: ReadonlyArray<{ value: '5' | '6' | '7'; label: string }> = [
   { value: '5', label: '5D / WK' },
   { value: '6', label: '6D / WK' },
@@ -141,6 +142,7 @@ export function SetupWizardModal({
   const [dailyMinutes, setDailyMinutes] = useState(240);
   const [studyDaysPerWeek, setStudyDaysPerWeek] = useState<5 | 6 | 7>(6);
   const [totalDays, setTotalDays] = useState(90);
+  const [customDaysDraft, setCustomDaysDraft] = useState('90');
   const [startDateIso, setStartDateIso] = useState<string>(todayIso);
   const [showStartCal, setShowStartCal] = useState(false);
   const [weeklySchedule, setWeeklySchedule] = useState<WeeklyTimetableValue>(() => ({
@@ -203,6 +205,7 @@ export function SetupWizardModal({
       setDailyMinutes(p.dailyMinutes);
       setStudyDaysPerWeek(p.studyDaysPerWeek);
       setTotalDays(p.totalPlannedDays);
+      setCustomDaysDraft(String(p.totalPlannedDays));
       setStartDateIso(
         existingHybridWs.start_date && /^\d{4}-\d{2}-\d{2}$/.test(existingHybridWs.start_date)
           ? existingHybridWs.start_date
@@ -1091,7 +1094,10 @@ export function SetupWizardModal({
                     return (
                       <Pressable
                         key={d}
-                        onPress={() => setTotalDays(d)}
+                        onPress={() => {
+                          setTotalDays(d);
+                          setCustomDaysDraft(String(d));
+                        }}
                         accessibilityRole="button"
                         style={[
                           styles.chip,
@@ -1102,11 +1108,46 @@ export function SetupWizardModal({
                         ]}
                       >
                         <Text style={[TYPE.label, { color: active ? t.onFill : t.fg }]}>
-                          {d} DAYS
+                          {d}D
                         </Text>
                       </Pressable>
                     );
                   })}
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Text style={[TYPE.label, { color: t.inkMuted }]}>CUSTOM DAYS</Text>
+                  <TextInput
+                    value={customDaysDraft}
+                    onChangeText={(raw) => {
+                      const digits = raw.replace(/[^0-9]/g, '');
+                      setCustomDaysDraft(digits);
+                      const n = Number(digits);
+                      if (Number.isFinite(n) && n >= 1) {
+                        setTotalDays(Math.max(1, Math.min(365, Math.floor(n))));
+                      }
+                    }}
+                    keyboardType="number-pad"
+                    returnKeyType="done"
+                    placeholder="20"
+                    placeholderTextColor={t.inkMuted}
+                    accessibilityLabel="Custom plan days"
+                    style={{
+                      minWidth: 74,
+                      minHeight: 44,
+                      paddingHorizontal: 12,
+                      borderWidth: GRID.ruleThick,
+                      borderColor: t.controlOutline,
+                      borderRadius: RADIUS.control,
+                      color: t.fg,
+                      backgroundColor: t.plane,
+                      fontFamily: FONTS.bold,
+                      fontSize: 15,
+                      textAlign: 'center',
+                    }}
+                  />
+                  <Text style={[TYPE.meta, { color: t.inkMuted, flex: 1 }]}>
+                    Ends {formatFriendlyDate(addDays(startDateIso as StudyDate, Math.max(0, totalDays - 1)))}
+                  </Text>
                 </View>
 
                 <WeeklyTimetableGrid

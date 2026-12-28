@@ -1126,7 +1126,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const workspaceId = `ws_${slug}_${now}`;
     const subjectNames = payload.subjects.map((sub) => sub.name.trim()).filter(Boolean);
     const safeSubjects = subjectNames.length > 0 ? subjectNames : ['General'];
-    const safeDays = Math.max(7, Math.min(365, Math.round(payload.totalDays)));
+    const safeDays = Math.max(1, Math.min(365, Math.round(payload.totalDays)));
     const examDate =
       payload.examDateIso && /^\d{4}-\d{2}-\d{2}$/.test(payload.examDateIso)
         ? payload.examDateIso
@@ -1300,7 +1300,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
     const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
     const startDay = Math.max(1, s.todayDayIndex);
-    const safeDays = Math.max(7, Math.min(365, Math.round(totalDays)));
+    const safeDays = Math.max(1, Math.min(365, Math.round(totalDays)));
     const compiled = compileIntelligentPlan({
       workspaceId: ws.id,
       topics: activeTopics,
@@ -1345,7 +1345,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const todayIso = getLogicalStudyDate(Date.now());
     const now = Date.now();
     const lockedExamIds = Array.from(new Set(payload.lockedExamIds));
-    const safeDays = Math.max(7, Math.min(365, Math.round(payload.totalDays)));
+    const safeDays = Math.max(1, Math.min(365, Math.round(payload.totalDays)));
     const existingWs = s.workspaces.find((w) => w.id === workspaceId);
     const examSet = new Set(lockedExamIds);
 
