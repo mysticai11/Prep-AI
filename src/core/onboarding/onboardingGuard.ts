@@ -8,6 +8,33 @@ export type QuadExamId = TriExamId;
 
 export type PersonalRole = 'his_competitive' | 'her_nursing';
 
+export type TopicSizeTier = 'S' | 'M' | 'L' | 'HABIT';
+export type TopicStudyStage = 'UNTOUCHED' | 'IN_PROGRESS' | 'LEARNED' | 'HABIT_ACTIVE';
+export type ClassTestMainPlanBehavior = 'PAUSE' | 'HALF';
+
+export interface TopicLivingState {
+  sizeTier: TopicSizeTier;
+  stage: TopicStudyStage;
+  sessionsLogged: number;
+  minutesLogged: number;
+  practiceSetsDone: number;
+  lastStudiedDate: string | null; // YYYY-MM-DD
+  learnedDate: string | null; // YYYY-MM-DD
+  revisionCount: number;
+  nextRevisionDate: string | null; // YYYY-MM-DD
+  isWeak?: boolean;
+  pinnedUpNext?: boolean;
+}
+
+export interface ManualDayItem {
+  id: string;
+  topicId?: string;
+  title: string;
+  subject: string;
+  plannedMins: number;
+  done?: boolean;
+}
+
 export interface PersonalProfileExtras {
   personalRole?: PersonalRole;
   displayName?: string;
@@ -18,10 +45,16 @@ export interface PersonalProfileExtras {
   activeBatchTopicIds?: string[] | null;
   activeBatchTargetDays?: number | null;
   activeBatchStartedAt?: string | null; // YYYY-MM-DD
-  // Her mode: travel/vacation pause
+  // Her mode: travel/vacation pause & per-subject datesheets
   vacationPaused?: boolean;
   vacationPausedAt?: string | null; // YYYY-MM-DD
   semesterExamDate?: string | null; // YYYY-MM-DD
+  nursingSubjectExamDates?: Record<string, string | null>;
+  // Living planner (additive, zero SQLite schema migration)
+  topicStates?: Record<string, TopicLivingState>;
+  manualDayOverrides?: Record<string, ManualDayItem[]>;
+  lightDayDate?: string | null; // YYYY-MM-DD
+  todaySwappedOut?: { dateIso: string; topicIds: string[] } | null;
 }
 
 export type WeeklyStudyMode = 'WEEKLY_TIMETABLE' | 'SEQUENTIAL_SUBJECT' | 'ALL_DAILY';
@@ -41,6 +74,7 @@ export interface ActiveClassTestMode {
   startedAtDate: string; // YYYY-MM-DD (exact pause start date)
   pausedFromDayIndex: number;
   topicIds: string[];
+  mainPlanBehavior?: ClassTestMainPlanBehavior;
 }
 
 export interface WorkspaceProfileConfig extends PersonalProfileExtras {
@@ -169,6 +203,9 @@ export function parseWorkspaceProfile(
             topicIds: rawCtm.topicIds.filter(
               (id): id is string => typeof id === 'string' && id.trim().length > 0,
             ),
+            ...(rawCtm.mainPlanBehavior === 'HALF' || rawCtm.mainPlanBehavior === 'PAUSE'
+              ? { mainPlanBehavior: rawCtm.mainPlanBehavior }
+              : {}),
           }
         : null;
 
@@ -295,6 +332,109 @@ export function parseWorkspaceProfile(
             /^\d{4}-\d{2}-\d{2}$/.test(parsed.semesterExamDate)
           ? parsed.semesterExamDate
           : undefined;
+    const isIso = (v: unknown): v is string =>
+      typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const validSizeTier = (v: unknown): v is TopicSizeTier =>
+      v === 'S' || v === 'M' || v === 'L' || v === 'HABIT';
+    const validStage = (v: unknown): v is TopicStudyStage =>
+      v === 'UNTOUCHED' || v === 'IN_PROGRESS' || v === 'LEARNED' || v === 'HABIT_ACTIVE';
+    const topicStates =
+      parsed.topicStates && typeof parsed.topicStates === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.topicStates)
+              .filter(([, st]) => st && typeof st === 'object' && validSizeTier((st as TopicLivingState).sizeTier))
+              .map(([k, stRaw]) => {
+                const st = stRaw as Partial<TopicLivingState>;
+                const clean: TopicLivingState = {
+                  sizeTier: validSizeTier(st.sizeTier) ? st.sizeTier : 'S',
+                  stage: validStage(st.stage) ? st.stage : 'UNTOUCHED',
+                  sessionsLogged:
+                    typeof st.sessionsLogged === 'number' && Number.isFinite(st.sessionsLogged)
+                      ? Math.max(0, Math.round(st.sessionsLogged))
+                      : 0,
+                  minutesLogged:
+                    typeof st.minutesLogged === 'number' && Number.isFinite(st.minutesLogged)
+                      ? Math.max(0, Math.round(st.minutesLogged))
+                      : 0,
+                  practiceSetsDone:
+                    typeof st.practiceSetsDone === 'number' && Number.isFinite(st.practiceSetsDone)
+                      ? Math.max(0, Math.round(st.practiceSetsDone))
+                      : 0,
+                  lastStudiedDate: isIso(st.lastStudiedDate) ? st.lastStudiedDate : null,
+                  learnedDate: isIso(st.learnedDate) ? st.learnedDate : null,
+                  revisionCount:
+                    typeof st.revisionCount === 'number' && Number.isFinite(st.revisionCount)
+                      ? Math.max(0, Math.round(st.revisionCount))
+                      : 0,
+                  nextRevisionDate: isIso(st.nextRevisionDate) ? st.nextRevisionDate : null,
+                  ...(typeof st.isWeak === 'boolean' ? { isWeak: st.isWeak } : {}),
+                  ...(typeof st.pinnedUpNext === 'boolean' ? { pinnedUpNext: st.pinnedUpNext } : {}),
+                };
+                return [k, clean];
+              }),
+          )
+        : undefined;
+    const manualDayOverrides =
+      parsed.manualDayOverrides && typeof parsed.manualDayOverrides === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.manualDayOverrides)
+              .filter(([d, items]) => isIso(d) && Array.isArray(items))
+              .map(([d, items]) => [
+                d,
+                (items as unknown[])
+                  .filter(
+                    (it): it is ManualDayItem =>
+                      Boolean(it) &&
+                      typeof it === 'object' &&
+                      typeof (it as ManualDayItem).id === 'string' &&
+                      typeof (it as ManualDayItem).title === 'string' &&
+                      (it as ManualDayItem).title.trim().length > 0,
+                  )
+                  .map((it) => ({
+                    id: it.id,
+                    ...(typeof it.topicId === 'string' && it.topicId.trim().length > 0
+                      ? { topicId: it.topicId.trim() }
+                      : {}),
+                    title: it.title.trim(),
+                    subject: typeof it.subject === 'string' && it.subject.trim().length > 0 ? it.subject.trim() : 'General',
+                    plannedMins:
+                      typeof it.plannedMins === 'number' && Number.isFinite(it.plannedMins)
+                        ? Math.max(5, Math.min(300, Math.round(it.plannedMins)))
+                        : 45,
+                    ...(typeof it.done === 'boolean' ? { done: it.done } : {}),
+                  })),
+              ]),
+          )
+        : undefined;
+    const nursingSubjectExamDates =
+      parsed.nursingSubjectExamDates && typeof parsed.nursingSubjectExamDates === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.nursingSubjectExamDates).filter(
+              ([k, v]) => k.trim().length > 0 && (v === null || isIso(v)),
+            ),
+          )
+        : undefined;
+    const lightDayDate =
+      parsed.lightDayDate === null
+        ? null
+        : isIso(parsed.lightDayDate)
+          ? parsed.lightDayDate
+          : undefined;
+    const rawSwap = parsed.todaySwappedOut;
+    const todaySwappedOut =
+      rawSwap === null
+        ? null
+        : rawSwap &&
+            typeof rawSwap === 'object' &&
+            isIso(rawSwap.dateIso) &&
+            Array.isArray(rawSwap.topicIds)
+          ? {
+              dateIso: rawSwap.dateIso,
+              topicIds: rawSwap.topicIds.filter(
+                (id): id is string => typeof id === 'string' && id.trim().length > 0,
+              ),
+            }
+          : undefined;
 
     return {
       goalCategory,
@@ -359,6 +499,11 @@ export function parseWorkspaceProfile(
       ...(vacationPaused !== undefined ? { vacationPaused } : {}),
       ...(vacationPausedAt !== undefined ? { vacationPausedAt } : {}),
       ...(semesterExamDate !== undefined ? { semesterExamDate } : {}),
+      ...(topicStates ? { topicStates } : {}),
+      ...(manualDayOverrides ? { manualDayOverrides } : {}),
+      ...(nursingSubjectExamDates ? { nursingSubjectExamDates } : {}),
+      ...(lightDayDate !== undefined ? { lightDayDate } : {}),
+      ...(todaySwappedOut !== undefined ? { todaySwappedOut } : {}),
       ...(isNursing
         ? {
             nursingSemester,

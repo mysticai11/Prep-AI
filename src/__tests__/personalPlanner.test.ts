@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildClassTestDaySessions,
   buildPersonalSchedule,
+  computeNextRevisionDate,
   evaluatePlanPace,
+  normalizeClassTestTitle,
+  resolveTopicLivingState,
   type CompletedHistoryItem,
   type PersonalTopicInput,
 } from '../core/planner/personalPlanner';
@@ -259,5 +263,204 @@ describe('buildPersonalSchedule — Her Mode', () => {
     expect(sun.isRevisionDay).toBe(true);
     expect(sun.cards[0].title).toBe('Weekly Revision & Mock');
     expect(res.days.flatMap((d) => d.cards).some((c) => c.kind === 'SEMESTER_TOPIC')).toBe(true);
+  });
+});
+
+describe('Living Planner Engine (4-stage, roadmap, overrides, even class-test spread)', () => {
+  it('upgrades legacy 2b923ad topics safely with smart S/M/L/HABIT defaults', () => {
+    const habit = resolveTopicLivingState(
+      { id: 'rc', title: 'Reading Comprehension', subject: 'English', recommendedMins: 50, isDone: false },
+      undefined,
+      false,
+    );
+    const large = resolveTopicLivingState(
+      { id: 'h1', title: 'J&K History & Rajatarangini', subject: 'GA & J&K UT', recommendedMins: 45, isDone: false },
+      undefined,
+      false,
+    );
+    const doneLegacy = resolveTopicLivingState(
+      { id: 'd1', title: 'Articles (A, An, The)', subject: 'English', recommendedMins: 25, isDone: true },
+      undefined,
+      false,
+    );
+    expect(habit.sizeTier).toBe('HABIT');
+    expect(habit.stage).toBe('HABIT_ACTIVE');
+    expect(large.sizeTier).toBe('L');
+    expect(large.stage).toBe('UNTOUCHED');
+    expect(doneLegacy.stage).toBe('LEARNED');
+  });
+
+  it('keeps IN_PROGRESS chapter sticky #1 on subsequent weekdays', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-28', // Monday
+      horizonDays: 6,
+      subjectWeekdays: { Maths: [], Reasoning: [], English: [1, 3, 5], 'GA & J&K UT': [], Computers: [] },
+      topics: [
+        { id: 'e1', title: 'Prepositions', subject: 'English', recommendedMins: 40, exams: ['jkssb_ja'], isDone: false },
+        { id: 'e2', title: 'Articles (A, An, The)', subject: 'English', recommendedMins: 25, exams: ['jkssb_ja'], isDone: false },
+      ],
+      topicStates: {
+        e1: {
+          sizeTier: 'M',
+          stage: 'IN_PROGRESS',
+          sessionsLogged: 1,
+          minutesLogged: 45,
+          practiceSetsDone: 0,
+          lastStudiedDate: '2026-12-26',
+          learnedDate: null,
+          revisionCount: 0,
+          nextRevisionDate: null,
+        },
+      },
+    });
+    const mon = res.days[0].cards.find((c) => c.kind === 'SELF_STUDY');
+    const wed = res.days[2].cards.find((c) => c.kind === 'SELF_STUDY');
+    expect(mon?.topicId).toBe('e1');
+    expect(wed?.topicId).toBe('e1');
+    expect(mon?.note).toContain('Day 2');
+  });
+
+  it('schedules normal D+3/D+7/D+14/D+30 and weak D+1/D+3/D+7/D+14 spaced revisions', () => {
+    expect(computeNextRevisionDate('2026-12-28', 0, false)).toBe('2026-12-31');
+    expect(computeNextRevisionDate('2026-12-28', 1, false)).toBe('2027-01-04');
+    expect(computeNextRevisionDate('2026-12-28', 2, false)).toBe('2027-01-11');
+    expect(computeNextRevisionDate('2026-12-28', 3, false)).toBe('2027-01-27');
+
+    expect(computeNextRevisionDate('2026-12-28', 0, true)).toBe('2026-12-29');
+    expect(computeNextRevisionDate('2026-12-28', 1, true)).toBe('2026-12-31');
+    expect(computeNextRevisionDate('2026-12-28', 2, true)).toBe('2027-01-04');
+    expect(computeNextRevisionDate('2026-12-28', 3, true)).toBe('2027-01-11');
+  });
+
+  it('caps rotating HABIT cards to max 1 per weekday and adds Typing when jkssb_ja active', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-28', // Monday
+      horizonDays: 3,
+      lockedExamIds: ['jkssb_ja'],
+      topics: [
+        { id: 'rc', title: 'Reading Comprehension', subject: 'English', recommendedMins: 30, exams: ['jkssb_ja'], isDone: false },
+        { id: 'cl', title: 'Cloze Test', subject: 'English', recommendedMins: 30, exams: ['jkssb_ja'], isDone: false },
+      ],
+    });
+    const habitsToday = res.todayCards.filter((c) => c.kind === 'HABIT');
+    const typingToday = res.todayCards.filter((c) => c.kind === 'TYPING');
+    expect(habitsToday).toHaveLength(1);
+    expect(typingToday).toHaveLength(1);
+  });
+
+  it('normalizes duplicate Class Test titles and spreads sessions evenly without Day-1 dumping', () => {
+    expect(normalizeClassTestTitle('Class Test: Class Test nursing')).toBe('nursing');
+    expect(normalizeClassTestTitle('Class Test: Pharmacology Unit 2')).toBe('Pharmacology Unit 2');
+
+    const spread = buildClassTestDaySessions({
+      milestoneId: 'ct1',
+      testTitle: 'Class Test: Class Test MSN',
+      testDate: '2027-01-05',
+      todayIso: '2026-12-28',
+      horizonDays: 8,
+      topics: [
+        { id: 'u1', title: 'Unit 1', subject: 'MSN', recommendedMins: 60, isDone: false },
+        { id: 'u2', title: 'Unit 2', subject: 'MSN', recommendedMins: 60, isDone: false },
+        { id: 'u3', title: 'Unit 3', subject: 'MSN', recommendedMins: 60, isDone: false },
+      ],
+    });
+    expect(spread.cleanTitle).toBe('MSN');
+    expect(spread.sessionsByDay.get('2026-12-28')?.length).toBe(1);
+    const filledDates = Array.from(spread.sessionsByDay.keys());
+    expect(filledDates.length).toBe(7);
+    expect(
+      Array.from(spread.sessionsByDay.values()).some((cards) =>
+        cards.some((c) => c.title === 'Quick Recap & PYQs'),
+      ),
+    ).toBe(true);
+  });
+
+  it('supports HALF mode during Her Class Test without hiding main semester items', () => {
+    const res = buildPersonalSchedule({
+      role: 'her_nursing',
+      todayIso: '2026-12-28',
+      horizonDays: 5,
+      nursingSemester: 3,
+      topics: [
+        { id: 'n1', title: 'Test Unit', subject: 'MSN', recommendedMins: 60, isDone: false },
+        { id: 'n2', title: 'Other Sem Unit', subject: 'Pharm', recommendedMins: 45, isDone: false },
+      ],
+      activeClassTestMode: {
+        milestoneId: 'ct_half',
+        title: 'Unit 1 Test',
+        kind: 'CLASS_TEST',
+        testDate: '2027-01-02',
+        startedAtDate: '2026-12-28',
+        pausedFromDayIndex: 1,
+        topicIds: ['n1'],
+        mainPlanBehavior: 'HALF',
+      },
+    });
+    expect(res.mainPlanOnHold).toBe(false);
+    expect(res.todayCards.some((c) => c.kind === 'CLASS_TEST_TOPIC')).toBe(true);
+    expect(res.todayCards.some((c) => c.kind === 'SEMESTER_TOPIC')).toBe(true);
+  });
+
+  it('preserves manual day overrides verbatim and applies Light Day + Swap on Today', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-28',
+      horizonDays: 3,
+      lightDayDate: '2026-12-28',
+      todaySwappedOut: { dateIso: '2026-12-28', topicIds: ['e1'] },
+      manualDayOverrides: {
+        '2026-12-29': [
+          { id: 'm1', title: 'Custom Mock Review', subject: 'Mock', plannedMins: 55, done: false },
+        ],
+      },
+      topics: [
+        { id: 'e1', title: 'Prepositions', subject: 'English', recommendedMins: 40, exams: ['jkssb_ja'], isDone: false },
+        { id: 'e2', title: 'Articles (A, An, The)', subject: 'English', recommendedMins: 25, exams: ['jkssb_ja'], isDone: false },
+      ],
+    });
+    expect(res.lightDayActive).toBe(true);
+    expect(res.todayCards.length).toBeLessThanOrEqual(2);
+    expect(res.todayCards.some((c) => c.topicId === 'e1')).toBe(false);
+    expect(res.days[1].isManualOverride).toBe(true);
+    expect(res.days[1].cards[0].title).toBe('Custom Mock Review');
+    expect(res.days[1].cards[0].mins).toBe(55);
+  });
+
+  it('computes 3-phase roadmap and self-calibrating stats accurately', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-28',
+      horizonDays: 7,
+      lockedExamIds: ['jkbank_ba'],
+      examDates: { jkbank_ba: '2027-01-12' },
+      topics: [
+        { id: 't1', title: 'Prepositions', subject: 'English', recommendedMins: 40, exams: ['jkbank_ba'], isDone: false },
+        { id: 't2', title: 'Articles (A, An, The)', subject: 'English', recommendedMins: 25, exams: ['jkbank_ba'], isDone: true },
+      ],
+      topicStates: {
+        t2: {
+          sizeTier: 'S',
+          stage: 'LEARNED',
+          sessionsLogged: 1,
+          minutesLogged: 30,
+          practiceSetsDone: 0,
+          lastStudiedDate: '2026-12-27',
+          learnedDate: '2026-12-27',
+          revisionCount: 1,
+          nextRevisionDate: '2027-01-03',
+          isWeak: true,
+        },
+      },
+    });
+    expect(res.roadmap.phases).toHaveLength(3);
+    expect(res.roadmap.activePhaseIndex).toBe(1);
+    expect(res.stats.totalChapters).toBe(2);
+    expect(res.stats.learnedCount).toBe(1);
+    expect(res.stats.learnedPercent).toBe(50);
+    expect(res.stats.revisedPercent).toBe(50);
+    expect(res.stats.weakCount).toBe(1);
+    expect(res.stats.projectedFinishDate).not.toBeNull();
   });
 });

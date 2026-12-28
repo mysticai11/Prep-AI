@@ -30,13 +30,22 @@ import {
   parseWorkspaceProfile,
   shouldLaunchOnboardingOnStartup,
   type ActiveClassTestMode,
+  type ClassTestMainPlanBehavior,
+  type ManualDayItem,
   type PersonalRole,
+  type TopicLivingState,
+  type TopicSizeTier,
   type TriExamEnabledModules,
   type TriExamId,
   type WeeklyStudyMode,
   type WorkspaceProfileConfig,
 } from '../core/onboarding/onboardingGuard';
-import type { PersonalPlanCard } from '../core/planner/personalPlanner';
+import {
+  computeNextRevisionDate,
+  normalizeClassTestTitle,
+  resolveTopicLivingState,
+  type PersonalPlanCard,
+} from '../core/planner/personalPlanner';
 import {
   DEFAULT_MATHS_HERO_WEEKDAYS,
   MATHS_HERO_TOTAL_CLASSES,
@@ -390,11 +399,13 @@ interface ExamStoreState {
     topicIds: string[];
     dailyMinutes: number;
     switchFromActive?: boolean;
+    mainPlanBehavior?: ClassTestMainPlanBehavior;
   }) => { addedBlocks: number; warning: string | null };
   finishNursingClassTestMode: (payload: {
     convertDoneToRevision: boolean;
     cancelNoShift?: boolean;
     lockedDays?: number[];
+    testScoreLabel?: string;
   }) => {
     pausedDays: number;
     shiftedMainBlocks: number;
@@ -482,7 +493,55 @@ interface ExamStoreState {
     revisionWeekday?: number;
     semesterExamDate?: string | null;
     nursingSemester?: NursingSemesterNumber;
+    nursingSubjectExamDates?: Record<string, string | null>;
   }) => void;
+  logTopicSessionKeepGoing: (payload: {
+    topicId: string;
+    mins: number;
+    dateIso: string;
+    title: string;
+    subject: string;
+    manualItemId?: string;
+    recordCardId?: string;
+  }) => void;
+  finishLivingTopic: (payload: {
+    topicId: string;
+    mins: number;
+    isWeak?: boolean;
+    dateIso: string;
+    title: string;
+    subject: string;
+    manualItemId?: string;
+    recordCardId?: string;
+  }) => void;
+  logHabitPracticeSet: (payload: {
+    topicId: string;
+    mins: number;
+    dateIso: string;
+    title: string;
+    subject: string;
+    recordCardId?: string;
+    manualItemId?: string;
+  }) => void;
+  completeSpacedRevision: (payload: {
+    topicId: string;
+    mins: number;
+    clearWeak?: boolean;
+    dateIso: string;
+    title: string;
+    subject: string;
+    recordCardId?: string;
+  }) => void;
+  updateTopicLivingMeta: (payload: {
+    topicId: string;
+    sizeTier?: TopicSizeTier;
+    isWeak?: boolean;
+    pinnedUpNext?: boolean;
+  }) => void;
+  setManualDayOverride: (payload: { dateIso: string; items: ManualDayItem[] }) => void;
+  clearManualDayOverride: (dateIso: string) => void;
+  toggleLightDay: (dateIso: string) => void;
+  swapTodayTopic: (payload: { dateIso: string; topicId: string }) => void;
   setHisActiveBatch: (payload: { topicIds: string[]; targetDays: number }) => void;
   clearHisActiveBatch: () => void;
   toggleTopicInHisBatch: (topicId: string) => void;
@@ -1915,6 +1974,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       ...(patch.revisionWeekday !== undefined ? { revisionWeekday: patch.revisionWeekday } : {}),
       ...(patch.semesterExamDate !== undefined ? { semesterExamDate: patch.semesterExamDate } : {}),
       ...(patch.nursingSemester !== undefined ? { nursingSemester: patch.nursingSemester } : {}),
+      ...(patch.nursingSubjectExamDates !== undefined
+        ? { nursingSubjectExamDates: patch.nursingSubjectExamDates }
+        : {}),
     };
     const nextWs: DbWorkspaceRow = {
       ...ws,
@@ -1925,6 +1987,437 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set({
       workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
       toastMessage: 'Schedule updated.',
+    });
+  },
+
+  logTopicSessionKeepGoing: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const isNursing = prev.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prev);
+    const ct = s.canonicalTopics.find((c) => c.id === payload.topicId);
+    const baseState = resolveTopicLivingState(
+      {
+        id: payload.topicId,
+        title: payload.title,
+        subject: payload.subject,
+        recommendedMins: ct ? Math.max(20, Math.round(ct.est_hours * 60)) : 45,
+        isDone: ct?.mastery_status === 'SOLID',
+      },
+      prev.topicStates?.[payload.topicId],
+      isNursing,
+    );
+    const safeMins = Math.max(5, Math.min(300, Math.round(payload.mins)));
+    const nextTopicState: TopicLivingState = {
+      ...baseState,
+      stage: baseState.sizeTier === 'HABIT' ? 'HABIT_ACTIVE' : 'IN_PROGRESS',
+      sessionsLogged: baseState.sessionsLogged + 1,
+      minutesLogged: baseState.minutesLogged + safeMins,
+      lastStudiedDate: payload.dateIso,
+    };
+
+    const nextOverrides = { ...(prev.manualDayOverrides ?? {}) };
+    if (payload.manualItemId && nextOverrides[payload.dateIso]) {
+      nextOverrides[payload.dateIso] = nextOverrides[payload.dateIso].map((it) =>
+        it.id === payload.manualItemId ? { ...it, done: true, plannedMins: safeMins } : it,
+      );
+    }
+
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      topicStates: { ...(prev.topicStates ?? {}), [payload.topicId]: nextTopicState },
+      ...(payload.manualItemId ? { manualDayOverrides: nextOverrides } : {}),
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+
+    // Record daily study_block entry so Today X/Y and 7-day average stay accurate
+    const now = Date.now();
+    const recordId = payload.recordCardId ?? `pcard_sess_${payload.topicId}_${payload.dateIso}_${now}`;
+    const newBlk: DbStudyBlockRow = {
+      id: recordId,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      topic_id: payload.topicId,
+      title: payload.title,
+      subject: payload.subject,
+      mins: safeMins,
+      status: 'DONE',
+      completed_at: now,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: payload.manualItemId ? 1 : 0,
+      block_kind: 'STUDY',
+      revision_step: null,
+      track_kind: 'PRIMARY',
+    };
+    insertStudyBlockRow(newBlk);
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      studyBlocks: [...s.studyBlocks.filter((b) => b.id !== recordId), newBlk],
+      toastMessage: `Logged ${safeMins}m — stays queued next.`,
+    });
+  },
+
+  finishLivingTopic: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const isNursing = prev.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prev);
+    const ct = s.canonicalTopics.find((c) => c.id === payload.topicId);
+    const baseState = resolveTopicLivingState(
+      {
+        id: payload.topicId,
+        title: payload.title,
+        subject: payload.subject,
+        recommendedMins: ct ? Math.max(20, Math.round(ct.est_hours * 60)) : 45,
+        isDone: ct?.mastery_status === 'SOLID',
+      },
+      prev.topicStates?.[payload.topicId],
+      isNursing,
+    );
+    const safeMins = Math.max(5, Math.min(300, Math.round(payload.mins)));
+    const isWeak = payload.isWeak ?? Boolean(baseState.isWeak);
+    const nextTopicState: TopicLivingState = {
+      ...baseState,
+      stage: 'LEARNED',
+      sessionsLogged: baseState.sessionsLogged + 1,
+      minutesLogged: baseState.minutesLogged + safeMins,
+      lastStudiedDate: payload.dateIso,
+      learnedDate: payload.dateIso,
+      isWeak,
+      pinnedUpNext: false,
+      nextRevisionDate: computeNextRevisionDate(payload.dateIso, 0, isWeak),
+    };
+
+    const nextOverrides = { ...(prev.manualDayOverrides ?? {}) };
+    if (payload.manualItemId && nextOverrides[payload.dateIso]) {
+      nextOverrides[payload.dateIso] = nextOverrides[payload.dateIso].map((it) =>
+        it.id === payload.manualItemId ? { ...it, done: true, plannedMins: safeMins } : it,
+      );
+    }
+
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      topicStates: { ...(prev.topicStates ?? {}), [payload.topicId]: nextTopicState },
+      ...(payload.manualItemId ? { manualDayOverrides: nextOverrides } : {}),
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+
+    // Sync canonical_topics row & subtopics
+    let nextTopics = s.canonicalTopics;
+    if (ct) {
+      const allSubs = parseStringList(ct.subtopics_json);
+      const updated: DbCanonicalTopicRow = {
+        ...ct,
+        mastery_status: 'SOLID',
+        subtopics_done_json: JSON.stringify(allSubs),
+      };
+      updateCanonicalTopicRow(updated);
+      updateCanonicalTopicSubtopicsDone(updated.id, allSubs);
+      nextTopics = s.canonicalTopics.map((c) => (c.id === ct.id ? updated : c));
+    }
+
+    const now = Date.now();
+    const recordId = payload.recordCardId ?? `pcard_fin_${payload.topicId}_${payload.dateIso}_${now}`;
+    const newBlk: DbStudyBlockRow = {
+      id: recordId,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      topic_id: payload.topicId,
+      title: payload.title,
+      subject: payload.subject,
+      mins: safeMins,
+      status: 'DONE',
+      completed_at: now,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: payload.manualItemId ? 1 : 0,
+      block_kind: 'STUDY',
+      revision_step: null,
+      track_kind: 'PRIMARY',
+    };
+    insertStudyBlockRow(newBlk);
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      canonicalTopics: nextTopics,
+      studyBlocks: [...s.studyBlocks.filter((b) => b.id !== recordId), newBlk],
+      toastMessage: isWeak
+        ? 'Finished · flagged Weak (rev D+1).'
+        : 'Chapter finished (rev D+3).',
+    });
+  },
+
+  logHabitPracticeSet: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const ct = s.canonicalTopics.find((c) => c.id === payload.topicId);
+    const baseState = resolveTopicLivingState(
+      {
+        id: payload.topicId,
+        title: payload.title,
+        subject: payload.subject,
+        recommendedMins: ct ? Math.max(15, Math.round(ct.est_hours * 60)) : 25,
+        isDone: false,
+      },
+      prev.topicStates?.[payload.topicId],
+      false,
+    );
+    const safeMins = Math.max(5, Math.min(180, Math.round(payload.mins)));
+    const nextTopicState: TopicLivingState = {
+      ...baseState,
+      sizeTier: 'HABIT',
+      stage: 'HABIT_ACTIVE',
+      sessionsLogged: baseState.sessionsLogged + 1,
+      practiceSetsDone: baseState.practiceSetsDone + 1,
+      minutesLogged: baseState.minutesLogged + safeMins,
+      lastStudiedDate: payload.dateIso,
+    };
+
+    const nextOverrides = { ...(prev.manualDayOverrides ?? {}) };
+    if (payload.manualItemId && nextOverrides[payload.dateIso]) {
+      nextOverrides[payload.dateIso] = nextOverrides[payload.dateIso].map((it) =>
+        it.id === payload.manualItemId ? { ...it, done: true, plannedMins: safeMins } : it,
+      );
+    }
+
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      topicStates: { ...(prev.topicStates ?? {}), [payload.topicId]: nextTopicState },
+      ...(payload.manualItemId ? { manualDayOverrides: nextOverrides } : {}),
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+
+    const now = Date.now();
+    const recordId = payload.recordCardId ?? `pcard_habit_${payload.topicId}_${payload.dateIso}`;
+    const newBlk: DbStudyBlockRow = {
+      id: recordId,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      topic_id: payload.topicId,
+      title: payload.title,
+      subject: payload.subject,
+      mins: safeMins,
+      status: 'DONE',
+      completed_at: now,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: payload.manualItemId ? 1 : 0,
+      block_kind: 'STUDY',
+      revision_step: null,
+      track_kind: 'PRIMARY',
+    };
+    insertStudyBlockRow(newBlk);
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      studyBlocks: [...s.studyBlocks.filter((b) => b.id !== recordId), newBlk],
+      toastMessage: `Practice set #${nextTopicState.practiceSetsDone} logged.`,
+    });
+  },
+
+  completeSpacedRevision: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const isNursing = prev.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prev);
+    const ct = s.canonicalTopics.find((c) => c.id === payload.topicId);
+    const baseState = resolveTopicLivingState(
+      {
+        id: payload.topicId,
+        title: payload.title,
+        subject: payload.subject,
+        recommendedMins: 20,
+        isDone: true,
+      },
+      prev.topicStates?.[payload.topicId],
+      isNursing,
+    );
+    const nextWeak = payload.clearWeak ? false : Boolean(baseState.isWeak);
+    const nextRevCount = baseState.revisionCount + 1;
+    const safeMins = Math.max(5, Math.min(120, Math.round(payload.mins)));
+    const nextTopicState: TopicLivingState = {
+      ...baseState,
+      stage: 'LEARNED',
+      isWeak: nextWeak,
+      revisionCount: nextRevCount,
+      minutesLogged: baseState.minutesLogged + safeMins,
+      lastStudiedDate: payload.dateIso,
+      nextRevisionDate: computeNextRevisionDate(payload.dateIso, nextRevCount, nextWeak),
+    };
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      topicStates: { ...(prev.topicStates ?? {}), [payload.topicId]: nextTopicState },
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+
+    const now = Date.now();
+    const recordId = payload.recordCardId ?? `sprev_${payload.topicId}_${payload.dateIso}`;
+    const newBlk: DbStudyBlockRow = {
+      id: recordId,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      topic_id: payload.topicId,
+      title: payload.title,
+      subject: payload.subject,
+      mins: safeMins,
+      status: 'DONE',
+      completed_at: now,
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 0,
+      block_kind: 'REVISION',
+      revision_step: nextRevCount,
+      track_kind: 'PRIMARY',
+    };
+    insertStudyBlockRow(newBlk);
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      studyBlocks: [...s.studyBlocks.filter((b) => b.id !== recordId), newBlk],
+      toastMessage: `Revision #${nextRevCount} logged.`,
+    });
+  },
+
+  updateTopicLivingMeta: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const isNursing = prev.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prev);
+    const ct = s.canonicalTopics.find((c) => c.id === payload.topicId);
+    if (!ct) return;
+    const baseState = resolveTopicLivingState(
+      {
+        id: ct.id,
+        title: ct.title,
+        subject: ct.subject,
+        recommendedMins: Math.max(20, Math.round(ct.est_hours * 60)),
+        isDone: ct.mastery_status === 'SOLID',
+      },
+      prev.topicStates?.[ct.id],
+      isNursing,
+    );
+    const nextSize = payload.sizeTier ?? baseState.sizeTier;
+    const nextWeak = payload.isWeak ?? baseState.isWeak;
+    const nextPin = payload.pinnedUpNext ?? baseState.pinnedUpNext;
+    const nextStage =
+      nextSize === 'HABIT'
+        ? 'HABIT_ACTIVE'
+        : baseState.stage === 'HABIT_ACTIVE'
+          ? 'UNTOUCHED'
+          : baseState.stage;
+    const nextRevDate =
+      nextStage === 'LEARNED' && payload.isWeak !== undefined
+        ? computeNextRevisionDate(
+            getLogicalStudyDate(Date.now()),
+            baseState.revisionCount,
+            Boolean(nextWeak),
+          )
+        : baseState.nextRevisionDate;
+
+    const nextTopicState: TopicLivingState = {
+      ...baseState,
+      sizeTier: nextSize,
+      stage: nextStage,
+      isWeak: nextWeak,
+      pinnedUpNext: nextPin,
+      nextRevisionDate: nextRevDate,
+    };
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      topicStates: { ...(prev.topicStates ?? {}), [ct.id]: nextTopicState },
+    };
+    const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+    });
+  },
+
+  setManualDayOverride: ({ dateIso, items }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextOverrides = { ...(prev.manualDayOverrides ?? {}), [dateIso]: items };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify({ ...prev, manualDayOverrides: nextOverrides }),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: 'Day updated.',
+    });
+  },
+
+  clearManualDayOverride: (dateIso) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextOverrides = { ...(prev.manualDayOverrides ?? {}) };
+    delete nextOverrides[dateIso];
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify({ ...prev, manualDayOverrides: nextOverrides }),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: 'Reset to auto plan.',
+    });
+  },
+
+  toggleLightDay: (dateIso) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const active = prev.lightDayDate === dateIso;
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify({ ...prev, lightDayDate: active ? null : dateIso }),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: active ? 'Full day restored.' : 'Light day enabled.',
+    });
+  },
+
+  swapTodayTopic: ({ dateIso, topicId }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const existing =
+      prev.todaySwappedOut && prev.todaySwappedOut.dateIso === dateIso
+        ? prev.todaySwappedOut.topicIds
+        : [];
+    const nextIds = Array.from(new Set([...existing, topicId]));
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify({
+        ...prev,
+        todaySwappedOut: { dateIso, topicIds: nextIds },
+      }),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: 'Swapped for today.',
     });
   },
 
@@ -2067,7 +2560,58 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       nextBlocks = s.studyBlocks.filter((b) => b.id !== existingBlk.id);
     }
 
+    // Edge-case lock: keep manualDayOverrides synced if this card came from EditDaySheet
+    const prevProf = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    let nextWsForOverride = ws;
+    if (card.manualItemId && prevProf.manualDayOverrides?.[todayIso]) {
+      const nextOverrides = {
+        ...prevProf.manualDayOverrides,
+        [todayIso]: prevProf.manualDayOverrides[todayIso].map((it) =>
+          it.id === card.manualItemId ? { ...it, done: becameDone } : it,
+        ),
+      };
+      const nextStates = { ...(prevProf.topicStates ?? {}) };
+      if (card.topicId) {
+        const ct = s.canonicalTopics.find((c) => c.id === card.topicId);
+        const curSt = resolveTopicLivingState(
+          {
+            id: card.topicId,
+            title: card.title,
+            subject: card.subject,
+            recommendedMins: card.mins,
+            isDone: ct?.mastery_status === 'SOLID',
+          },
+          nextStates[card.topicId],
+          isNursingWorkspaceProfile(prevProf),
+        );
+        nextStates[card.topicId] = {
+          ...curSt,
+          stage: becameDone ? 'LEARNED' : curSt.sessionsLogged > 0 ? 'IN_PROGRESS' : 'UNTOUCHED',
+          sessionsLogged: becameDone ? curSt.sessionsLogged + 1 : Math.max(0, curSt.sessionsLogged - 1),
+          minutesLogged: becameDone ? curSt.minutesLogged + card.mins : Math.max(0, curSt.minutesLogged - card.mins),
+          lastStudiedDate: becameDone ? todayIso : curSt.lastStudiedDate,
+          learnedDate: becameDone ? todayIso : null,
+          nextRevisionDate: becameDone
+            ? computeNextRevisionDate(todayIso, 0, Boolean(curSt.isWeak))
+            : null,
+        };
+      }
+      nextWsForOverride = {
+        ...ws,
+        profile_json: JSON.stringify({
+          ...prevProf,
+          manualDayOverrides: nextOverrides,
+          topicStates: nextStates,
+        }),
+      };
+      insertWorkspaceRow(nextWsForOverride);
+    }
+
     set({
+      workspaces:
+        nextWsForOverride !== ws
+          ? s.workspaces.map((w) => (w.id === ws.id ? nextWsForOverride : w))
+          : s.workspaces,
       canonicalTopics: nextTopics,
       studyBlocks: nextBlocks,
     });
@@ -5665,9 +6209,10 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const nextStudyBlocks = [...retainedBlocks, ...enrichedBlocks].sort(
       (a, b) => a.day_index - b.day_index,
     );
+    const cleanTitle = normalizeClassTestTitle(payload.title);
     const nextMode: ActiveClassTestMode = {
       milestoneId: payload.milestoneId,
-      title: payload.title,
+      title: cleanTitle,
       kind: payload.kind,
       testDate: payload.testDate,
       startedAtDate:
@@ -5675,6 +6220,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       pausedFromDayIndex:
         payload.switchFromActive && prevActive ? prevActive.pausedFromDayIndex : todayDay,
       topicIds: [...payload.topicIds],
+      mainPlanBehavior: payload.mainPlanBehavior === 'HALF' ? 'HALF' : 'PAUSE',
     };
     const nextWs: DbWorkspaceRow = {
       ...ws,
@@ -5751,9 +6297,34 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     insertWorkspaceRow(nextWs);
     upsertStudyBlocksForWorkspace(ws.id, resumed.blocks);
 
+    // Optional test score entry logged directly into Notes -> Revisions & Mocks
+    let finalBlocks = [...otherWsBlocks, ...resumed.blocks];
+    const cleanScore = payload.testScoreLabel?.trim();
+    if (!payload.cancelNoShift && cleanScore) {
+      const scoreBlk: DbStudyBlockRow = {
+        id: `pcard_ctscore_${activeMode.milestoneId}_${Date.now()}`,
+        workspace_id: ws.id,
+        day_index: Math.max(1, s.todayDayIndex),
+        topic_id: null,
+        title: `${normalizeClassTestTitle(activeMode.title)} — Score: ${cleanScore}`,
+        subject: 'Class Test',
+        mins: 45,
+        status: 'DONE',
+        completed_at: Date.now(),
+        pushed_from_day: null,
+        class_number: null,
+        is_custom: 1,
+        block_kind: 'REVISION',
+        revision_step: null,
+        track_kind: 'PRIMARY',
+      };
+      insertStudyBlockRow(scoreBlk);
+      finalBlocks = [...finalBlocks, scoreBlk];
+    }
+
     set({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
-      studyBlocks: [...otherWsBlocks, ...resumed.blocks],
+      studyBlocks: finalBlocks,
       toastMessage: payload.cancelNoShift
         ? 'Test cancelled. Main plan resumed.'
         : resumed.pausedDays > 0

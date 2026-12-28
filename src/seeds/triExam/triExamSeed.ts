@@ -2412,3 +2412,56 @@ export const PST_PET_CHECKLIST: ReadonlyArray<{
   { id: 'ncc_b', group: 'BONUS', label: 'NCC "B" Certificate', detail: '+3% bonus (+6 marks in written)' },
   { id: 'ncc_a', group: 'BONUS', label: 'NCC "A" Certificate', detail: '+2% bonus (+4 marks in written)' },
 ];
+
+const DEFAULT_HABIT_TITLES = new Set<string>([
+  'reading comprehension',
+  'cloze test',
+  'para jumbles & rearrangement',
+  'error spotting & grammar core',
+  'current affairs & static gk',
+  'synonyms',
+  'antonyms',
+  'idioms & phrases',
+  'one-word substitution',
+]);
+
+const DEFAULT_LARGE_TITLES = new Set<string>([
+  'j&k history & rajatarangini',
+  'indian polity & panchayati raj',
+  'indian geography & climate',
+  'indian economy & union budget',
+  'everyday science — physics',
+  'everyday science — chemistry',
+  'general science — biology & diseases',
+  'everyday science — biology',
+]);
+
+const DEFAULT_MEDIUM_TITLES = new Set<string>([
+  'j&k culture, folk arts & mughal gardens',
+  'j&k geography — rivers & hydropower',
+  'centrally sponsored schemes',
+  'tenses & sequence of tenses',
+  'ms excel — formulas & functions',
+  'operating systems & deadlocks',
+]);
+
+/**
+ * Smart default TopicSizeTier for any competitive or B.Sc. Nursing topic.
+ * Pure TypeScript, zero RN/Expo imports.
+ */
+export function inferDefaultTopicSizeTier(
+  title: string,
+  recommendedMins = 45,
+  isNursing = false,
+): 'S' | 'M' | 'L' | 'HABIT' {
+  const norm = title.trim().toLowerCase();
+  if (!isNursing && DEFAULT_HABIT_TITLES.has(norm)) return 'HABIT';
+  if (isNursing) {
+    if (recommendedMins >= 180) return 'L';
+    if (recommendedMins >= 90) return 'M';
+    return 'S';
+  }
+  if (DEFAULT_LARGE_TITLES.has(norm)) return 'L';
+  if (DEFAULT_MEDIUM_TITLES.has(norm)) return 'M';
+  return 'S';
+}
