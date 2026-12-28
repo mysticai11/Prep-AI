@@ -225,7 +225,7 @@ export function TriExamSyllabusView({
                   key: id,
                   label: TRI_EXAM_BLUEPRINTS[id].shortCode,
                 })),
-                { key: 'TIER1', label: 'Tier 1' },
+                { key: 'TIER1', label: 'Most important' },
               ] as ReadonlyArray<{ key: 'ALL' | 'TIER1' | TriExamId; label: string }>
             ).map((opt) => {
               const active = examFilter === opt.key;

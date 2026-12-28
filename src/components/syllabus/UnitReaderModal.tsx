@@ -375,7 +375,7 @@ export function UnitReaderModal({
                 style={styles.addSubTrigger}
               >
                 <Text style={[TYPE.meta, { color: t.inkMuted }]}>
-                  Open detailed breakdown (difficulty, practice & mastery) →
+                  Show practice & details →
                 </Text>
               </Pressable>
             </>

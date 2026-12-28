@@ -189,7 +189,7 @@ export function BreakdownSection({
     <View style={[styles.wrap, { borderTopColor: t.fg }]}>
       <View style={styles.headRow}>
         <Text style={[TYPE.label, { color: t.fg, flex: 1 }]}>
-          LEARNING BREAKDOWN ({subtopics.length})
+          SUBTOPICS & PRACTICE ({subtopics.length})
         </Text>
         {subtopics.length > 0 ? (
           <Pressable
@@ -217,7 +217,7 @@ export function BreakdownSection({
       {/* Separate Coverage vs Mastery strip (never conflate completion with mastery) */}
       <View style={[styles.meterGrid, { backgroundColor: t.plane, borderColor: t.hairline }]}>
         <View style={[styles.meterCell, { borderRightWidth: GRID.ruleHair, borderRightColor: t.hairline }]}>
-          <Text style={[TYPE.label, { color: t.inkMuted }]}>COVERAGE</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>DONE</Text>
           <Text style={[TYPE.title, { color: t.fg, marginTop: 2 }]}>
             {subtopics.length > 0 ? `${rollup.subtopicsCompleted}/${rollup.subtopicsTotal}` : '—'}
           </Text>
@@ -228,7 +228,7 @@ export function BreakdownSection({
           </Text>
         </View>
         <View style={styles.meterCell}>
-          <Text style={[TYPE.label, { color: t.inkMuted }]}>MASTERY</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>STRONG</Text>
           <Text
             style={[
               TYPE.title,

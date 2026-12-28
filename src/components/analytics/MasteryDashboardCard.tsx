@@ -58,16 +58,16 @@ export function MasteryDashboardCard() {
   return (
     <View style={[styles.card, { backgroundColor: t.plane, borderColor: t.hairline }]}>
       <View style={[styles.headBar, { borderBottomColor: t.hairline }]}>
-        <Text style={[TYPE.label, { color: t.fg }]}>COVERAGE VS MASTERY</Text>
+        <Text style={[TYPE.label, { color: t.fg }]}>PROGRESS & PRACTICE</Text>
         <Text style={[TYPE.meta, { color: t.inkMuted }]}>
           {analytics.revisionDueCount > 0 ? `${analytics.revisionDueCount} rev due` : 'No rev due'}
         </Text>
       </View>
 
-      {/* Row 1: Coverage separate from Mastery */}
+      {/* Row 1: Covered separate from Strong */}
       <View style={[styles.row, { borderBottomColor: t.hairline }]}>
         <View style={[styles.cell, { borderRightColor: t.hairline }]}>
-          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>COVERAGE</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>COVERED</Text>
           <Text style={[TYPE.numeral, styles.fig, { color: t.fg }]}>
             {analytics.coveragePct !== null ? `${analytics.coveragePct}%` : '—'}
           </Text>
@@ -79,7 +79,7 @@ export function MasteryDashboardCard() {
           </Text>
         </View>
         <View style={[styles.cell, { borderRightWidth: 0 }]}>
-          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>MASTERY</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 10 }]}>STRONG</Text>
           <Text
             style={[
               TYPE.numeral,

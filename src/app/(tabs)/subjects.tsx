@@ -16,6 +16,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Maximize2,
   MoreHorizontal,
   Plus,
   Search,
@@ -91,7 +92,7 @@ export default function SyllabusScreen() {
   const [spreadWeekends, setSpreadWeekends] = useState(false);
   const [intelFilter, setIntelFilter] = useState<SyllabusFilterMode>('ALL');
   const [intelQuery, setIntelQuery] = useState('');
-  const [syllabusViewMode, setSyllabusViewMode] = useState<'FULL' | 'COMPACT'>('FULL');
+  const [syllabusViewMode, setSyllabusViewMode] = useState<'COMPACT' | 'FULL'>('COMPACT');
   const [showSearchBar, setShowSearchBar] = useState(false);
 
   const studyBlocks = useExamStore((s) => s.studyBlocks);
@@ -382,6 +383,25 @@ export default function SyllabusScreen() {
         </View>
       ) : null}
 
+      {/* Single unmistakable entry to the dedicated full-screen syllabus page */}
+      <View style={[styles.fullPageBar, { borderBottomColor: t.hairline, backgroundColor: t.bg }]}>
+        <PrimaryButton
+          label="Open Full Page"
+          icon={<Maximize2 size={16} strokeWidth={2.2} color={t.onFill} />}
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => undefined);
+            if (isNursing) {
+              router.push({
+                pathname: '/syllabus-sheet',
+                params: { sem: String(viewingSemester) },
+              });
+            } else {
+              router.push('/syllabus-sheet');
+            }
+          }}
+        />
+      </View>
+
       {isNursing ? (
         <View
           style={[
@@ -628,13 +648,30 @@ export default function SyllabusScreen() {
         onClose={() => setShowMoreMenu(false)}
       >
         <View style={styles.menuList}>
+          <Pressable
+            onPress={() => {
+              setShowMoreMenu(false);
+              if (isNursing) {
+                router.push({
+                  pathname: '/syllabus-sheet',
+                  params: { sem: String(viewingSemester) },
+                });
+              } else {
+                router.push('/syllabus-sheet');
+              }
+            }}
+            style={[styles.menuRow, { borderBottomColor: t.hairline }]}
+          >
+            <Maximize2 size={18} strokeWidth={1.9} color={t.actionText} />
+            <Text style={[TYPE.body, { color: t.fg }]}>Open Full Page</Text>
+          </Pressable>
           {!isNursing ? (
             <View style={{ paddingHorizontal: GRID.outerMargin, paddingVertical: 12, borderBottomWidth: GRID.ruleHair, borderBottomColor: t.hairline, gap: 8 }}>
-              <Text style={[TYPE.label, { color: t.inkMuted }]}>VIEW MODE</Text>
+              <Text style={[TYPE.label, { color: t.inkMuted }]}>TAB VIEW</Text>
               <Segmented
                 options={[
-                  { value: 'FULL', label: 'Full page' },
-                  { value: 'COMPACT', label: 'By subject' },
+                  { value: 'COMPACT', label: isTriExamHybrid ? 'Exam view' : 'By subject' },
+                  { value: 'FULL', label: 'Inline list' },
                 ]}
                 value={syllabusViewMode}
                 onChange={(m) => {
@@ -653,7 +690,7 @@ export default function SyllabusScreen() {
               style={[styles.menuRow, { borderBottomColor: t.hairline }]}
             >
               <Search size={18} strokeWidth={1.9} color={t.actionText} />
-              <Text style={[TYPE.body, { color: t.fg }]}>Plan specific units</Text>
+              <Text style={[TYPE.body, { color: t.fg }]}>Plan specific topics</Text>
             </Pressable>
           ) : null}
           {!isNursing ? (
@@ -665,7 +702,7 @@ export default function SyllabusScreen() {
               style={[styles.menuRow, { borderBottomColor: t.hairline }]}
             >
               <ChevronRight size={18} strokeWidth={1.9} color={t.fg} />
-              <Text style={[TYPE.body, { color: t.fg }]}>Full progress summary</Text>
+              <Text style={[TYPE.body, { color: t.fg }]}>Progress summary</Text>
             </Pressable>
           ) : null}
           <Pressable
@@ -676,7 +713,7 @@ export default function SyllabusScreen() {
             style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
             <Upload size={18} strokeWidth={1.9} color={t.actionText} />
-            <Text style={[TYPE.body, { color: t.fg }]}>Import Word (.docx) or text file</Text>
+            <Text style={[TYPE.body, { color: t.fg }]}>Import Word or text file</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -697,7 +734,7 @@ export default function SyllabusScreen() {
             style={[styles.menuRow, { borderBottomColor: t.hairline }]}
           >
             <Calendar size={18} strokeWidth={1.9} color={t.fg} />
-            <Text style={[TYPE.body, { color: t.fg }]}>Spread across days</Text>
+            <Text style={[TYPE.body, { color: t.fg }]}>Auto-schedule topics</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -713,7 +750,7 @@ export default function SyllabusScreen() {
               <ShieldCheck size={18} strokeWidth={1.9} color={t.actionText} />
             )}
             <Text style={[TYPE.body, { color: t.fg }]}>
-              {isVerified ? 'Mark syllabus as draft' : 'Mark syllabus as checked'}
+              {isVerified ? 'Mark as not checked' : 'Mark as checked'}
             </Text>
           </Pressable>
         </View>
@@ -721,7 +758,7 @@ export default function SyllabusScreen() {
 
       <Sheet
         visible={showSpread}
-        title="SPREAD ACROSS DAYS"
+        title="AUTO-SCHEDULE"
         onClose={() => setShowSpread(false)}
       >
         <View style={styles.sheetBody}>
@@ -925,6 +962,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: GRID.ruleHair,
   },
   listScroll: { paddingBottom: 36 },
+  fullPageBar: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 10,
+    borderBottomWidth: GRID.ruleHair,
+  },
   progressStrip: {
     borderBottomWidth: GRID.ruleHair,
   },

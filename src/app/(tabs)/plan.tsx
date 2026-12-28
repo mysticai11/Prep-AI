@@ -140,6 +140,7 @@ export default function PlanScreen() {
     Number(getPref('plan_dismissed_carry_week', '0')) || 0,
   );
   const [showAuditSheet, setShowAuditSheet] = useState(false);
+  const [showProgressSheet, setShowProgressSheet] = useState(false);
   const [showAdaptiveSheet, setShowAdaptiveSheet] = useState(false);
   const [showRealignSheet, setShowRealignSheet] = useState(false);
   const [realignSubjectsPerDay, setRealignSubjectsPerDay] = useState<1 | 2 | 3>(2);
@@ -604,18 +605,6 @@ export default function PlanScreen() {
         ) : null}
 
         {planViewMode === 'WEEK' ? <WeeklyReviewCard review={weeklyReview} /> : null}
-        <MasteryDashboardCard />
-        <OutlineButton
-          label="Adaptive planner"
-          variant="action"
-          height={42}
-          onPress={() => setShowAdaptiveSheet(true)}
-        />
-        <OutlineButton
-          label="Re-align (1 topic / subject)"
-          height={42}
-          onPress={() => setShowRealignSheet(true)}
-        />
 
         {prevWeekNum >= 1 &&
         prevWeekUnfinished.length > 0 &&
@@ -911,10 +900,10 @@ export default function PlanScreen() {
         </View>
       </Sheet>
 
-      {/* Coverage Audit Sheet — Subject-Grouped Topic Tally Grid + 64dp Column */}
+      {/* Progress Check Sheet — Subject-Grouped Topic Tally Grid + 64dp Column */}
       <Sheet
         visible={showAuditSheet}
-        title="COVERAGE AUDIT"
+        title="PROGRESS CHECK"
         subtitle={`${audit.scheduledCount}/${audit.totalTopics} scheduled · ${audit.unscheduledTopics.length} missing`}
         onClose={() => setShowAuditSheet(false)}
       >
@@ -1143,13 +1132,36 @@ export default function PlanScreen() {
           <OutlineButton
             label={
               isNursing && nursingSemCounts
-                ? `Coverage audit (${nursingSemCounts.donePoints} of ${nursingSemCounts.totalPoints} points)`
-                : `Coverage audit (${audit.doneTopics} of ${audit.totalTopics} done)`
+                ? `Progress check (${nursingSemCounts.donePoints} of ${nursingSemCounts.totalPoints} points)`
+                : `Progress check (${audit.doneTopics} of ${audit.totalTopics} done)`
             }
             icon={<ShieldCheck size={16} strokeWidth={2} color={t.actionText} />}
             onPress={() => {
               setShowPlanMenu(false);
               setShowAuditSheet(true);
+            }}
+          />
+          <OutlineButton
+            label="Progress & practice"
+            onPress={() => {
+              setShowPlanMenu(false);
+              setShowProgressSheet(true);
+            }}
+          />
+          <OutlineButton
+            label="Adjust schedule"
+            variant="action"
+            onPress={() => {
+              setShowPlanMenu(false);
+              setShowAdaptiveSheet(true);
+            }}
+          />
+          <OutlineButton
+            label="One topic per subject"
+            icon={<RefreshCw size={16} strokeWidth={2} color={t.fg} />}
+            onPress={() => {
+              setShowPlanMenu(false);
+              setShowRealignSheet(true);
             }}
           />
           <OutlineButton
@@ -1214,6 +1226,16 @@ export default function PlanScreen() {
         onClose={() => setBlockEditorDay(null)}
       />
 
+      <Sheet
+        visible={showProgressSheet}
+        title="PROGRESS & PRACTICE"
+        onClose={() => setShowProgressSheet(false)}
+      >
+        <View style={styles.sheetBody}>
+          <MasteryDashboardCard />
+        </View>
+      </Sheet>
+
       <AdaptivePlanSheet
         visible={showAdaptiveSheet}
         onClose={() => setShowAdaptiveSheet(false)}
@@ -1221,7 +1243,7 @@ export default function PlanScreen() {
 
       <Sheet
         visible={showRealignSheet}
-        title="RE-ALIGN PLAN"
+        title="ONE TOPIC PER SUBJECT"
         subtitle="Max 1 topic per subject each day"
         onClose={() => setShowRealignSheet(false)}
       >
@@ -1240,7 +1262,7 @@ export default function PlanScreen() {
             {`Keeps safe: ${wsBlocks.filter((b) => b.status === 'DONE').length} done · ${wsBlocks.filter((b) => b.status === 'PENDING' && ((b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1)).length} locked/custom · ${wsBlocks.filter((b) => b.status === 'PENDING' && b.block_kind === 'REVISION').length} reviews`}
           </Text>
           <PrimaryButton
-            label={`Re-align (${realignSubjectsPerDay} / day)`}
+            label={`Apply (${realignSubjectsPerDay} / day)`}
             onPress={() => {
               realignPlanOneTopicPerSubject(realignSubjectsPerDay);
               setShowRealignSheet(false);

@@ -9,6 +9,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { CalendarPlus, Check } from 'lucide-react-native';
 import { MangaHandTick } from '../manga/MangaHandTick';
+import { getSheetDensityMetrics, type SheetDensity } from '../../core/syllabusSheet';
 import { computeTopicProgress, parseStringList } from '../../core/trustAudit';
 import {
   EMPTY_SUBTOPICS,
@@ -28,22 +29,32 @@ import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 export function FullPageSyllabusView({
   subjects,
   topics,
+  density = 'NORMAL',
+  hideJumpBar = false,
+  externalScrollRef,
+  onSectionLayout,
   onOpenTopic,
   onPlanTopic,
 }: {
   subjects: readonly string[];
   topics: readonly DbCanonicalTopicRow[];
+  density?: SheetDensity;
+  hideJumpBar?: boolean;
+  externalScrollRef?: React.RefObject<ComponentRef<typeof ScrollView> | null>;
+  onSectionLayout?: (subject: string, y: number) => void;
   onOpenTopic: (topic: DbCanonicalTopicRow) => void;
   onPlanTopic: (topic: DbCanonicalTopicRow) => void;
 }) {
   const t = useTokens();
+  const dm = getSheetDensityMetrics(density);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
   const cycleTopicMastery = useExamStore((s) => s.cycleTopicMastery);
   const learnSubtopics = useLearningStore((s) => s.subtopics ?? EMPTY_SUBTOPICS);
   const toggleLearnSubDone = useLearningStore((s) => s.toggleSubtopicComplete);
 
-  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const internalScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollRef = externalScrollRef ?? internalScrollRef;
   const sectionYRef = useRef<Record<string, number>>({});
   const [activeJump, setActiveJump] = useState<string>(subjects[0] ?? '');
 
@@ -84,41 +95,43 @@ export function FullPageSyllabusView({
   return (
     <View style={[styles.root, { backgroundColor: t.bg }]}>
       {/* Fixed-height quick-jump subject bar */}
-      <View style={[styles.jumpBar, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.jumpInner}
-        >
-          {grouped.map((g) => {
-            const active = activeJump === g.subject;
-            return (
-              <Pressable
-                key={g.subject}
-                onPress={() => jumpToSubject(g.subject)}
-                accessibilityRole="button"
-                accessibilityLabel={`Jump to ${g.subject}`}
-                style={[
-                  styles.jumpChip,
-                  {
-                    borderColor: active ? t.actionFill : t.controlOutline,
-                    backgroundColor: active ? t.actionFill : t.bg,
-                  },
-                ]}
-              >
-                <Text
+      {!hideJumpBar ? (
+        <View style={[styles.jumpBar, { borderBottomColor: t.hairline, backgroundColor: t.plane }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.jumpInner}
+          >
+            {grouped.map((g) => {
+              const active = activeJump === g.subject;
+              return (
+                <Pressable
+                  key={g.subject}
+                  onPress={() => jumpToSubject(g.subject)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Jump to ${g.subject}`}
                   style={[
-                    TYPE.label,
-                    { fontSize: 11, color: active ? t.onFill : t.fg },
+                    styles.jumpChip,
+                    {
+                      borderColor: active ? t.actionFill : t.controlOutline,
+                      backgroundColor: active ? t.actionFill : t.bg,
+                    },
                   ]}
                 >
-                  {g.subject} ({g.done}/{g.rows.length})
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+                  <Text
+                    style={[
+                      TYPE.label,
+                      { fontSize: 11, color: active ? t.onFill : t.fg },
+                    ]}
+                  >
+                    {g.subject} ({g.done}/{g.rows.length})
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
 
       {/* Single continuous uncollapsed printed-paper syllabus sheet */}
       <ScrollView
@@ -131,18 +144,39 @@ export function FullPageSyllabusView({
             key={g.subject}
             onLayout={(e) => {
               sectionYRef.current[g.subject] = e.nativeEvent.layout.y;
+              onSectionLayout?.(g.subject, e.nativeEvent.layout.y);
             }}
-            style={styles.subjectSection}
+            style={[styles.subjectSection, { marginTop: dm.subjectGap }]}
           >
             {/* Subject Header */}
             <View
               style={[
                 styles.subjectHeader,
-                { borderTopColor: t.fg, borderBottomColor: t.hairline, backgroundColor: t.plane },
+                {
+                  borderTopColor: t.fg,
+                  borderBottomColor: t.hairline,
+                  backgroundColor: t.plane,
+                  paddingVertical: dm.subjectPadV,
+                },
               ]}
             >
-              <View style={[styles.subjectBar, { backgroundColor: t.actionFill }]} />
-              <Text style={[TYPE.screenTitle, styles.subjectTitle, { color: t.fg }]}>
+              <View
+                style={[
+                  styles.subjectBar,
+                  { backgroundColor: t.actionFill, marginVertical: -dm.subjectPadV },
+                ]}
+              />
+              <Text
+                style={[
+                  TYPE.screenTitle,
+                  styles.subjectTitle,
+                  {
+                    color: t.fg,
+                    fontSize: dm.subjectTitleSize,
+                    lineHeight: dm.subjectTitleLineHeight,
+                  },
+                ]}
+              >
                 {g.subject}
               </Text>
               <Text style={[TYPE.label, { color: t.actionText }]}>
@@ -169,10 +203,16 @@ export function FullPageSyllabusView({
               return (
                 <View
                   key={tp.id}
-                  style={[styles.topicBlock, { borderBottomColor: t.hairline }]}
+                  style={[
+                    styles.topicBlock,
+                    {
+                      borderBottomColor: t.hairline,
+                      paddingVertical: density === 'COMPACT' ? 8 : 12,
+                    },
+                  ]}
                 >
                   <View style={styles.topicHead}>
-                    <Text style={[TYPE.label, { color: t.inkMuted, width: 26 }]}>
+                    <Text style={[TYPE.label, { color: t.inkMuted, width: 24, fontSize: dm.indexSize }]}>
                       {String(tIdx + 1).padStart(2, '0')}
                     </Text>
                     <Pressable
@@ -184,8 +224,8 @@ export function FullPageSyllabusView({
                         style={[
                           TYPE.title,
                           {
-                            fontSize: 18,
-                            lineHeight: 23,
+                            fontSize: density === 'COMPACT' ? 15 : 18,
+                            lineHeight: density === 'COMPACT' ? 19 : 23,
                             color: prog.isStrictlyDone ? t.inkMuted : t.fg,
                             textDecorationLine: prog.isStrictlyDone ? 'line-through' : 'none',
                           },
@@ -193,7 +233,7 @@ export function FullPageSyllabusView({
                       >
                         {tp.title}
                       </Text>
-                      <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 1 }]}>
+                      <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 1, fontSize: dm.metaSize }]}>
                         {hasBreakdown
                           ? `${breakdownSubs.filter((b) => b.completion_pct >= 100).length}/${breakdownSubs.length} concepts`
                           : hasCanonical
@@ -235,7 +275,7 @@ export function FullPageSyllabusView({
                             }}
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked }}
-                            style={styles.subItem}
+                            style={[styles.subItem, { paddingVertical: dm.subPadV, minHeight: density === 'COMPACT' ? 28 : 36 }]}
                           >
                             <View
                               style={[
@@ -254,6 +294,8 @@ export function FullPageSyllabusView({
                               style={[
                                 styles.subLabel,
                                 {
+                                  fontSize: dm.subLabelSize,
+                                  lineHeight: dm.subLabelLineHeight,
                                   color: checked ? t.inkMuted : t.fg,
                                   textDecorationLine: checked ? 'line-through' : 'none',
                                 },
@@ -279,7 +321,7 @@ export function FullPageSyllabusView({
                             }}
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked }}
-                            style={styles.subItem}
+                            style={[styles.subItem, { paddingVertical: dm.subPadV, minHeight: density === 'COMPACT' ? 28 : 36 }]}
                           >
                             <View
                               style={[
@@ -298,6 +340,8 @@ export function FullPageSyllabusView({
                               style={[
                                 styles.subLabel,
                                 {
+                                  fontSize: dm.subLabelSize,
+                                  lineHeight: dm.subLabelLineHeight,
                                   color: checked ? t.inkMuted : t.fg,
                                   textDecorationLine: checked ? 'line-through' : 'none',
                                 },

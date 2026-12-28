@@ -19,9 +19,9 @@ import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 type PlanMode = 'GENERATE' | 'REBALANCE_MISSED' | 'PULL_AHEAD';
 
 const MODE_OPTIONS: ReadonlyArray<{ value: PlanMode; label: string }> = [
-  { value: 'GENERATE', label: 'Subtopic plan' },
-  { value: 'REBALANCE_MISSED', label: 'Rebalance' },
-  { value: 'PULL_AHEAD', label: 'Pull ahead' },
+  { value: 'GENERATE', label: 'Build plan' },
+  { value: 'REBALANCE_MISSED', label: 'Catch up' },
+  { value: 'PULL_AHEAD', label: 'Move ahead' },
 ];
 
 export function AdaptivePlanSheet({
@@ -100,7 +100,7 @@ export function AdaptivePlanSheet({
   };
 
   return (
-    <Sheet visible={visible} title="ADAPTIVE PLANNER" onClose={onClose}>
+    <Sheet visible={visible} title="ADJUST SCHEDULE" onClose={onClose}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Segmented options={MODE_OPTIONS} value={mode} onChange={setMode} />
 
@@ -168,9 +168,9 @@ export function AdaptivePlanSheet({
           ))}
         </View>
 
-        {/* Configurable mastery thresholds */}
+        {/* Configurable target scores */}
         <View style={[styles.previewBox, { borderColor: t.hairline, backgroundColor: t.bg }]}>
-          <Text style={[TYPE.label, { color: t.inkMuted }]}>MASTERY THRESHOLDS (%)</Text>
+          <Text style={[TYPE.label, { color: t.inkMuted }]}>TARGET SCORE (%)</Text>
           <View style={[styles.row, { marginTop: 8 }]}>
             <View style={[styles.field, styles.flex1]}>
               <Text style={[TYPE.meta, { color: t.inkMuted }]}>Needs practice &lt;</Text>
@@ -182,7 +182,7 @@ export function AdaptivePlanSheet({
               />
             </View>
             <View style={[styles.field, styles.flex1]}>
-              <Text style={[TYPE.meta, { color: t.inkMuted }]}>Mastered ≥</Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted }]}>Strong ≥</Text>
               <TextInput
                 value={masteryMinDraft}
                 onChangeText={setMasteryMinDraft}
@@ -192,7 +192,7 @@ export function AdaptivePlanSheet({
             </View>
           </View>
           <OutlineButton
-            label="Save thresholds"
+            label="Save target"
             height={40}
             onPress={() => {
               setThresholds({
@@ -205,7 +205,7 @@ export function AdaptivePlanSheet({
           />
         </View>
 
-        <PrimaryButton label="Apply adaptive plan" onPress={handleApply} />
+        <PrimaryButton label="Apply schedule" onPress={handleApply} />
       </ScrollView>
     </Sheet>
   );
