@@ -19,7 +19,7 @@ import {
   Search,
   X,
 } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { OutlineButton, PrimaryButton, Segmented } from '../primitives';
 import {
   formatFriendlyDate,
@@ -308,7 +308,7 @@ export function MicroTargetSearchModal({
   };
 
   const toggleUnitSelection = (tp: (typeof activeTopics)[number]) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const pts = getEligiblePointsForUnit(tp);
     if (pts.length === 0) return;
     setPickedPointsMap((prev) => {
@@ -331,7 +331,7 @@ export function MicroTargetSearchModal({
   };
 
   const toggleSinglePoint = (tp: (typeof activeTopics)[number], pt: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const key = `${tp.id}::${pt}`;
     setPickedPointsMap((prev) => {
       const next = { ...prev };
@@ -349,7 +349,7 @@ export function MicroTargetSearchModal({
   };
 
   const toggleSubjectAll = (sub: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const units = step2Units.filter((u) => u.subject === sub);
     const allEligible = units.flatMap((u) =>
       getEligiblePointsForUnit(u).map((pt) => ({ u, pt })),
@@ -376,7 +376,7 @@ export function MicroTargetSearchModal({
   };
 
   const toggleWeekday = (wd: number) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setStudyWeekdays((prev) => {
       if (prev.includes(wd)) {
         if (prev.length === 1) return prev; // keep at least 1 study day
@@ -388,7 +388,7 @@ export function MicroTargetSearchModal({
 
   const handleCreate = () => {
     if (selectedPointsList.length === 0) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     const defaultName =
       chosenSubjectsList.length === 1
         ? `${chosenSubjectsList[0]} ${isNursing && asClassTest ? 'Class Test' : 'Plan'}`
@@ -497,7 +497,7 @@ export function MicroTargetSearchModal({
             {subjectSummaries.length > 0 ? (
               <Pressable
                 onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
+                  triggerHaptic('selection');
                   const allSelected = subjectSummaries.every((s) => Boolean(selectedSubjects[s.subject]));
                   if (allSelected) {
                     setSelectedSubjects({});
@@ -529,7 +529,7 @@ export function MicroTargetSearchModal({
                 <Pressable
                   key={s.subject}
                   onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
+                    triggerHaptic('selection');
                     setSelectedSubjects((prev) => ({ ...prev, [s.subject]: !prev[s.subject] }));
                   }}
                   accessibilityRole="checkbox"
@@ -844,7 +844,7 @@ export function MicroTargetSearchModal({
               <View style={styles.field}>
                 <Pressable
                   onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
+                    triggerHaptic('selection');
                     setAsClassTest((v) => !v);
                   }}
                   accessibilityRole="switch"

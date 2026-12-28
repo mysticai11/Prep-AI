@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet } from '../primitives';
 import {
@@ -102,7 +102,7 @@ export function PartialSplitSheet({
   const plusTwoIdx = block.day_index + 2;
 
   const togglePoint = (pt: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setPickedPts((prev) =>
       prev.includes(pt) ? prev.filter((x) => x !== pt) : [...prev, pt],
     );
@@ -112,9 +112,7 @@ export function PartialSplitSheet({
 
   const handleSave = () => {
     if (!canSave) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => undefined,
-    );
+    triggerHaptic('success');
     completePartialBlock({
       blockId: block.id,
       finishedPoints: pickedPts,

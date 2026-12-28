@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet } from '../primitives';
 import {
@@ -94,7 +94,7 @@ export function TopicWrapSheet({
   };
 
   const toggleItem = (st: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelected((prev) =>
       prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st],
     );

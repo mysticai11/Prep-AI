@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
@@ -62,7 +62,7 @@ export function SimpleCalendarPicker({
   }, [viewYear, viewMonth]);
 
   const shiftMonth = (delta: number) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const d = new Date(viewYear, viewMonth + delta, 1, 12, 0, 0);
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
@@ -108,7 +108,7 @@ export function SimpleCalendarPicker({
               key={c.iso}
               disabled={isDisabled}
               onPress={() => {
-                Haptics.selectionAsync().catch(() => undefined);
+                triggerHaptic('selection');
                 onSelectDate(c.iso!);
               }}
               accessibilityRole="button"

@@ -10,7 +10,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../core/native/haptics';
 import {
   Play,
 } from 'lucide-react-native';
@@ -116,7 +116,7 @@ export function SwissSwipeBlock({
   const a11yRowLabel = `${eyebrow}. ${baseTitle}`;
 
   const fireThresholdHaptic = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    triggerHaptic('medium');
   };
 
   const measureAndToggleDone = () => {
@@ -137,7 +137,7 @@ export function SwissSwipeBlock({
   };
 
   const measureAndStart = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
     const node = numeralRef.current;
     if (node && typeof node.measureInWindow === 'function') {
       node.measureInWindow((x: number, y: number, width: number, height: number) => {
@@ -149,7 +149,7 @@ export function SwissSwipeBlock({
   };
 
   const firePush = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
     onPushTomorrow();
   };
 
@@ -378,7 +378,7 @@ export function SwissSwipeBlock({
                 {isUpcoming ? (
                   <Pressable
                     onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                      triggerHaptic('light');
                       onMoveToToday?.();
                     }}
                     accessibilityRole="button"

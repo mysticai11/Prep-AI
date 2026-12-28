@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import {
   evaluateOmrAttempt,
@@ -148,7 +148,7 @@ export function OmrEngineModal({
   );
 
   const selectOpt = (qNo: number, opt: 'A' | 'B' | 'C' | 'D') => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setRows((prev) =>
       prev.map((r) =>
         r.qNo === qNo
@@ -246,7 +246,7 @@ export function OmrEngineModal({
     }
 
     triggerSakuga({ kind: 'MOCK_SUBMIT', nonce: Date.now() });
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     onClose();
   };
 

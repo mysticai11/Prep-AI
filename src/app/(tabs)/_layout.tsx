@@ -7,7 +7,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   BookOpen,
   CalendarRange,
@@ -130,7 +130,7 @@ function KuonGlidingTabBar({
             key={route.key}
             onPress={() => {
               if (!focused) {
-                Haptics.selectionAsync().catch(() => undefined);
+                triggerHaptic('selection');
                 navRouter.navigate(href as never);
               }
             }}
@@ -179,7 +179,7 @@ export default function TabsLayout() {
     if (nextIdx !== -1 && nextIdx !== prevIdx.current) {
       const dir: 1 | -1 = nextIdx > prevIdx.current ? 1 : -1;
       prevIdx.current = nextIdx;
-      Haptics.selectionAsync().catch(() => undefined);
+      triggerHaptic('selection');
       trigger({ kind: 'TAB_WIPE', nonce: Date.now(), direction: dir });
     }
   };

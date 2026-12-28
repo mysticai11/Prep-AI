@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { ArrowDown, ArrowUp, Check } from 'lucide-react-native';
 import { OutlineButton, Segmented } from '../primitives';
 import {
@@ -93,7 +93,7 @@ export function WeeklyTimetableGrid({
   const t = useTokens();
 
   const toggleDay = (subject: string, dow: number) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const current = value.subjectWeekdays[subject] ?? [];
     const nextDays = current.includes(dow)
       ? current.filter((d) => d !== dow)
@@ -108,7 +108,7 @@ export function WeeklyTimetableGrid({
   };
 
   const applyCalmPreset = () => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const preset = buildCalmWeekdayPreset(
       subjects,
       mathsHeroEnabled,
@@ -126,7 +126,7 @@ export function WeeklyTimetableGrid({
     const order = value.sequentialSubjectOrder.filter((s) => s !== 'Maths Hero');
     const target = idx + dir;
     if (target < 0 || target >= order.length) return;
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const nextOrder = [...order];
     const [item] = nextOrder.splice(idx, 1);
     nextOrder.splice(target, 0, item);
@@ -153,7 +153,7 @@ export function WeeklyTimetableGrid({
         options={MODE_OPTIONS}
         value={value.weeklyStudyMode}
         onChange={(nextMode) => {
-          Haptics.selectionAsync().catch(() => undefined);
+          triggerHaptic('selection');
           onChange({ ...value, weeklyStudyMode: nextMode });
         }}
       />
@@ -172,34 +172,6 @@ export function WeeklyTimetableGrid({
           </View>
 
           <View style={[styles.gridTable, { borderColor: t.hairline }]}>
-            {/* Header row */}
-            <View
-              style={[
-                styles.gridHeader,
-                { backgroundColor: t.plane, borderBottomColor: t.hairline },
-              ]}
-            >
-              <Text style={[TYPE.label, styles.subColLabel, { color: t.inkMuted }]}>
-                SUBJECT
-              </Text>
-              <View style={styles.daysRow}>
-                {WEEKDAYS_MON_SUN.map((d) => (
-                  <Text
-                    key={d.dow}
-                    style={[
-                      TYPE.label,
-                      styles.dayHeadCell,
-                      {
-                        color: d.dow === value.revisionWeekday ? t.nowText : t.inkMuted,
-                      },
-                    ]}
-                  >
-                    {d.short}
-                  </Text>
-                ))}
-              </View>
-            </View>
-
             {subjects.map((sub, sIdx) => {
               const assigned = value.subjectWeekdays[sub] ?? [];
               const paused = assigned.length === 0;
@@ -207,7 +179,7 @@ export function WeeklyTimetableGrid({
                 <View
                   key={sub}
                   style={[
-                    styles.gridRow,
+                    styles.gridRowStacked,
                     {
                       borderBottomWidth: sIdx < subjects.length - 1 ? GRID.ruleHair : 0,
                       borderBottomColor: t.hairline,
@@ -215,23 +187,26 @@ export function WeeklyTimetableGrid({
                     },
                   ]}
                 >
-                  <View style={styles.subNameCol}>
+                  <View style={styles.subHeadLine}>
                     <Text
                       style={[
                         styles.subName,
-                        { color: paused ? t.inkMuted : t.fg },
+                        { color: paused ? t.inkMuted : t.fg, flex: 1 },
                       ]}
                     >
                       {sub}
                     </Text>
-                    {paused ? (
-                      <Text style={[styles.pausedNote, { color: t.nowText }]}>
-                        Paused (0 days)
-                      </Text>
-                    ) : null}
+                    <Text
+                      style={[
+                        styles.pausedNote,
+                        { color: paused ? t.nowText : t.inkMuted },
+                      ]}
+                    >
+                      {paused ? 'Paused (0d)' : `${assigned.length}d/wk`}
+                    </Text>
                   </View>
 
-                  <View style={styles.daysRow}>
+                  <View style={styles.daysRowFull}>
                     {WEEKDAYS_MON_SUN.map((d) => {
                       const active = assigned.includes(d.dow);
                       const isRevDay = d.dow === value.revisionWeekday;
@@ -243,7 +218,7 @@ export function WeeklyTimetableGrid({
                           accessibilityState={{ checked: active }}
                           accessibilityLabel={`${sub} on ${d.label}`}
                           style={[
-                            styles.dayCell,
+                            styles.dayCellStacked,
                             {
                               borderColor: active
                                 ? t.actionFill
@@ -258,9 +233,14 @@ export function WeeklyTimetableGrid({
                             },
                           ]}
                         >
-                          {active ? (
-                            <Check size={12} strokeWidth={3} color={t.onFill} />
-                          ) : null}
+                          <Text
+                            style={[
+                              styles.dayCellLabel,
+                              { color: active ? t.onFill : isRevDay ? t.nowText : t.fg },
+                            ]}
+                          >
+                            {d.short}
+                          </Text>
                         </Pressable>
                       );
                     })}
@@ -358,7 +338,7 @@ export function WeeklyTimetableGrid({
               <Pressable
                 key={d.dow}
                 onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
+                  triggerHaptic('selection');
                   onChange({ ...value, revisionWeekday: d.dow });
                 }}
                 accessibilityRole="radio"
@@ -387,7 +367,7 @@ export function WeeklyTimetableGrid({
 
         <Pressable
           onPress={() => {
-            Haptics.selectionAsync().catch(() => undefined);
+            triggerHaptic('selection');
             onChange({ ...value, enableDailyRecap: !value.enableDailyRecap });
           }}
           accessibilityRole="switch"
@@ -459,13 +439,32 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 10,
   },
-  gridRow: {
+  gridRowStacked: {
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    gap: 8,
+  },
+  subHeadLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    minHeight: 46,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  daysRowFull: {
+    flexDirection: 'row',
     gap: 6,
+  },
+  dayCellStacked: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayCellLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
   },
   subNameCol: {
     width: 98,

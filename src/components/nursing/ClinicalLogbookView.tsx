@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   getNursingSemesterSeed,
   type NursingSemesterNumber,
@@ -71,7 +71,7 @@ export function ClinicalLogbookView({ semester }: { semester: NursingSemesterNum
             <View style={styles.chipRow}>
               <Pressable
                 onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
+                  triggerHaptic('selection');
                   updateNursingClinicalLog(row.procedure_id, {
                     skill_lab_done: labDone ? 0 : 1,
                   });
@@ -94,7 +94,7 @@ export function ClinicalLogbookView({ semester }: { semester: NursingSemesterNum
               </Pressable>
               <Pressable
                 onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
+                  triggerHaptic('selection');
                   updateNursingClinicalLog(row.procedure_id, {
                     clinical_done: clinDone ? 0 : 1,
                     status: !clinDone ? 'INDEPENDENT' : 'PENDING',

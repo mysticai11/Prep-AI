@@ -6,7 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { CalendarPlus, Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import {
   buildNursingUnitTopicId,
@@ -118,13 +118,13 @@ export function FullPaperSyllabusView({
     sections.find((sec) => sec.course.courseCode === activeCourseCode) ?? sections[0] ?? null;
 
   const selectCourse = (courseCode: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setActiveCourseCode(courseCode);
     paperScrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   const toggleUnitCollapse = (topicId: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setExpandedUnitIds((prev) => {
       const next = { ...prev, [topicId]: !prev[topicId] };
       if (!next[topicId]) delete next[topicId];
@@ -341,7 +341,7 @@ export function FullPaperSyllabusView({
                         {!isReadOnlyPreview ? (
                           <Pressable
                             onPress={() => {
-                              Haptics.selectionAsync().catch(() => undefined);
+                              triggerHaptic('selection');
                               onScheduleUnit(unit);
                             }}
                             accessibilityRole="button"
@@ -383,9 +383,7 @@ export function FullPaperSyllabusView({
                       {prog.subtopics.length === 0 ? (
                         <Pressable
                           onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                              () => undefined,
-                            );
+                            triggerHaptic('light');
                             cycleTopicMastery(unit.id);
                           }}
                           style={styles.topicRow}
@@ -415,7 +413,7 @@ export function FullPaperSyllabusView({
                                 disabled={isReadOnlyPreview}
                                 onPress={() => {
                                   if (isReadOnlyPreview) return;
-                                  Haptics.selectionAsync().catch(() => undefined);
+                                  triggerHaptic('selection');
                                   toggleTopicSubtopicDone(unit.id, sub);
                                 }}
                                 accessibilityRole={isReadOnlyPreview ? 'text' : 'checkbox'}

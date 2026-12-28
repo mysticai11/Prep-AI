@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   ArrowLeft,
   CalendarPlus,
@@ -173,7 +173,7 @@ export function UnitReaderModal({
       minsPerDay,
       startDayIndex: todayDayIndex,
     });
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     setPlanMode(false);
     setPickedSubs({});
     const goToday = spreadDays <= 1;
@@ -237,7 +237,7 @@ export function UnitReaderModal({
             {!planMode && allSubs.length === 0 ? (
               <Pressable
                 onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                  triggerHaptic('light');
                   cycleTopicMastery(topic.id);
                 }}
                 style={[
@@ -293,7 +293,7 @@ export function UnitReaderModal({
                     <View key={`${st}_${idx}`} style={[styles.subRow, { borderBottomColor: t.hairline }]}>
                       <Pressable
                         onPress={() => {
-                          Haptics.selectionAsync().catch(() => undefined);
+                          triggerHaptic('selection');
                           toggleTopicSubtopicDone(topic.id, st);
                         }}
                         accessibilityRole="checkbox"
@@ -424,7 +424,7 @@ export function UnitReaderModal({
                           <Pressable
                             key={`${st}_${idx}`}
                             onPress={() => {
-                              Haptics.selectionAsync().catch(() => undefined);
+                              triggerHaptic('selection');
                               setPickedSubs((prev) => ({ ...prev, [st]: !prev[st] }));
                             }}
                             style={[styles.pickRow, { borderBottomColor: t.hairline }]}
@@ -539,7 +539,7 @@ export function UnitReaderModal({
               label="Schedule Unit / Subtopics"
               icon={<CalendarPlus size={17} strokeWidth={2.2} color={t.onFill} />}
               onPress={() => {
-                Haptics.selectionAsync().catch(() => undefined);
+                triggerHaptic('selection');
                 setPlanMode(true);
               }}
             />

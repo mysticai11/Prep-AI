@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, X } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton } from '../primitives';
 import {
@@ -156,10 +156,10 @@ export function MicroDrillsModal({
     if (isRight) {
       setCorrectCount((c) => c + 1);
       triggerSakuga({ kind: 'CORRECT_HIT', nonce: Date.now() });
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      triggerHaptic('light');
     } else {
       triggerSakuga({ kind: 'WRONG_HIT', nonce: Date.now() });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
+      triggerHaptic('success');
     }
   };
 
@@ -187,7 +187,7 @@ export function MicroDrillsModal({
   const handleNext = () => {
     if (idx + 1 >= cards.length) {
       setDone(true);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      triggerHaptic('success');
     } else {
       setIdx((i) => i + 1);
       setAnswered(null);

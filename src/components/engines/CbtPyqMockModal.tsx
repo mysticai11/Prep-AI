@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import {
   analyzeCbtAttempt,
@@ -154,7 +154,7 @@ export function CbtPyqMockModal({
       setCalmSecLeft((c) => {
         const next = Math.max(0, c - 1);
         if (next % 8 === 0 || next === 0) {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+          triggerHaptic('light');
         }
         return next;
       });
@@ -194,7 +194,7 @@ export function CbtPyqMockModal({
     setReport(analyzed);
     setPhase('REPORT');
     triggerSakuga({ kind: 'MOCK_SUBMIT', nonce: Date.now() });
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
   }, [deck, answers, timeSpent, confidences, passNum, ws?.pos_mark, ws?.neg_mark, sectionWeights, completeCbtDiagnosticAttempt, triggerSakuga]);
 
   useEffect(() => {
@@ -254,7 +254,7 @@ export function CbtPyqMockModal({
     setGlobalSecLeft(900);
     setSectionSecLeft(null);
     setPhase('RUNNING');
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
+    triggerHaptic('medium');
   };
 
   const startTest = (limit: number) => {
@@ -285,7 +285,7 @@ export function CbtPyqMockModal({
       setSectionSecLeft(null);
     }
     setPhase('RUNNING');
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => undefined);
+    triggerHaptic('medium');
   };
 
   const curQ = deck[curIdx];
@@ -552,7 +552,7 @@ export function CbtPyqMockModal({
                     >
                       <Pressable
                         onPress={() => {
-                          Haptics.selectionAsync().catch(() => undefined);
+                          triggerHaptic('selection');
                           setAnswers((prev) => ({
                             ...prev,
                             [curQ.id]: prev[curQ.id] === idx ? null : idx,
@@ -574,7 +574,7 @@ export function CbtPyqMockModal({
                       </Pressable>
                       <Pressable
                         onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                          triggerHaptic('light');
                           triggerSakuga({ kind: 'CARD_PROMOTE', nonce: Date.now() });
                           setStruckOut((prev) => ({
                             ...prev,

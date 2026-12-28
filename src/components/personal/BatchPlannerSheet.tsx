@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   evaluatePlanPace,
   isHisLectureSubject,
@@ -120,20 +120,20 @@ export function BatchPlannerSheet({
   );
 
   const toggleTopic = (id: string) => {
-    void Haptics.selectionAsync();
+    triggerHaptic('selection');
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
 
   const handleStart = () => {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     setHisActiveBatch({ topicIds: selectedIds, targetDays });
     onClose();
   };
 
   const handleClear = () => {
-    void Haptics.selectionAsync();
+    triggerHaptic('selection');
     clearHisActiveBatch();
     onClose();
   };

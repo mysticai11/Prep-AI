@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   AlertTriangle,
   Check,
@@ -117,7 +117,7 @@ export function DailyNotesSheet({
   const dateIso = addDays(wsStart, Math.max(0, viewingDay - 1));
 
   const toggleAction = (id: string, current: boolean) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setCheckedMap((prev) => ({ ...prev, [id]: !current }));
   };
 
@@ -126,7 +126,7 @@ export function DailyNotesSheet({
       onClose();
       return;
     }
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     saveAndApplyDailyNote({
       dayIndex: viewingDay,
       dateIso,
@@ -138,9 +138,7 @@ export function DailyNotesSheet({
 
   const handleApply = () => {
     if (!body.trim()) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => undefined,
-    );
+    triggerHaptic('success');
     saveAndApplyDailyNote({
       dayIndex: viewingDay,
       dateIso,

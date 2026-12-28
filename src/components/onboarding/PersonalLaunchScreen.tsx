@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Calendar, Check, X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
   SimpleCalendarPicker,
@@ -91,7 +91,7 @@ export function PersonalLaunchScreen({
   const [showSemCalendar, setShowSemCalendar] = useState(false);
 
   const handleToggleDay = (subjectKey: string, dayIdx: number) => {
-    void Haptics.selectionAsync();
+    triggerHaptic('selection');
     setSubjectWeekdays((prev) => {
       const curr = prev[subjectKey] ?? [];
       const exists = curr.includes(dayIdx);
@@ -101,7 +101,7 @@ export function PersonalLaunchScreen({
   };
 
   const handleStartHis = () => {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     activatePersonalHisProfile({
       examDates,
       subjectWeekdays,
@@ -111,7 +111,7 @@ export function PersonalLaunchScreen({
   };
 
   const handleStartHer = () => {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     activatePersonalHerProfile({
       nursingSemester,
       semesterExamDate,
@@ -179,7 +179,7 @@ export function PersonalLaunchScreen({
 
               <Pressable
                 onPress={() => {
-                  void Haptics.selectionAsync();
+                  triggerHaptic('selection');
                   setStep('HIS_SETUP');
                 }}
                 accessibilityRole="button"
@@ -198,7 +198,7 @@ export function PersonalLaunchScreen({
 
               <Pressable
                 onPress={() => {
-                  void Haptics.selectionAsync();
+                  triggerHaptic('selection');
                   setStep('HER_SETUP');
                 }}
                 accessibilityRole="button"
@@ -287,41 +287,52 @@ export function PersonalLaunchScreen({
               </Text>
 
               <View style={[styles.gridCard, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-                <View style={styles.gridHeaderRow}>
-                  <View style={styles.gridLabelCol} />
-                  {WEEKDAYS.map((d) => (
-                    <Text key={d.index} style={[styles.gridDayHead, { color: t.inkMuted }]}>
-                      {d.short}
-                    </Text>
-                  ))}
-                </View>
-
-                {HIS_TIMETABLE_SUBJECTS.map((subj) => {
+                {HIS_TIMETABLE_SUBJECTS.map((subj, idx) => {
                   const activeDays = subjectWeekdays[subj.key] ?? [];
                   return (
-                    <View key={subj.key} style={[styles.gridRow, { borderTopColor: t.hairline }]}>
-                      <Text style={[styles.gridSubjLabel, { color: t.fg }]}>{subj.label}</Text>
-                      {WEEKDAYS.map((d) => {
-                        const on = activeDays.includes(d.index);
-                        return (
-                          <Pressable
-                            key={d.index}
-                            onPress={() => handleToggleDay(subj.key, d.index)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${subj.label} on day ${d.short}`}
-                            accessibilityState={{ selected: on }}
-                            style={[
-                              styles.dayCell,
-                              {
-                                borderColor: on ? t.actionFill : t.controlOutline,
-                                backgroundColor: on ? t.actionFill : t.bg,
-                              },
-                            ]}
-                          >
-                            {on ? <Check size={14} color={t.onFill} strokeWidth={3} /> : null}
-                          </Pressable>
-                        );
-                      })}
+                    <View
+                      key={subj.key}
+                      style={[
+                        styles.gridRowStacked,
+                        idx > 0 ? { borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline } : null,
+                      ]}
+                    >
+                      <View style={styles.subHeadLine}>
+                        <Text style={[styles.gridSubjLabel, { color: t.fg }]}>{subj.label}</Text>
+                        <Text style={[styles.subCount, { color: activeDays.length === 0 ? t.nowText : t.inkMuted }]}>
+                          {activeDays.length === 0 ? 'Paused (0d)' : `${activeDays.length}d/wk`}
+                        </Text>
+                      </View>
+                      <View style={styles.daysRowFull}>
+                        {WEEKDAYS.map((d) => {
+                          const on = activeDays.includes(d.index);
+                          return (
+                            <Pressable
+                              key={d.index}
+                              onPress={() => handleToggleDay(subj.key, d.index)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`${subj.label} on day ${d.short}`}
+                              accessibilityState={{ selected: on }}
+                              style={[
+                                styles.dayCellStacked,
+                                {
+                                  borderColor: on ? t.actionFill : t.controlOutline,
+                                  backgroundColor: on ? t.actionFill : t.bg,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.dayCellLabel,
+                                  { color: on ? t.onFill : t.fg },
+                                ]}
+                              >
+                                {d.short}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
                     </View>
                   );
                 })}
@@ -381,7 +392,7 @@ export function PersonalLaunchScreen({
                     <Pressable
                       key={sem}
                       onPress={() => {
-                        void Haptics.selectionAsync();
+                        triggerHaptic('selection');
                         setNursingSemester(sem);
                       }}
                       accessibilityRole="button"
@@ -625,11 +636,35 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.bold,
     fontSize: 11,
   },
-  gridRow: {
+  gridRowStacked: {
+    paddingVertical: 10,
+    gap: 8,
+  },
+  subHeadLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderTopWidth: GRID.ruleHair,
-    paddingVertical: 6,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  subCount: {
+    fontFamily: FONTS.semibold,
+    fontSize: 11,
+  },
+  daysRowFull: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  dayCellStacked: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayCellLabel: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
   },
   gridSubjLabel: {
     flex: 1,

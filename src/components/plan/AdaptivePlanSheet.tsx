@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Lock, Unlock } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Segmented, Sheet } from '../primitives';
 import { buildAdaptiveStudyPlan } from '../../core/syllabusIntelligence/adaptivePlanner';
@@ -118,7 +118,7 @@ export function AdaptivePlanSheet({
 
   const handleApply = () => {
     replaceWorkspaceStudyBlocks(activeWorkspaceId, preview.blocks);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     onClose();
   };
 
@@ -222,7 +222,7 @@ export function AdaptivePlanSheet({
                 needsPracticeMax: Number(weakCutoffDraft) || 70,
                 masteryAccuracyMin: Number(masteryMinDraft) || 85,
               });
-              Haptics.selectionAsync().catch(() => undefined);
+              triggerHaptic('selection');
             }}
             style={{ marginTop: 8 }}
           />

@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageFormat, makeImageFromView } from '@shopify/react-native-skia';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, Share2, X } from 'lucide-react-native';
 import { PrimaryButton, Segmented } from '../primitives';
 import { MangaFrame, MangaHalftoneBand } from '../manga/MangaPrimitives';
@@ -127,7 +127,7 @@ export function ExamSheetModal({
         `kuon-exam-sheet-${safeWs}-${todayIso}.png`,
       );
       await file.write(bytes);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      triggerHaptic('success');
 
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, {

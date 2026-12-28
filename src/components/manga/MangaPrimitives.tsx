@@ -17,7 +17,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { computeFittedClockMetrics } from '../../core/dayScale';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -316,7 +316,7 @@ export function SkiaMasteryMatrix({
     }
     if (idx !== lastHapticIdx.current) {
       lastHapticIdx.current = idx;
-      Haptics.selectionAsync().catch(() => undefined);
+      triggerHaptic('selection');
     }
     setActiveIdx(idx);
   };

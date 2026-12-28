@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, ChevronRight } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   SEM3_PYQ_VAULT,
   type NursingPyqItem,
@@ -44,7 +44,7 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
   }, [subFilter, fmtFilter]);
 
   const toggleStep = (key: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setTickedSteps((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
@@ -110,9 +110,7 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
                     <Pressable
                       key={opt}
                       onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                          () => undefined,
-                        );
+                        triggerHaptic('light');
                         setMcqPicks((prev) => ({ ...prev, [item.id]: idx }));
                       }}
                       style={[styles.mcqOpt, { borderColor, backgroundColor: bgColor }]}
@@ -282,7 +280,7 @@ export function Sem3PyqVaultView({ semester = 3 }: { semester?: number }) {
           <Pressable
             key={item.id}
             onPress={() => {
-              Haptics.selectionAsync().catch(() => undefined);
+              triggerHaptic('selection');
               setActiveItem(item);
             }}
             accessibilityRole="button"

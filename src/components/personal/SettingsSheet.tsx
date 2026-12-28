@@ -10,10 +10,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { ChevronRight, Download, Keyboard, Upload, Users, X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { ChevronRight, Download, FolderOpen, Keyboard, Trash2, Upload, Users, X } from 'lucide-react-native';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -51,6 +52,7 @@ export function SettingsSheet({
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
+  const eraseAllUserData = useExamStore((s) => s.eraseAllUserData);
   const updatePersonalScheduleConfig = useExamStore((s) => s.updatePersonalScheduleConfig);
   const switchPersonalUser = useExamStore((s) => s.switchPersonalUser);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
@@ -59,6 +61,8 @@ export function SettingsSheet({
   const setSakugaEnabled = useSakugaStore((s) => s.setSakugaEnabled);
   const sfxEnabled = useSakugaStore((s) => s.sfxEnabled);
   const setSfxEnabled = useSakugaStore((s) => s.setSfxEnabled);
+  const hapticsEnabled = useSakugaStore((s) => s.hapticsEnabled);
+  const setHapticsEnabled = useSakugaStore((s) => s.setHapticsEnabled);
 
   const [showRestoreBox, setShowRestoreBox] = useState(false);
   const [restoreText, setRestoreText] = useState('');
@@ -88,7 +92,7 @@ export function SettingsSheet({
   }, [visible, profile?.displayName]);
 
   const handleSaveName = () => {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     updatePersonalScheduleConfig({ displayName: nameDraft.trim() });
   };
 
@@ -130,6 +134,59 @@ export function SettingsSheet({
     }
   };
 
+  const handlePickJsonBackup = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets || picked.assets.length === 0) return;
+      const asset = picked.assets[0];
+      const file = new FileSystem.File(asset.uri);
+      const raw = await file.text();
+      const res = importBackupJson(raw);
+      if (res.ok) {
+        onClose();
+        showKuonAlert('Backup restored', res.message, undefined, 'action');
+      } else {
+        showKuonAlert('Invalid backup', res.message);
+      }
+    } catch {
+      showKuonAlert('Restore failed', 'Could not read that file. Export a fresh JSON backup and try again.');
+    }
+  };
+
+  const handleFactoryReset = () => {
+    showKuonAlert(
+      'Clear all data?',
+      'This erases your study history, plans, notes, and settings on this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Continue',
+          style: 'destructive',
+          onPress: () => {
+            showKuonAlert(
+              'Start completely fresh?',
+              'Confirm to erase all data and return to the setup screen. (Export a backup first if you want a copy.)',
+              [
+                { text: 'Keep Data', style: 'cancel' },
+                {
+                  text: 'Clear Everything',
+                  style: 'destructive',
+                  onPress: () => {
+                    onClose();
+                    setTimeout(() => eraseAllUserData(), 150);
+                  },
+                },
+              ],
+            );
+          },
+        },
+      ],
+    );
+  };
+
   const handleOpenTyping = () => {
     onClose();
     setTimeout(() => openTypingLog(), 150);
@@ -164,7 +221,7 @@ export function SettingsSheet({
                 <Pressable
                   key={opt.mode}
                   onPress={() => {
-                    void Haptics.selectionAsync();
+                    triggerHaptic('selection');
                     setTheme(opt.mode);
                   }}
                   accessibilityRole="button"
@@ -236,6 +293,21 @@ export function SettingsSheet({
                 accessibilityLabel="Toggle manga ink effects"
               />
             </View>
+            <View style={[styles.switchRow, { borderBottomColor: t.hairline }]}>
+              <View style={styles.rowText}>
+                <Text style={[styles.rowTitle, { color: t.fg }]}>Haptics</Text>
+                <Text style={[styles.rowSub, { color: t.inkMuted }]}>
+                  Subtle vibration feedback on taps
+                </Text>
+              </View>
+              <Switch
+                value={hapticsEnabled}
+                onValueChange={setHapticsEnabled}
+                trackColor={{ false: t.hairline, true: accent }}
+                thumbColor={t.onFill}
+                accessibilityLabel="Toggle haptics"
+              />
+            </View>
             <View style={styles.switchRow}>
               <View style={styles.rowText}>
                 <Text style={[styles.rowTitle, { color: t.fg }]}>Sound effects</Text>
@@ -288,13 +360,25 @@ export function SettingsSheet({
               <ChevronRight size={18} color={t.inkMuted} />
             </Pressable>
             <Pressable
+              onPress={() => {
+                void handlePickJsonBackup();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Pick backup JSON file"
+              style={[styles.actionRowInner, { borderBottomColor: t.hairline }]}
+            >
+              <FolderOpen size={18} color={t.fg} />
+              <Text style={[styles.actionTitle, { color: t.fg }]}>Pick JSON file</Text>
+              <ChevronRight size={18} color={t.inkMuted} />
+            </Pressable>
+            <Pressable
               onPress={() => setShowRestoreBox((v) => !v)}
               accessibilityRole="button"
-              accessibilityLabel="Restore backup JSON"
+              accessibilityLabel="Paste backup JSON"
               style={styles.actionRowInner}
             >
               <Upload size={18} color={t.fg} />
-              <Text style={[styles.actionTitle, { color: t.fg }]}>Restore from JSON</Text>
+              <Text style={[styles.actionTitle, { color: t.fg }]}>Paste JSON backup</Text>
               <ChevronRight size={18} color={t.inkMuted} />
             </Pressable>
           </View>
@@ -336,6 +420,22 @@ export function SettingsSheet({
             <Users size={18} color={t.fg} />
             <Text style={[styles.actionTitle, { color: t.fg }]}>Switch Person</Text>
             <ChevronRight size={18} color={t.inkMuted} />
+          </Pressable>
+
+          <Text style={[styles.sectionLabel, { color: t.nowText, marginTop: 22 }]}>
+            DANGER ZONE
+          </Text>
+          <Pressable
+            onPress={handleFactoryReset}
+            accessibilityRole="button"
+            accessibilityLabel="Clear all data and start fresh"
+            style={[styles.actionRow, { borderColor: t.nowFill, backgroundColor: t.plane }]}
+          >
+            <Trash2 size={18} color={t.nowText} />
+            <Text style={[styles.actionTitle, { color: t.nowText }]}>
+              Clear All Data &amp; Start Fresh
+            </Text>
+            <ChevronRight size={18} color={t.nowText} />
           </Pressable>
         </ScrollView>
       </SafeAreaView>

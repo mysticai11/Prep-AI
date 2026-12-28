@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar, Check, X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   SimpleCalendarPicker,
   formatFriendlyDate,
@@ -122,7 +122,7 @@ export function ClassTestSheet({
   }, [activeMode, canonicalTopics]);
 
   const toggleTopic = (id: string) => {
-    void Haptics.selectionAsync();
+    triggerHaptic('selection');
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
@@ -139,7 +139,7 @@ export function ClassTestSheet({
 
   const handleStart = () => {
     if (selectedIds.length === 0) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     startNursingClassTestMode({
       milestoneId: `ct_${Date.now()}`,
       title: title.trim() || 'Class Test',
@@ -152,7 +152,7 @@ export function ClassTestSheet({
   };
 
   const handleFinish = (cancelNoShift: boolean) => {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     finishNursingClassTestMode({
       convertDoneToRevision: cancelNoShift ? false : convertDoneToRev,
       cancelNoShift,

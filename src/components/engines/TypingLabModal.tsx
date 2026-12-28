@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { pickAndPersistTypingScreenshot } from '../../core/native/sfxAndPdf';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -61,7 +61,7 @@ export function TypingLabModal({
     const picked = await pickAndPersistTypingScreenshot();
     if (picked) {
       setScreenshotUri(picked.uri);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      triggerHaptic('light');
     }
   };
 
@@ -127,7 +127,7 @@ export function TypingLabModal({
         screenshot_uri: screenshotUri,
         note: noteText.trim() || null,
       });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      triggerHaptic('success');
       resetDraft();
     } finally {
       setSaving(false);

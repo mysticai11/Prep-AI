@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../core/native/haptics';
 import { ArrowLeft, Check } from 'lucide-react-native';
 import { Segmented } from '../components/primitives';
 import { FullPageSyllabusView } from '../components/syllabus/FullPageSyllabusView';
@@ -166,21 +166,21 @@ export default function SyllabusSheetScreen() {
   const dm = getSheetDensityMetrics(density);
 
   const handleModeChange = (next: SheetMode) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setMode(next);
     setPref(PREF_MODE_KEY, next);
   };
 
   const handleToggleDensity = () => {
     const next: SheetDensity = density === 'COMPACT' ? 'NORMAL' : 'COMPACT';
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setDensity(next);
     setPref(PREF_DENSITY_KEY, next);
   };
 
   const jumpToSubject = (sub: string) => {
     setActiveJump(sub);
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const y = sectionYRef.current[sub];
     if (typeof y === 'number') {
       scrollRef.current?.scrollTo({ y: Math.max(0, y - 4), animated: true });
@@ -380,12 +380,12 @@ export default function SyllabusSheetScreen() {
                         <Pressable
                           onPress={() => {
                             if (isReadOnlyPreview) return;
-                            Haptics.selectionAsync().catch(() => undefined);
+                            triggerHaptic('selection');
                             setEditUnit(row.left.topic);
                           }}
                           onLongPress={() => {
                             if (isReadOnlyPreview || row.left.totalSubtopics > 0) return;
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                            triggerHaptic('light');
                             cycleTopicMastery(row.left.topic.id);
                           }}
                           accessibilityRole="button"
@@ -443,12 +443,12 @@ export default function SyllabusSheetScreen() {
                           <Pressable
                             onPress={() => {
                               if (isReadOnlyPreview) return;
-                              Haptics.selectionAsync().catch(() => undefined);
+                              triggerHaptic('selection');
                               setEditUnit(row.right!.topic);
                             }}
                             onLongPress={() => {
                               if (isReadOnlyPreview || row.right!.totalSubtopics > 0) return;
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                              triggerHaptic('light');
                               cycleTopicMastery(row.right!.topic.id);
                             }}
                             accessibilityRole="button"

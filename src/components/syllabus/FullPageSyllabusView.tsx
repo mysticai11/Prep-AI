@@ -6,7 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { CalendarPlus, Check } from 'lucide-react-native';
 import { MangaHandTick } from '../manga/MangaHandTick';
 import { getSheetDensityMetrics, type SheetDensity } from '../../core/syllabusSheet';
@@ -74,7 +74,7 @@ export function FullPageSyllabusView({
 
   const jumpToSubject = (sub: string) => {
     setActiveJump(sub);
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const y = sectionYRef.current[sub];
     if (typeof y === 'number') {
       scrollRef.current?.scrollTo({ y: Math.max(0, y - 6), animated: true });
@@ -270,7 +270,7 @@ export function FullPageSyllabusView({
                           <Pressable
                             key={bs.id}
                             onPress={() => {
-                              Haptics.selectionAsync().catch(() => undefined);
+                              triggerHaptic('selection');
                               toggleLearnSubDone(bs.id);
                             }}
                             accessibilityRole="checkbox"
@@ -316,7 +316,7 @@ export function FullPageSyllabusView({
                           <Pressable
                             key={`${tp.id}_${sIdx}`}
                             onPress={() => {
-                              Haptics.selectionAsync().catch(() => undefined);
+                              triggerHaptic('selection');
                               toggleTopicSubtopicDone(tp.id, st);
                             }}
                             accessibilityRole="checkbox"

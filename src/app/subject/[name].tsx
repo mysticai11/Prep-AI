@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   ArrowDown,
   ArrowLeft,
@@ -245,9 +245,7 @@ export default function SubjectDetailRoute() {
                   <View style={styles.topicHead}>
                     <Pressable
                       onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                          () => undefined,
-                        );
+                        triggerHaptic('light');
                         cycleTopicMastery(topic.id);
                       }}
                       accessibilityRole="checkbox"
@@ -269,7 +267,7 @@ export default function SubjectDetailRoute() {
 
                     <Pressable
                       onPress={() => {
-                        Haptics.selectionAsync().catch(() => undefined);
+                        triggerHaptic('selection');
                         setTopicEditorState({
                           visible: true,
                           mode: 'EDIT',
@@ -337,9 +335,7 @@ export default function SubjectDetailRoute() {
                             topicId: topic.id,
                             mins: Math.round(Math.max(30, (topic.est_hours || 1) * 30)),
                           });
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                            () => undefined,
-                          );
+                          triggerHaptic('light');
                         }}
                         hitSlop={6}
                       >

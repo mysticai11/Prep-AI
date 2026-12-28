@@ -6,7 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   CalendarPlus,
   Check,
@@ -149,7 +149,7 @@ export function TriExamSyllabusView({
   );
 
   const toggleExpand = (id: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setExpandedMap((prev) => {
       const next = { ...prev, [id]: !prev[id] };
       setPref(EXPANDED_PREF_KEY, JSON.stringify(next));
@@ -158,14 +158,14 @@ export function TriExamSyllabusView({
   };
 
   const toggleSelect = (id: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
 
   const togglePst = (id: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setPstChecks((prev) => {
       const next = { ...prev, [id]: !prev[id] };
       setPref(PST_PET_PREF_KEY, JSON.stringify(next));
@@ -174,7 +174,7 @@ export function TriExamSyllabusView({
   };
 
   const handlePlanSingleTopic = (_topicId: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     openBatchPlanner();
   };
 
@@ -195,7 +195,7 @@ export function TriExamSyllabusView({
       }
     }
     if (items.length === 0) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
     openBatchPlanner();
     setSelectedIds([]);
   };
@@ -229,7 +229,7 @@ export function TriExamSyllabusView({
                 <Pressable
                   key={opt.key}
                   onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
+                    triggerHaptic('selection');
                     setExamFilter(opt.key);
                   }}
                   accessibilityRole="button"
@@ -289,7 +289,7 @@ export function TriExamSyllabusView({
                 <Pressable
                   key={sub}
                   onPress={() => {
-                    Haptics.selectionAsync().catch(() => undefined);
+                    triggerHaptic('selection');
                     setActiveSubject(sub);
                   }}
                   accessibilityRole="button"
@@ -433,7 +433,7 @@ export function TriExamSyllabusView({
                         <Pressable
                           key={pt}
                           onPress={() => {
-                            Haptics.selectionAsync().catch(() => undefined);
+                            triggerHaptic('selection');
                             toggleTopicSubtopicDone(tp.id, pt);
                           }}
                           accessibilityRole="checkbox"

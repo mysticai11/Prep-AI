@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, Grid3X3, SlidersHorizontal } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet, Tally, type TallyCellState } from '../primitives';
 import { LocalInkSlash } from '../LocalInkSlash';
@@ -86,7 +86,7 @@ export function ClassMatrixPanel({
   }, [nextCls, topicTitleById]);
 
   const openCell = (row: DbCourseClassRow) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setEditingId(row.id);
     setDraftTitle(row.title);
     setDraftNotes(row.notes);
@@ -250,7 +250,7 @@ export function ClassMatrixPanel({
                 }
                 onPress={() => {
                   const nextStatus = editingRow.status === 'DONE' ? 'PENDING' : 'DONE';
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                  triggerHaptic('medium');
                   if (nextStatus === 'DONE') {
                     setCellFlash({ id: editingRow.id, key: Date.now() });
                   }
@@ -263,7 +263,7 @@ export function ClassMatrixPanel({
                 variant={editingRow.revised === 1 ? 'action' : 'default'}
                 height={GRID.ctaHeight}
                 onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
+                  triggerHaptic('selection');
                   updateCourseClass({
                     classId: editingRow.id,
                     revised: editingRow.revised === 1 ? 0 : 1,

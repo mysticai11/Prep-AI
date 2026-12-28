@@ -6,7 +6,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   ArrowDown,
   ArrowUp,
@@ -130,7 +130,7 @@ export function BreakdownSection({
     });
     setNewSubTitle('');
     setShowAddForm(false);
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
   };
 
   const handleExpandOffline = () => {
@@ -155,9 +155,7 @@ export function BreakdownSection({
               topicTitle,
               subjectName,
             });
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-              () => undefined,
-            );
+            triggerHaptic('success');
           },
         },
       ],
@@ -182,7 +180,7 @@ export function BreakdownSection({
     });
     setPracticeForId(null);
     setPracCorrect('');
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
   };
 
   return (
@@ -306,7 +304,7 @@ export function BreakdownSection({
                 <View style={styles.subHead}>
                   <Pressable
                     onPress={() => {
-                      Haptics.selectionAsync().catch(() => undefined);
+                      triggerHaptic('selection');
                       toggleSubtopicComplete(st.id);
                     }}
                     accessibilityRole="checkbox"

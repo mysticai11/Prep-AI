@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, X } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton } from '../primitives';
 import { parseStringList } from '../../core/trustAudit';
@@ -56,7 +56,7 @@ export function LegacyPointsPromptModal() {
   const allSelected = allPoints.length > 0 && chosenList.length === allPoints.length;
 
   const toggleAll = () => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     if (allSelected) {
       setSelected({});
     } else {
@@ -105,7 +105,7 @@ export function LegacyPointsPromptModal() {
               <Pressable
                 key={`${pt}_${idx}`}
                 onPress={() => {
-                  Haptics.selectionAsync().catch(() => undefined);
+                  triggerHaptic('selection');
                   setSelected((prev) => ({ ...prev, [pt]: !prev[pt] }));
                 }}
                 accessibilityRole="checkbox"
@@ -137,7 +137,7 @@ export function LegacyPointsPromptModal() {
                 : `Save progress (${chosenList.length} point${chosenList.length === 1 ? '' : 's'})`
             }
             onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+              triggerHaptic('light');
               confirmLegacyBlockPoints(block.id, chosenList);
             }}
           />

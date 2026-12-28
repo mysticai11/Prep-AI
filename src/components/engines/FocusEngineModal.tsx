@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { useKeepAwake } from 'expo-keep-awake';
 import { Check, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react-native';
 import {
@@ -376,9 +376,7 @@ export function FocusEngineModal({
         !firedDoneRef.current
       ) {
         firedDoneRef.current = true;
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-          () => undefined,
-        );
+        triggerHaptic('success');
       }
     }, 500);
     return () => clearInterval(id);
@@ -468,7 +466,7 @@ export function FocusEngineModal({
   }, [visible, zenDim, confirmExit]);
 
   const handleToggleRun = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    triggerHaptic('medium');
     const now = Date.now();
     const next = snap.running ? pauseTimerSnapshot(snap, now) : startTimerSnapshot(snap, now);
     setNowMs(now);
@@ -479,7 +477,7 @@ export function FocusEngineModal({
   };
 
   const executeReset = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
     const now = Date.now();
     const snapshotBeforeReset = snap.running ? pauseTimerSnapshot(snap, now) : snap;
     setPreResetSnap(snapshotBeforeReset);
@@ -546,7 +544,7 @@ export function FocusEngineModal({
       showNotice('Presets locked while session has elapsed time. Use +5M or Reset.');
       return;
     }
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     const now = Date.now();
     firedDoneRef.current = false;
     const next: ActiveTimerSnapshot = {
@@ -564,7 +562,7 @@ export function FocusEngineModal({
   };
 
   const handleExtend5 = () => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     firedDoneRef.current = false;
     const next = extendTimerSnapshot(snap, 5 * 60);
     setSnap(next);
@@ -574,7 +572,7 @@ export function FocusEngineModal({
   };
 
   const handleFinish = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     const endMs = Date.now();
     const actualElapsed = Math.max(1, computeElapsedSec(snap, endMs));
     logTelemetry(endMs - actualElapsed * 1000, endMs, activeBlock?.id ?? null, true);
@@ -686,7 +684,7 @@ export function FocusEngineModal({
                   options={INSTRUMENT_OPTIONS}
                   value={zenDim ? 'ZEN' : timerInstrument}
                   onChange={(val) => {
-                    Haptics.selectionAsync().catch(() => undefined);
+                    triggerHaptic('selection');
                     if (val === 'ZEN') {
                       setZenDim(true);
                     } else {

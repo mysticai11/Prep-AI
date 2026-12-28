@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   AlertCircle,
   ArrowDown,
@@ -144,7 +144,7 @@ export function SyllabusImportModal({
         if (!res.cancelled) setInlineError(res.error);
         return;
       }
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      triggerHaptic('light');
       applyDraft(res.draft, res.filename);
     } finally {
       setLoadingFile(false);
@@ -164,7 +164,7 @@ export function SyllabusImportModal({
       setInlineError('Could not detect topics. Put one subject or topic per line.');
       return;
     }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
     applyDraft(draft, null);
   };
 
@@ -372,7 +372,7 @@ export function SyllabusImportModal({
         subjects,
       });
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     resetAndClose();
   };
 

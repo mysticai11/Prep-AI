@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -45,7 +45,7 @@ export function SimpleTopicEditorSheet() {
     const cleanSubject = subject.trim() || 'Nursing';
     const mins = Math.max(15, Math.min(240, parseInt(minsInput, 10) || 45));
     if (!cleanTitle) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
 
     if (params.topicId) {
       const existing = canonicalTopics.find((ct) => ct.id === params.topicId);

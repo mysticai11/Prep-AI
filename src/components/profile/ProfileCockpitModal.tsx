@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Camera, Check, Edit3, X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { OutlineButton, PrimaryButton, SectionRule, Segmented } from '../primitives';
 import {
   MangaHalftoneBand,
@@ -150,7 +150,7 @@ export function ProfileCockpitModal({
         return;
       }
       if (res.status !== 'ok') return;
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      triggerHaptic('success');
       updateUserProfile({ avatarKind: 'PHOTO', avatarPhotoUri: res.uri });
     } catch {
       showKuonAlert('Photo unavailable', 'Could not open the photo cropper on this device.');
@@ -165,7 +165,7 @@ export function ProfileCockpitModal({
       subtitle: subDraft.trim(),
     });
     setEditing(false);
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
   };
 
   const timedLabel =
@@ -287,7 +287,7 @@ export function ProfileCockpitModal({
                     <Pressable
                       key={p.id}
                       onPress={() => {
-                        Haptics.selectionAsync().catch(() => undefined);
+                        triggerHaptic('selection');
                         updateUserProfile({ avatarKind: 'PRESET', avatarPresetId: p.id });
                       }}
                       style={[

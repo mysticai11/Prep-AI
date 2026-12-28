@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { PrimaryButton } from '../primitives';
 import { findOverstatedUnits } from '../../core/pointSync';
@@ -102,7 +102,7 @@ export function OverstatedProgressReviewSheet() {
                         <Pressable
                           key={`${tp.id}_${idx}`}
                           onPress={() => {
-                            Haptics.selectionAsync().catch(() => undefined);
+                            triggerHaptic('selection');
                             toggleTopicSubtopicDone(tp.id, pt);
                           }}
                           style={styles.pointRow}

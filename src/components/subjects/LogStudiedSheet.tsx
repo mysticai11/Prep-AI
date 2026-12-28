@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check, Plus, Search } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet } from '../primitives';
 import {
@@ -82,7 +82,7 @@ export function LogStudiedSheet({
   );
 
   const handlePickExisting = (tp: DbCanonicalTopicRow) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelectedTopic(tp);
     const allSubs = parseStringList(tp.subtopics_json);
     const doneSet = new Set(parseStringList(tp.subtopics_done_json));
@@ -91,7 +91,7 @@ export function LogStudiedSheet({
   };
 
   const toggleSub = (sub: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelectedSubs((prev) =>
       prev.includes(sub) ? prev.filter((x) => x !== sub) : [...prev, sub],
     );
@@ -100,9 +100,7 @@ export function LogStudiedSheet({
   const handleSave = () => {
     const cleanTitle = selectedTopic ? selectedTopic.title : query.trim();
     if (!cleanTitle) return;
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => undefined,
-    );
+    triggerHaptic('success');
     logStudiedTopic({
       dayIndex,
       existingTopicId: selectedTopic?.id ?? null,

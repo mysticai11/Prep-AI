@@ -8,7 +8,7 @@ import {
 import { Canvas, Circle, Line, Path, vec } from '@shopify/react-native-skia';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { RollingDigits } from '../manga/MangaPrimitives';
 import { useTokens } from '../../theme/ThemeProvider';
 import { TYPE } from '../../theme/tokens';
@@ -105,7 +105,7 @@ export function ChronoDialStage({
     setWindPreview(snapped);
     if (snapped !== lastMinsRef.current) {
       lastMinsRef.current = snapped;
-      Haptics.selectionAsync().catch(() => undefined);
+      triggerHaptic('selection');
       onScrubMinutes(snapped);
     }
   };

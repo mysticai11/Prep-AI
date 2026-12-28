@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Plus, Trash2 } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import {
@@ -85,7 +85,7 @@ export default function NotesScreen() {
   const handleSaveNote = () => {
     const clean = noteBody.trim();
     if (!clean) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     saveSimpleDailyNote({
       id: editingNoteId ?? undefined,
       dateIso: editingNoteId ? editingDateIso : todayIso,
@@ -115,7 +115,7 @@ export default function NotesScreen() {
 
   const handleLogRevision = () => {
     const mins = Math.max(5, Math.min(300, parseInt(revMins, 10) || 45));
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    triggerHaptic('success');
     logRevisionOrMockEntry({
       title: revTitle.trim() || 'Revision & Mock',
       subject: 'Revision & Mock',

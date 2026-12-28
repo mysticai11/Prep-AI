@@ -19,7 +19,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { RollingDigits } from '../manga/MangaPrimitives';
 import { useSakugaStore, type DrainingClockEdge } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -269,7 +269,7 @@ export function DrainingClockStage({
     setScrubPreviewMins(snapped);
     if (snapped !== lastScrubMinsRef.current) {
       lastScrubMinsRef.current = snapped;
-      Haptics.selectionAsync().catch(() => undefined);
+      triggerHaptic('selection');
       onScrubMinutes(snapped);
     }
   };

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { Check } from 'lucide-react-native';
 import { OutlineButton, PrimaryButton, Sheet } from '../primitives';
 import type { ActiveClassTestMode } from '../../core/onboarding/onboardingGuard';
@@ -53,7 +53,7 @@ export function FinishClassTestSheet({
   if (!activeMode) return null;
 
   const handleResume = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    triggerHaptic('success');
     finishNursingClassTestMode({
       convertDoneToRevision,
       lockedDays: [...lockedDays],
@@ -62,7 +62,7 @@ export function FinishClassTestSheet({
   };
 
   const handleCancelNoShift = () => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     finishNursingClassTestMode({
       convertDoneToRevision: false,
       cancelNoShift: true,
@@ -92,7 +92,7 @@ export function FinishClassTestSheet({
 
         <Pressable
           onPress={() => {
-            Haptics.selectionAsync().catch(() => undefined);
+            triggerHaptic('selection');
             setConvertDoneToRevision((v) => !v);
           }}
           accessibilityRole="switch"

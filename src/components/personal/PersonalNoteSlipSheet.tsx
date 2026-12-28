@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RefreshCw, X } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHankoStamp } from '../manga/MangaHankoStamp';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
@@ -40,7 +40,7 @@ export function PersonalNoteSlipSheet({
 
   const handleAnother = () => {
     if (total <= 1) return;
-    void Haptics.selectionAsync();
+    triggerHaptic('selection');
     setNoteIdx((prev) => (prev + 1) % total);
   };
 

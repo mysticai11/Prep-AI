@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   ArrowLeft,
   ArrowRight,
@@ -235,7 +235,7 @@ export function SetupWizardModal({
   }, [visible, existingHybridWs]);
 
   const toggleExam = (id: TriExamId) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelectedExams((prev) => {
       const exists = prev.includes(id);
       if (exists) {
@@ -256,13 +256,13 @@ export function SetupWizardModal({
   };
 
   const setExamDateValue = (id: TriExamId, iso: string | null) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setExamDates((prev) => ({ ...prev, [id]: iso }));
     if (iso !== null) setOpenCalendarFor(null);
   };
 
   const cycleManualPriority = () => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setManualExamOrder((prev) => {
       const active = selectedExams.slice();
       const rest = prev.filter((id) => !active.includes(id));
@@ -274,7 +274,7 @@ export function SetupWizardModal({
   };
 
   const toggleWeekday = (dow: number) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setMathsHeroWeekdays((prev) => {
       if (prev.includes(dow)) {
         if (prev.length === 1) return prev;
@@ -318,14 +318,14 @@ export function SetupWizardModal({
   );
 
   const toggleSliceTopic = (id: string) => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelectedSliceIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
 
   const selectAllTier1 = () => {
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setSelectedSliceIds(
       matchingTopics.filter((tp) => tp.tier === 1).map((tp) => tp.id),
     );
@@ -381,7 +381,7 @@ export function SetupWizardModal({
       );
       return;
     }
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic('selection');
     setStep((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : prev));
   };
 
@@ -404,9 +404,7 @@ export function SetupWizardModal({
       );
       return;
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
-      () => undefined,
-    );
+    triggerHaptic('success');
     const hasJa = selectedExams.includes('jkssb_ja');
     const hasSi = selectedExams.includes('jkpsi');
     activateTriExamHybridWorkspace({
@@ -710,7 +708,7 @@ export function SetupWizardModal({
                 >
                   <Pressable
                     onPress={() => {
-                      Haptics.selectionAsync().catch(() => undefined);
+                      triggerHaptic('selection');
                       setMathsHeroEnabled((v) => !v);
                     }}
                     accessibilityRole="switch"
@@ -1320,7 +1318,7 @@ function ToggleCard({
   return (
     <Pressable
       onPress={() => {
-        Haptics.selectionAsync().catch(() => undefined);
+        triggerHaptic('selection');
         onToggle();
       }}
       accessibilityRole="switch"

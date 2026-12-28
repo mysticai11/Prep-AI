@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   applySafeCramNoReschedule,
   getIntervalPreviews,
@@ -48,7 +48,7 @@ export function FsrsRecallModal({
 
   const handleGrade = (g: RecallGradeKey) => {
     if (!card) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    triggerHaptic('light');
     triggerSakuga({
       kind: g === 'AGAIN' ? 'WRONG_HIT' : 'CORRECT_HIT',
       nonce: Date.now(),

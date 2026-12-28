@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Canvas, Path } from '@shopify/react-native-skia';
 import { useReducedMotion } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
+import { triggerHaptic } from '../../core/native/haptics';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { MOTION } from '../../theme/tokens';
@@ -81,9 +81,7 @@ export const MangaHandTick = React.memo(function MangaHandTick({
   return (
     <Pressable
       onPress={() => {
-        Haptics.impactAsync(
-          checked ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium,
-        ).catch(() => undefined);
+        triggerHaptic(checked  ? 'light' : 'medium');
         onPress();
       }}
       accessibilityRole="checkbox"
