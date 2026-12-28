@@ -21,8 +21,15 @@ import {
   type SpreaderTopicInput,
 } from '../core/onboarding/intelligentSpreader';
 import {
+  buildClassTestPlanBlocks,
+  isClassTestBlock,
+  resumeMainPlanAfterClassTest,
+} from '../core/nursing/classTestMode';
+import {
+  isNursingWorkspaceProfile,
   parseWorkspaceProfile,
   shouldLaunchOnboardingOnStartup,
+  type ActiveClassTestMode,
   type TriExamEnabledModules,
   type TriExamId,
   type WeeklyStudyMode,
@@ -371,6 +378,25 @@ interface ExamStoreState {
     addedBlocks: number;
     daysRemaining: number;
     paceStatus: 'ON_TRACK' | 'TIGHT' | 'BEHIND';
+  };
+  startNursingClassTestMode: (payload: {
+    milestoneId: string;
+    title: string;
+    kind: ActiveClassTestMode['kind'];
+    testDate: string;
+    topicIds: string[];
+    dailyMinutes: number;
+    switchFromActive?: boolean;
+  }) => { addedBlocks: number; warning: string | null };
+  finishNursingClassTestMode: (payload: {
+    convertDoneToRevision: boolean;
+    cancelNoShift?: boolean;
+    lockedDays?: number[];
+  }) => {
+    pausedDays: number;
+    shiftedMainBlocks: number;
+    convertedToRevision: number;
+    skippedDone: number;
   };
   upsertNursingInternal: (payload: Omit<DbNursingInternalRow, 'id' | 'workspace_id' | 'updated_at'>) => void;
   updateNursingClinicalLog: (
@@ -5102,6 +5128,173 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       addedBlocks: newBlocks.length,
       daysRemaining: plan.daysRemaining,
       paceStatus: plan.paceStatus,
+    };
+  },
+
+  startNursingClassTestMode: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { addedBlocks: 0, warning: null };
+    const profile = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    if (!isNursingWorkspaceProfile(profile)) return { addedBlocks: 0, warning: null };
+
+    const todayIso = getLogicalStudyDate(Date.now());
+    const todayDay = Math.max(1, s.todayDayIndex);
+    const prevActive = profile.activeClassTestMode ?? null;
+    const topicById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+    const selectedTopics = payload.topicIds
+      .map((id) => topicById.get(id))
+      .filter((t): t is DbCanonicalTopicRow => Boolean(t))
+      .map((ct) => {
+        const prog = computeTopicProgress(ct);
+        return {
+          id: ct.id,
+          subject: ct.subject,
+          title: ct.title,
+          estHours: ct.est_hours,
+          isDone: prog.isStrictlyDone,
+          doneSubtopics: prog.doneSubtopics,
+          totalSubtopics: prog.totalSubtopics,
+        };
+      });
+
+    const built = buildClassTestPlanBlocks({
+      workspaceId: ws.id,
+      milestoneId: payload.milestoneId,
+      title: payload.title,
+      testDate: payload.testDate,
+      todayIso,
+      todayDayIndex: todayDay,
+      dailyMinutes: payload.dailyMinutes,
+      selectedTopics,
+      nowStamp: Date.now(),
+    });
+
+    const enrichedBlocks: DbStudyBlockRow[] = built.blocks.map((blk) => {
+      if (!blk.topic_id || blk.block_kind === 'REVISION') return blk;
+      const ct = topicById.get(blk.topic_id);
+      if (!ct) return blk;
+      const allSubs = parseStringList(ct.subtopics_json);
+      const doneSubs = new Set(parseStringList(ct.subtopics_done_json));
+      const rem = allSubs.filter((x) => !doneSubs.has(x));
+      if (rem.length === 0) return blk;
+      const ptsJson = JSON.stringify(rem);
+      return { ...blk, points_json: ptsJson, target_subtopics_json: ptsJson };
+    });
+
+    const retainedBlocks = s.studyBlocks.filter((b) => {
+      if (b.workspace_id !== ws.id) return true;
+      if (b.status === 'DONE') return true;
+      if (isClassTestBlock(b)) {
+        if (payload.switchFromActive && prevActive) return false;
+        if (isClassTestBlock(b, payload.milestoneId)) return false;
+      }
+      return true;
+    });
+
+    const nextStudyBlocks = [...retainedBlocks, ...enrichedBlocks].sort(
+      (a, b) => a.day_index - b.day_index,
+    );
+    const nextMode: ActiveClassTestMode = {
+      milestoneId: payload.milestoneId,
+      title: payload.title,
+      kind: payload.kind,
+      testDate: payload.testDate,
+      startedAtDate:
+        payload.switchFromActive && prevActive ? prevActive.startedAtDate : todayIso,
+      pausedFromDayIndex:
+        payload.switchFromActive && prevActive ? prevActive.pausedFromDayIndex : todayDay,
+      topicIds: [...payload.topicIds],
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify({
+        ...profile,
+        activeClassTestMode: nextMode,
+      }),
+    };
+
+    insertWorkspaceRow(nextWs);
+    upsertStudyBlocksForWorkspace(
+      ws.id,
+      nextStudyBlocks.filter((b) => b.workspace_id === ws.id),
+    );
+    setPref('selected_day', String(todayDay));
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      studyBlocks: nextStudyBlocks,
+      selectedDayIndex: todayDay,
+      toastMessage: `Class Test Mode started: ${payload.title}.`,
+    });
+    return { addedBlocks: enrichedBlocks.length, warning: built.warning };
+  },
+
+  finishNursingClassTestMode: (payload) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) {
+      return { pausedDays: 0, shiftedMainBlocks: 0, convertedToRevision: 0, skippedDone: 0 };
+    }
+    const profile = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const activeMode = profile.activeClassTestMode;
+    if (!activeMode) {
+      return { pausedDays: 0, shiftedMainBlocks: 0, convertedToRevision: 0, skippedDone: 0 };
+    }
+
+    const todayIso = getLogicalStudyDate(Date.now());
+    const wsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+    const otherWsBlocks = s.studyBlocks.filter((b) => b.workspace_id !== ws.id);
+
+    const doneTopicIds = new Set<string>();
+    for (const id of activeMode.topicIds) {
+      const ct = s.canonicalTopics.find((c) => c.id === id);
+      if (ct && computeTopicProgress(ct).isStrictlyDone) {
+        doneTopicIds.add(id);
+      }
+    }
+    for (const b of wsBlocks) {
+      if (b.status === 'DONE' && isClassTestBlock(b, activeMode.milestoneId) && b.topic_id) {
+        doneTopicIds.add(b.topic_id);
+      }
+    }
+
+    const resumed = resumeMainPlanAfterClassTest({
+      existingBlocks: wsBlocks,
+      activeMode,
+      todayIso,
+      lockedDays: payload.lockedDays,
+      doneTopicIds,
+      convertDoneToRevision: payload.convertDoneToRevision,
+      cancelNoShift: payload.cancelNoShift,
+    });
+
+    const nextProfile: WorkspaceProfileConfig = {
+      ...profile,
+      activeClassTestMode: null,
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify(nextProfile),
+    };
+
+    insertWorkspaceRow(nextWs);
+    upsertStudyBlocksForWorkspace(ws.id, resumed.blocks);
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      studyBlocks: [...otherWsBlocks, ...resumed.blocks],
+      toastMessage: payload.cancelNoShift
+        ? 'Test cancelled. Main plan resumed.'
+        : resumed.pausedDays > 0
+          ? `Main plan shifted +${resumed.pausedDays}d (0 overdue).`
+          : 'Main plan resumed.',
+    });
+    return {
+      pausedDays: resumed.pausedDays,
+      shiftedMainBlocks: resumed.shiftedMainBlocks,
+      convertedToRevision: resumed.convertedToRevision,
+      skippedDone: resumed.skippedDone,
     };
   },
 

@@ -60,6 +60,8 @@ import {
 } from '../../components/primitives/SimpleCalendarPicker';
 import { computePlanProgress } from '../../core/studyPlanEngine';
 import { countPlanPoints, countSemesterPoints } from '../../core/nursing/nursingCounts';
+import { isClassTestBlock } from '../../core/nursing/classTestMode';
+import { FinishClassTestSheet } from '../../components/nursing/FinishClassTestSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -145,6 +147,8 @@ export default function PlanScreen() {
 
   const activeWeekInit = Math.max(1, Math.ceil(todayDayIndex / 7));
   const [planViewMode, setPlanViewMode] = useState<'WEEK' | 'ALL'>('WEEK');
+  const [classTestPlanTab, setClassTestPlanTab] = useState<'TEST' | 'MAIN'>('TEST');
+  const [showFinishTestSheet, setShowFinishTestSheet] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(activeWeekInit);
   const [dismissedCarryWeek, setDismissedCarryWeek] = useState<number>(() =>
     Number(getPref('plan_dismissed_carry_week', '0')) || 0,
@@ -209,14 +213,22 @@ export default function PlanScreen() {
     [ws, canonicalTopics, workspaceTopics, studyBlocks, todayDayIndex, todayIso],
   );
 
-  const wsBlocks = useMemo(
-    () => studyBlocks.filter((b) => b.workspace_id === activeWorkspaceId),
-    [studyBlocks, activeWorkspaceId],
-  );
-
-  const isNursing = useMemo(
-    () => isNursingWorkspaceProfile(parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm)),
+  const activeProfile = useMemo(
+    () => parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
     [ws?.profile_json, ws?.typing_benchmark_wpm],
+  );
+  const isNursing = isNursingWorkspaceProfile(activeProfile);
+  const activeClassTestMode = isNursing ? activeProfile.activeClassTestMode ?? null : null;
+
+  const wsBlocks = useMemo(
+    () =>
+      studyBlocks.filter((b) => {
+        if (b.workspace_id !== activeWorkspaceId) return false;
+        if (!activeClassTestMode) return true;
+        if (classTestPlanTab === 'TEST') return isClassTestBlock(b, activeClassTestMode.milestoneId);
+        return !isClassTestBlock(b);
+      }),
+    [studyBlocks, activeWorkspaceId, activeClassTestMode, classTestPlanTab],
   );
 
   const nursingPlanCounts = useMemo(() => {
@@ -585,6 +597,42 @@ export default function PlanScreen() {
           gap: 10,
         }}
       >
+        {activeClassTestMode ? (
+          <View style={{ gap: 8 }}>
+            <Segmented
+              options={[
+                { value: 'TEST', label: 'Class Test' },
+                { value: 'MAIN', label: 'Paused main plan' },
+              ]}
+              value={classTestPlanTab}
+              onChange={setClassTestPlanTab}
+            />
+            {classTestPlanTab === 'MAIN' ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  backgroundColor: t.plane,
+                  borderWidth: GRID.ruleHair,
+                  borderColor: t.hairline,
+                }}
+              >
+                <Text style={[TYPE.meta, { color: t.inkMuted, flex: 1 }]}>
+                  Main plan paused — won't mark overdue
+                </Text>
+                <OutlineButton
+                  label="Resume"
+                  height={40}
+                  onPress={() => setShowFinishTestSheet(true)}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         <Segmented
           options={[
             { value: 'WEEK', label: 'This week' },
@@ -667,7 +715,8 @@ export default function PlanScreen() {
 
         {planViewMode === 'WEEK' ? <WeeklyReviewCard review={weeklyReview} /> : null}
 
-        {prevWeekNum >= 1 &&
+        {!activeClassTestMode &&
+        prevWeekNum >= 1 &&
         prevWeekUnfinished.length > 0 &&
         dismissedCarryWeek !== prevWeekNum ? (
           <View
@@ -1296,6 +1345,12 @@ export default function PlanScreen() {
           <MasteryDashboardCard />
         </View>
       </Sheet>
+
+      <FinishClassTestSheet
+        visible={showFinishTestSheet}
+        activeMode={activeClassTestMode}
+        onClose={() => setShowFinishTestSheet(false)}
+      />
 
       <AdaptivePlanSheet
         visible={showAdaptiveSheet}

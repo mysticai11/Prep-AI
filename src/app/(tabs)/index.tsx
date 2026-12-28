@@ -41,6 +41,12 @@ import { StudyBlockEditorSheet } from '../../components/subjects/SubjectEditors'
 import { LogStudiedSheet } from '../../components/subjects/LogStudiedSheet';
 import { DailyNotesSheet } from '../../components/subjects/DailyNotesSheet';
 import { OverdueRecoverySheet } from '../../components/today/OverdueRecoverySheet';
+import { FinishClassTestSheet } from '../../components/nursing/FinishClassTestSheet';
+import {
+  getClassTestDaysUntil,
+  isClassTestBlock,
+  isClassTestEndedPromptDue,
+} from '../../core/nursing/classTestMode';
 import { WorkspaceSwitcherSheet } from '../../components/today/WorkspaceSwitcherSheet';
 import { TopicWrapSheet } from '../../components/today/TopicWrapSheet';
 import { detectFinalPartInfo, parsePartTag } from '../../core/topicContinuity';
@@ -170,6 +176,8 @@ export default function TodayScreen() {
   const [showTemplates, setShowTemplates] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showOverdueSheet, setShowOverdueSheet] = useState(false);
+  const [showFinishTestSheet, setShowFinishTestSheet] = useState(false);
+  const [dismissedTestPromptId, setDismissedTestPromptId] = useState<string | null>(null);
   const [showPickFromSyllabus, setShowPickFromSyllabus] = useState(false);
   const openFocus = useModalHostStore((s) => s.openFocus);
   const openAddStudy = useModalHostStore((s) => s.openAddStudy);
@@ -278,12 +286,22 @@ export default function TodayScreen() {
     [ws, canonicalTopics, workspaceTopics, studyBlocks, todayDayIndex, todayIso],
   );
 
+  const activeProfile = useMemo(
+    () => parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
+    [ws?.profile_json, ws?.typing_benchmark_wpm],
+  );
+  const activeClassTestMode = isNursingWorkspaceProfile(activeProfile)
+    ? activeProfile.activeClassTestMode ?? null
+    : null;
+
   const dayBlocks = useMemo(
     () =>
-      studyBlocks.filter(
-        (b) => b.workspace_id === activeWorkspaceId && b.day_index === selectedDayIndex,
-      ),
-    [studyBlocks, activeWorkspaceId, selectedDayIndex],
+      studyBlocks.filter((b) => {
+        if (b.workspace_id !== activeWorkspaceId || b.day_index !== selectedDayIndex) return false;
+        if (activeClassTestMode) return isClassTestBlock(b, activeClassTestMode.milestoneId);
+        return true;
+      }),
+    [studyBlocks, activeWorkspaceId, selectedDayIndex, activeClassTestMode],
   );
 
   const pendingBlocks = useMemo(
@@ -322,10 +340,6 @@ export default function TodayScreen() {
       .sort((a, b) => (a.priority_order ?? 100) - (b.priority_order ?? 100));
   }, [canonicalTopics, workspaceTopics, activeWorkspaceId]);
 
-  const activeProfile = useMemo(
-    () => parseWorkspaceProfile(ws?.profile_json, ws?.typing_benchmark_wpm),
-    [ws?.profile_json, ws?.typing_benchmark_wpm],
-  );
   const isProfileLocked = Boolean(activeProfile.profileLocked);
   const showTypingShortcut = isProfileLocked
     ? Boolean(activeProfile.enabledModules?.typingLab)
@@ -724,8 +738,72 @@ export default function TodayScreen() {
         </View>
       ) : null}
 
-      {/* Single Quiet Alert Strip (only when overdue OR an urgent <= 3d test exists) */}
-      {audit.overdueBlocks.length > 0 ? (
+      {/* Class Test Mode Banner (pauses main plan & suppresses overdue noise) */}
+      {activeClassTestMode ? (
+        <View>
+          <View
+            style={[
+              styles.overdueStrip,
+              {
+                backgroundColor: t.plane,
+                borderLeftColor: t.nowFill,
+                borderTopColor: t.hairline,
+                borderBottomColor: t.hairline,
+                height: undefined,
+                paddingVertical: 10,
+              },
+            ]}
+          >
+            <View style={styles.flex1}>
+              <Text style={[TYPE.label, { color: t.nowText }]}>
+                {(() => {
+                  const dLeft = getClassTestDaysUntil(activeClassTestMode.testDate, todayIso);
+                  const badge =
+                    dLeft > 1 ? `${dLeft} days left` : dLeft === 1 ? 'Tomorrow' : dLeft === 0 ? 'Today' : 'Ended';
+                  return `CLASS TEST · ${activeClassTestMode.title} · ${badge}`;
+                })()}
+              </Text>
+              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 2 }]}>
+                Main plan paused
+              </Text>
+            </View>
+            <OutlineButton
+              label="Finish"
+              height={40}
+              onPress={() => setShowFinishTestSheet(true)}
+            />
+          </View>
+          {isClassTestEndedPromptDue(activeClassTestMode, todayIso) &&
+          dismissedTestPromptId !== activeClassTestMode.milestoneId ? (
+            <View
+              style={{
+                paddingHorizontal: GRID.outerMargin,
+                paddingVertical: 12,
+                backgroundColor: t.bg,
+                borderBottomWidth: GRID.ruleHair,
+                borderBottomColor: t.hairline,
+                gap: 8,
+              }}
+            >
+              <Text style={[TYPE.body, { color: t.fg }]}>
+                {activeClassTestMode.title} is over. Resume your main plan?
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <PrimaryButton
+                  label="Resume main plan"
+                  onPress={() => setShowFinishTestSheet(true)}
+                  style={styles.flex1}
+                />
+                <OutlineButton
+                  label="Keep open"
+                  height={GRID.ctaHeight}
+                  onPress={() => setDismissedTestPromptId(activeClassTestMode.milestoneId)}
+                />
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : audit.overdueBlocks.length > 0 ? (
         <Pressable
           onPress={() => setShowOverdueSheet(true)}
           accessibilityRole="button"
@@ -1056,6 +1134,12 @@ export default function TodayScreen() {
       </View>
 
       {/* Overdue Recovery Sheet */}
+      <FinishClassTestSheet
+        visible={showFinishTestSheet}
+        activeMode={activeClassTestMode}
+        onClose={() => setShowFinishTestSheet(false)}
+      />
+
       <OverdueRecoverySheet
         visible={showOverdueSheet}
         todayDayIndex={todayDayIndex}
