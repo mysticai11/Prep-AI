@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCalmWeekdayPreset,
   computeHybridExamWeights,
   JKP_SI_ADV_MATHS_DELTA_IDS,
 } from '../core/onboarding/hybridPriority';
 import { compileHybridTriExamPlan } from '../core/onboarding/intelligentSpreader';
 import { parseWorkspaceProfile } from '../core/onboarding/onboardingGuard';
+import { buildAdaptiveStudyPlan } from '../core/syllabusIntelligence/adaptivePlanner';
+import type { DbCanonicalTopicRow } from '../db/repository';
 import {
   LEGACY_TRI_TOPIC_MAP,
   TRI_EXAM_TOPICS,
@@ -319,6 +322,205 @@ describe('triExamHybrid', () => {
         (b) => b.day_index >= 11 && b.block_kind === 'STUDY' && b.topic_id !== null,
       );
       expect(laterJaBlocks.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('weekly timetable modes, calm preset & adaptive planner parity', () => {
+    it('parses and preserves all 5 weekly timetable fields including paused 0-day subjects', () => {
+      const parsed = parseWorkspaceProfile(
+        JSON.stringify({
+          goalCategory: 'COMPETITIVE',
+          weeklyStudyMode: 'WEEKLY_TIMETABLE',
+          subjectWeekdays: {
+            'Maths Hero': [1, 2, 4, 5],
+            Computers: [],
+            English: [3, 6],
+          },
+          sequentialSubjectOrder: ['Reasoning', 'English', 'Computers'],
+          revisionWeekday: 0,
+          enableDailyRecap: true,
+        }),
+      );
+      expect(parsed.weeklyStudyMode).toBe('WEEKLY_TIMETABLE');
+      expect(parsed.subjectWeekdays).toEqual({
+        'Maths Hero': [1, 2, 4, 5],
+        Computers: [],
+        English: [3, 6],
+      });
+      expect(parsed.sequentialSubjectOrder).toEqual(['Reasoning', 'English', 'Computers']);
+      expect(parsed.revisionWeekday).toBe(0);
+      expect(parsed.enableDailyRecap).toBe(true);
+    });
+
+    it('skips Computers & GA on Maths Hero class days under Calm Preset and aligns real calendar weekdays (Wed start)', () => {
+      const preset = buildCalmWeekdayPreset(
+        ['Maths Hero', 'Reasoning', 'English', 'Computers', 'GA & J&K UT'],
+        true,
+        [1, 2, 4, 5],
+        0,
+      );
+      // 2026-12-30 is a Wednesday (3): Day 1=Wed(3), Day 2=Thu(4), Day 5=Sun(0)
+      const res = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi'],
+        todayIso: '2026-12-30',
+        startDateIso: '2026-12-30',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 14,
+        dailyMinutes: 300,
+        mathsHeroEnabled: true,
+        mathsHeroWeekdays: [1, 2, 4, 5],
+        weeklyStudyMode: 'WEEKLY_TIMETABLE',
+        subjectWeekdays: preset,
+        revisionWeekday: 0,
+        enableDailyRecap: true,
+      });
+
+      // Day 2 = Thursday (Maths Hero day): NO Computers or GA & J&K UT
+      const thuBlocks = res.blocks.filter((b) => b.day_index === 2);
+      expect(thuBlocks.some((b) => b.subject === 'Maths Hero')).toBe(true);
+      expect(thuBlocks.some((b) => b.subject === 'Computers')).toBe(false);
+      expect(thuBlocks.some((b) => b.subject === 'GA & J&K UT')).toBe(false);
+      expect(thuBlocks.some((b) => b.title === '15m daily recap')).toBe(true);
+
+      // Day 1 = Wednesday (off-day): NO Maths Hero
+      const wedBlocks = res.blocks.filter((b) => b.day_index === 1);
+      expect(wedBlocks.some((b) => b.subject === 'Maths Hero')).toBe(false);
+      expect(wedBlocks.some((b) => b.title === '15m daily recap')).toBe(true);
+
+      // Day 5 = Sunday (revision day): zero new chapter STUDY blocks (only Mock/Review or Weekly Revision), zero duplicate 15m recap
+      const sunBlocks = res.blocks.filter((b) => b.day_index === 5);
+      expect(sunBlocks.some((b) => b.topic_id !== null && b.block_kind === 'STUDY')).toBe(false);
+      expect(sunBlocks.some((b) => b.title === '15m daily recap')).toBe(false);
+    });
+
+    it('skips paused 0-day subjects cleanly without dropping other subjects', () => {
+      const res = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkssb_ja'],
+        todayIso: '2026-12-28', // Monday
+        startDateIso: '2026-12-28',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 14,
+        dailyMinutes: 240,
+        mathsHeroEnabled: false,
+        weeklyStudyMode: 'WEEKLY_TIMETABLE',
+        subjectWeekdays: {
+          'Quant & Maths': [1, 3, 5],
+          Reasoning: [1, 3, 5],
+          English: [2, 4, 6],
+          Computers: [], // paused
+          'GA & J&K UT': [2, 4, 6],
+        },
+        revisionWeekday: 0,
+        enableDailyRecap: true,
+      });
+
+      expect(res.blocks.some((b) => b.subject === 'Computers')).toBe(false);
+      expect(res.blocks.some((b) => b.subject === 'English')).toBe(true);
+    });
+
+    it('runs SEQUENTIAL_SUBJECT one subject at a time while keeping Maths Hero on its chosen days', () => {
+      const res = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkssb_ja'],
+        todayIso: '2026-12-28', // Monday
+        startDateIso: '2026-12-28',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 14,
+        dailyMinutes: 240,
+        mathsHeroEnabled: true,
+        mathsHeroWeekdays: [1, 2, 4, 5],
+        weeklyStudyMode: 'SEQUENTIAL_SUBJECT',
+        sequentialSubjectOrder: ['English', 'Computers', 'Reasoning', 'GA & J&K UT'],
+        revisionWeekday: 0,
+        enableDailyRecap: true,
+      });
+
+      const day1 = res.blocks.filter((b) => b.day_index === 1 && b.block_kind === 'STUDY');
+      expect(day1.some((b) => b.subject === 'Maths Hero')).toBe(true);
+      const nonMhSubjectsDay1 = day1.filter((b) => b.subject !== 'Maths Hero').map((b) => b.subject);
+      expect(new Set(nonMhSubjectsDay1).size).toBeLessThanOrEqual(1);
+      expect(nonMhSubjectsDay1[0]).toBe('English');
+    });
+
+    it('runs ALL_DAILY across active subjects on study days and respects lockedDays', () => {
+      const res = compileHybridTriExamPlan({
+        workspaceId: 'tri_exam_hybrid',
+        lockedExamIds: ['jkbank_ba', 'jkssb_ja'],
+        todayIso: '2026-12-28', // Monday
+        startDateIso: '2026-12-28',
+        topics: TRI_EXAM_TOPICS,
+        totalDays: 14,
+        dailyMinutes: 240,
+        mathsHeroEnabled: false,
+        weeklyStudyMode: 'ALL_DAILY',
+        revisionWeekday: 0,
+        enableDailyRecap: false,
+        lockedDays: [2],
+      });
+
+      const day1Subjects = new Set(
+        res.blocks.filter((b) => b.day_index === 1 && b.block_kind === 'STUDY').map((b) => b.subject),
+      );
+      expect(day1Subjects.size).toBeGreaterThanOrEqual(2);
+      expect(res.blocks.filter((b) => b.day_index === 2)).toHaveLength(0);
+    });
+
+    it('enforces weekday rules, Sunday revision skip, and 15m Daily Recap in buildAdaptiveStudyPlan', () => {
+      const sampleTopics: DbCanonicalTopicRow[] = [
+        {
+          id: 't_eng',
+          title: 'Reading Comprehension',
+          subject: 'English',
+          yield_marks: 5,
+          est_hours: 1,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: '[]',
+          subtopics_done_json: '[]',
+        },
+        {
+          id: 't_comp',
+          title: 'MS Word',
+          subject: 'Computers',
+          yield_marks: 3,
+          est_hours: 1,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: '[]',
+          subtopics_done_json: '[]',
+        },
+      ];
+      // Start 2026-12-28 (Monday = 1): Day 1=Mon, Day 2=Tue, Day 7=Sun
+      const res = buildAdaptiveStudyPlan({
+        workspaceId: 'ws1',
+        canonicalTopics: sampleTopics,
+        workspaceTopicIds: ['t_eng', 't_comp'],
+        subtopics: [],
+        concepts: [],
+        practiceRecords: [],
+        existingBlocks: [],
+        startDay: 1,
+        targetDays: 10,
+        dailyMinsBudget: 120,
+        startDateIso: '2026-12-28',
+        weeklyStudyMode: 'WEEKLY_TIMETABLE',
+        subjectWeekdays: { English: [1], Computers: [3] },
+        revisionWeekday: 0,
+        enableDailyRecap: true,
+      });
+
+      const engDays = res.blocks.filter((b) => b.topic_id === 't_eng').map((b) => b.day_index);
+      const compDays = res.blocks.filter((b) => b.topic_id === 't_comp').map((b) => b.day_index);
+      expect(engDays).toEqual([1]); // Monday
+      expect(compDays).toEqual([3]); // Wednesday
+      expect(res.blocks.filter((b) => b.day_index === 7)).toHaveLength(0); // Sunday skipped
+      expect(res.blocks.some((b) => b.day_index === 1 && b.title === '15m daily recap')).toBe(true);
     });
   });
 });

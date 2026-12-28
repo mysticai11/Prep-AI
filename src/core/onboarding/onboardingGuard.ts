@@ -5,6 +5,8 @@ export type WorkspaceGoalCategory = 'COMPETITIVE' | 'SEMESTER' | 'TECH_SKILL' | 
 
 export type TriExamId = 'jkbank_ba' | 'jkssb_ja' | 'jkpsi';
 
+export type WeeklyStudyMode = 'WEEKLY_TIMETABLE' | 'SEQUENTIAL_SUBJECT' | 'ALL_DAILY';
+
 export interface TriExamEnabledModules {
   typingLab: boolean;
   petPstChecklist: boolean;
@@ -38,6 +40,12 @@ export interface WorkspaceProfileConfig {
   mathsHeroWeekdays?: number[];
   mathsHeroStartClass?: number;
   enabledModules?: TriExamEnabledModules;
+  // User-controlled weekly timetable (optional & additive, zero DB migration)
+  weeklyStudyMode?: WeeklyStudyMode;
+  subjectWeekdays?: Record<string, number[]>;
+  sequentialSubjectOrder?: string[];
+  revisionWeekday?: number;
+  enableDailyRecap?: boolean;
 }
 
 export function isNursingWorkspaceProfile(profile: WorkspaceProfileConfig): boolean {
@@ -127,6 +135,42 @@ export function parseWorkspaceProfile(
             speedDrills: Boolean(parsed.enabledModules.speedDrills),
           }
         : undefined;
+    const weeklyStudyMode: WeeklyStudyMode | undefined =
+      parsed.weeklyStudyMode === 'WEEKLY_TIMETABLE' ||
+      parsed.weeklyStudyMode === 'SEQUENTIAL_SUBJECT' ||
+      parsed.weeklyStudyMode === 'ALL_DAILY'
+        ? parsed.weeklyStudyMode
+        : undefined;
+    const subjectWeekdays =
+      parsed.subjectWeekdays && typeof parsed.subjectWeekdays === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.subjectWeekdays)
+              .filter(([, v]) => Array.isArray(v))
+              .map(([k, v]) => [
+                k,
+                Array.from(
+                  new Set(
+                    (v as unknown[]).filter(
+                      (d): d is number =>
+                        typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6,
+                    ),
+                  ),
+                ).sort((a, b) => a - b),
+              ]),
+          )
+        : undefined;
+    const sequentialSubjectOrder = Array.isArray(parsed.sequentialSubjectOrder)
+      ? parsed.sequentialSubjectOrder.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      : undefined;
+    const revisionWeekday =
+      typeof parsed.revisionWeekday === 'number' &&
+      Number.isInteger(parsed.revisionWeekday) &&
+      parsed.revisionWeekday >= 0 &&
+      parsed.revisionWeekday <= 6
+        ? parsed.revisionWeekday
+        : undefined;
+    const enableDailyRecap =
+      typeof parsed.enableDailyRecap === 'boolean' ? parsed.enableDailyRecap : undefined;
 
     return {
       goalCategory,
@@ -173,6 +217,13 @@ export function parseWorkspaceProfile(
         ? { mathsHeroStartClass: parsed.mathsHeroStartClass }
         : {}),
       ...(enabledModules ? { enabledModules } : {}),
+      ...(weeklyStudyMode ? { weeklyStudyMode } : {}),
+      ...(subjectWeekdays ? { subjectWeekdays } : {}),
+      ...(sequentialSubjectOrder && sequentialSubjectOrder.length > 0
+        ? { sequentialSubjectOrder }
+        : {}),
+      ...(revisionWeekday !== undefined ? { revisionWeekday } : {}),
+      ...(enableDailyRecap !== undefined ? { enableDailyRecap } : {}),
       ...(isNursing
         ? {
             nursingSemester,

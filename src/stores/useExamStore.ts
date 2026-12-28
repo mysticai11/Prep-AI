@@ -25,6 +25,7 @@ import {
   shouldLaunchOnboardingOnStartup,
   type TriExamEnabledModules,
   type TriExamId,
+  type WeeklyStudyMode,
   type WorkspaceProfileConfig,
 } from '../core/onboarding/onboardingGuard';
 import {
@@ -414,6 +415,11 @@ interface ExamStoreState {
     totalDays: number;
     startDateIso?: string | null;
     selectedTopicIds?: string[] | null;
+    weeklyStudyMode?: WeeklyStudyMode;
+    subjectWeekdays?: Record<string, number[]>;
+    sequentialSubjectOrder?: string[];
+    revisionWeekday?: number;
+    enableDailyRecap?: boolean;
   }) => {
     workspaceId: string;
     totalTopics: number;
@@ -421,6 +427,14 @@ interface ExamStoreState {
     suppressedMathsHeroCount: number;
     preservedDoneCount: number;
   };
+  updateWeeklyTimetable: (schedule: {
+    weeklyStudyMode: WeeklyStudyMode;
+    subjectWeekdays: Record<string, number[]>;
+    sequentialSubjectOrder: string[];
+    revisionWeekday: number;
+    enableDailyRecap: boolean;
+    lockedDays?: number[];
+  }) => void;
   clearToast: () => void;
   setTheme: (mode: SwissThemeMode) => void;
   setIfThenCue: (cue: string) => void;
@@ -1353,6 +1367,13 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         Math.min(MATHS_HERO_TOTAL_CLASSES, Math.floor(payload.mathsHeroStartClass || 1)),
       ),
       enabledModules: payload.enabledModules,
+      weeklyStudyMode: payload.weeklyStudyMode ?? 'WEEKLY_TIMETABLE',
+      ...(payload.subjectWeekdays ? { subjectWeekdays: payload.subjectWeekdays } : {}),
+      ...(payload.sequentialSubjectOrder && payload.sequentialSubjectOrder.length > 0
+        ? { sequentialSubjectOrder: payload.sequentialSubjectOrder }
+        : {}),
+      revisionWeekday: payload.revisionWeekday ?? 0,
+      enableDailyRecap: payload.enableDailyRecap ?? true,
     };
 
     const chosenStartIso =
@@ -1510,6 +1531,12 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       mathsHeroWeekdays: profile.mathsHeroWeekdays,
       mathsHeroStartClass: profile.mathsHeroStartClass,
       includeMocks: payload.enabledModules.pyqMocks,
+      startDateIso: chosenStartIso,
+      weeklyStudyMode: profile.weeklyStudyMode,
+      subjectWeekdays: profile.subjectWeekdays,
+      sequentialSubjectOrder: profile.sequentialSubjectOrder,
+      revisionWeekday: profile.revisionWeekday,
+      enableDailyRecap: profile.enableDailyRecap,
       nowStamp: now,
     });
     upsertStudyBlocksForWorkspace(workspaceId, compiled.blocks);
@@ -1539,8 +1566,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       onboardingCompleted: true,
       showSetupWizard: false,
       toastMessage: existingWs
-        ? `Updated ${workspaceName} (${preservedDoneCount} done preserved, ${compiled.scheduledTopicIds.length} topics rebuilt).`
-        : `Locked ${workspaceName} · ${compiled.scheduledTopicIds.length} topics over ${safeDays}d.`,
+        ? `Updated ${workspaceName} (${preservedDoneCount} done kept).`
+        : `Started ${workspaceName} · ${compiled.scheduledTopicIds.length} chapters.`,
     });
     get().rebuildSearchIndex();
     return {
@@ -1550,6 +1577,72 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       suppressedMathsHeroCount: compiled.suppressedMathsHeroCount,
       preservedDoneCount,
     };
+  },
+
+  updateWeeklyTimetable: (schedule) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const prevProfile = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prevProfile,
+      weeklyStudyMode: schedule.weeklyStudyMode,
+      subjectWeekdays: schedule.subjectWeekdays,
+      sequentialSubjectOrder: schedule.sequentialSubjectOrder,
+      revisionWeekday: schedule.revisionWeekday,
+      enableDailyRecap: schedule.enableDailyRecap,
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify(nextProfile),
+    };
+    insertWorkspaceRow(nextWs);
+
+    const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === ws.id);
+    const startDay = Math.max(1, s.todayDayIndex);
+
+    if (nextProfile.lockedExamIds && nextProfile.lockedExamIds.length > 0) {
+      const compiled = compileHybridTriExamPlan({
+        workspaceId: ws.id,
+        lockedExamIds: nextProfile.lockedExamIds,
+        examDates: nextProfile.examDates,
+        manualExamOrder: nextProfile.manualExamOrder,
+        todayIso: ws.start_date ?? getLogicalStudyDate(Date.now()),
+        startDateIso: ws.start_date ?? getLogicalStudyDate(Date.now()),
+        topics: TRI_EXAM_TOPICS,
+        existingBlocks: existingWsBlocks,
+        startDay,
+        totalDays: nextProfile.totalPlannedDays,
+        dailyMinutes: nextProfile.dailyMinutes,
+        studyDaysPerWeek: nextProfile.studyDaysPerWeek,
+        mathsHeroEnabled: Boolean(nextProfile.mathsHeroEnabled),
+        mathsHeroWeekdays: schedule.subjectWeekdays['Maths Hero'] ?? nextProfile.mathsHeroWeekdays,
+        mathsHeroStartClass: nextProfile.mathsHeroStartClass,
+        includeMocks: nextProfile.enabledModules?.pyqMocks ?? nextProfile.enableMocks,
+        weeklyStudyMode: schedule.weeklyStudyMode,
+        subjectWeekdays: schedule.subjectWeekdays,
+        sequentialSubjectOrder: schedule.sequentialSubjectOrder,
+        revisionWeekday: schedule.revisionWeekday,
+        enableDailyRecap: schedule.enableDailyRecap,
+        lockedDays: schedule.lockedDays,
+        nowStamp: Date.now(),
+      });
+      upsertStudyBlocksForWorkspace(ws.id, compiled.blocks);
+      set({
+        workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+        studyBlocks: [
+          ...s.studyBlocks.filter((b) => b.workspace_id !== ws.id),
+          ...compiled.blocks,
+        ],
+        toastMessage: 'Week updated (done and locked kept).',
+      });
+      return;
+    }
+
+    set({
+      workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+      toastMessage: 'Week saved.',
+    });
   },
 
   setIfThenCue: (cue) => {

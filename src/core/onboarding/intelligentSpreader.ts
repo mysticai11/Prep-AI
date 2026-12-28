@@ -1,5 +1,6 @@
 // Pure TypeScript 3-Phase Multi-Track Intelligent Syllabus Spreader (zero RN / Expo imports).
 import {
+  buildCalmWeekdayPreset,
   computeHybridExamWeights,
   DEFAULT_MATHS_HERO_WEEKDAYS,
   isJkpSiAdvMathsDelta,
@@ -7,7 +8,7 @@ import {
   MATHS_HERO_TOTAL_CLASSES,
   type HybridWeightsResult,
 } from './hybridPriority';
-import type { TriExamId } from './onboardingGuard';
+import type { TriExamId, WeeklyStudyMode } from './onboardingGuard';
 import { addDays } from '../time/studyDate';
 import type { StudyDate } from '../../types/schema';
 import type { DbStudyBlockRow } from '../../db/repository';
@@ -452,6 +453,13 @@ export interface HybridSpreaderParams {
   mathsHeroWeekdays?: readonly number[];
   mathsHeroStartClass?: number;
   includeMocks?: boolean;
+  startDateIso?: string | null;
+  weeklyStudyMode?: WeeklyStudyMode;
+  subjectWeekdays?: Record<string, number[]>;
+  sequentialSubjectOrder?: readonly string[];
+  revisionWeekday?: number;
+  enableDailyRecap?: boolean;
+  lockedDays?: readonly number[];
   nowStamp?: number;
 }
 
@@ -526,24 +534,42 @@ function getWeekdayForDate(iso: string): number {
   return new Date(y, m - 1, d, 12, 0, 0).getDay();
 }
 
+function getPlanWeekday(baseDateIso: string | null | undefined, dayIndex: number, startDay: number): number {
+  if (baseDateIso && /^\d{4}-\d{2}-\d{2}$/.test(baseDateIso)) {
+    const iso = addDays(baseDateIso as StudyDate, Math.max(0, dayIndex - startDay));
+    return getWeekdayForDate(iso);
+  }
+  // Fallback when no start date is set: Day 1 = Monday (1)
+  return (1 + Math.max(0, dayIndex - 1)) % 7;
+}
+
 /**
- * Pure-TS Hybrid 3-Exam Date-Priority Neuroscience Spreader (v2 — Zero-Drop + Chunking + Phase Shift):
+ * Pure-TS Hybrid 3-Exam Date-Priority Spreader:
  * - Canonical deduplication: shared topics schedule once, credited to all bound exams.
- * - Multi-session chunking: topics >= 3.0h split into Part 1/k..Part k/k (40–60m) with exact points_json.
- * - Per-day dynamic exam-date weighting: recomputes proximity weights on EACH day `d`, so once Exam #1
- *   passes, Exam #1 exclusive topics deprioritize immediately and Exam #2 surges to 70%/100%.
- * - Interleaving: never places two consecutive blocks from the same subject on the same day.
- * - Cognitive order: ANALYTICAL chunks first (Maths Hero / Puzzles / Adv Maths), DECLARATIVE second.
- * - 65/35 split + zero-drop revision rollover: D+1/D+3/D+7/D+14 reviews roll over to next day if tight.
- * - Explicit `trustReport`: exposes exact scheduled/partial/unscheduled counts + `requiredDailyMins`.
- * - Guardrail: preserves all existing DONE blocks and never deletes user history.
+ * - Multi-session chunking: long topics split into Part 1/k..Part k/k (40–60m).
+ * - Per-day dynamic exam-date weighting: once Exam #1 passes, Exam #2 takes priority.
+ * - User-controlled weekly modes: WEEKLY_TIMETABLE, SEQUENTIAL_SUBJECT, ALL_DAILY using real calendar weekdays.
+ * - Calm revision: reserves revisionWeekday (default Sunday) for weekly mock & review + optional 15m Mon–Sat daily recap.
+ * - Guardrail: preserves DONE, locked, and custom blocks and skips lockedDays.
  */
 export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSpreaderResult {
   const startDay = Math.max(1, params.startDay ?? 1);
   const totalDays = Math.max(7, Math.min(365, Math.round(params.totalDays)));
   const dailyMinutes = Math.max(60, Math.min(720, Math.round(params.dailyMinutes)));
-  const studyDaysPerWeek = params.studyDaysPerWeek ?? 6;
   const mathsHeroEnabled = Boolean(params.mathsHeroEnabled);
+  const weeklyStudyMode: WeeklyStudyMode = params.weeklyStudyMode ?? 'WEEKLY_TIMETABLE';
+  const revisionWeekday =
+    typeof params.revisionWeekday === 'number' && params.revisionWeekday >= 0 && params.revisionWeekday <= 6
+      ? params.revisionWeekday
+      : 0;
+  const enableDailyRecap = params.enableDailyRecap ?? true;
+  const baseDateIso =
+    params.startDateIso && /^\d{4}-\d{2}-\d{2}$/.test(params.startDateIso)
+      ? params.startDateIso
+      : /^\d{4}-\d{2}-\d{2}$/.test(params.todayIso)
+        ? params.todayIso
+        : null;
+  const lockedDaySet = new Set((params.lockedDays ?? []).map((d) => Math.max(1, Math.floor(d))));
   const mhWeekdays = new Set(
     params.mathsHeroWeekdays && params.mathsHeroWeekdays.length > 0
       ? params.mathsHeroWeekdays
@@ -560,13 +586,15 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     todayIso: params.todayIso,
   });
 
-  // Preserve completed history (guardrail #1)
+  // Preserve completed, locked, and custom history (zero progress loss)
   const preserved: DbStudyBlockRow[] = (params.existingBlocks ?? []).filter(
-    (b) => b.workspace_id === params.workspaceId && b.status === 'DONE',
+    (b) =>
+      b.workspace_id === params.workspaceId &&
+      (b.status === 'DONE' || (b.is_locked ?? 0) === 1 || (b.is_custom ?? 0) === 1),
   );
   const doneTopicIds = new Set(
     preserved
-      .filter((b) => b.block_kind !== 'REVISION' && b.topic_id)
+      .filter((b) => b.status === 'DONE' && b.block_kind !== 'REVISION' && b.topic_id)
       .map((b) => b.topic_id as string),
   );
 
@@ -690,20 +718,81 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     );
   };
 
+  // Build effective weekday timetable (user-configured or calm preset default)
+  const activeSubjectsList = Array.from(new Set(eligible.map((tp) => tp.subject)));
+  const allSubjectNames = mathsHeroEnabled
+    ? ['Maths Hero', ...activeSubjectsList]
+    : activeSubjectsList;
+  const defaultPreset = buildCalmWeekdayPreset(
+    allSubjectNames,
+    mathsHeroEnabled,
+    Array.from(mhWeekdays),
+    revisionWeekday,
+  );
+  const effectiveWeekdays: Record<string, number[]> = { ...defaultPreset };
+  if (params.subjectWeekdays) {
+    for (const [sub, days] of Object.entries(params.subjectWeekdays)) {
+      effectiveWeekdays[sub] = days;
+    }
+  }
+  const effectiveMhWeekdays = new Set(
+    params.subjectWeekdays && 'Maths Hero' in params.subjectWeekdays
+      ? params.subjectWeekdays['Maths Hero']
+      : Array.from(mhWeekdays),
+  );
+  const seqOrder = (
+    params.sequentialSubjectOrder && params.sequentialSubjectOrder.length > 0
+      ? params.sequentialSubjectOrder
+      : activeSubjectsList
+  ).filter((sub) => sub !== 'Maths Hero');
+
+  const isSubjectExplicitlyPaused = (subject: string): boolean => {
+    const allowed = effectiveWeekdays[subject];
+    return Array.isArray(allowed) && allowed.length === 0;
+  };
+
+  const isSubjectAllowedOnDay = (
+    subject: string,
+    weekday: number,
+    focusSubject: string | null,
+    allowBackfill = false,
+  ): boolean => {
+    if (weeklyStudyMode === 'ALL_DAILY') return true;
+    if (weeklyStudyMode === 'SEQUENTIAL_SUBJECT') {
+      return focusSubject === null || subject === focusSubject;
+    }
+    const allowed = effectiveWeekdays[subject];
+    if (!allowed) return true;
+    if (allowed.length === 0) return false; // Explicitly paused subjects NEVER schedule
+    if (allowed.includes(weekday)) return true;
+    return allowBackfill;
+  };
+
+  const getCurrentSequentialSubject = (): string | null => {
+    for (const sub of seqOrder) {
+      if (pendingChunks.some((c) => c.topic.subject === sub)) return sub;
+    }
+    return pendingChunks[0]?.topic.subject ?? null;
+  };
+
   const pickBestChunk = (
     kind: 'ANALYTICAL' | 'DECLARATIVE' | 'ANY',
     dayWeights: HybridWeightsResult,
     usedSubjectsToday: Set<string>,
     activeTopicBySubject: Map<string, string>,
     remainingAcq: number,
+    weekday: number,
+    focusSubject: string | null,
+    allowBackfill = false,
   ): number => {
     let bestIdx = -1;
     let bestScore = -Infinity;
     for (let i = 0; i < pendingChunks.length; i++) {
       const c = pendingChunks[i];
-      // HARD RULE: strict max 1 active topic per subject per day (no Syllogism + Coding-Decoding on same day!)
+      if (!isSubjectAllowedOnDay(c.topic.subject, weekday, focusSubject, allowBackfill)) continue;
+      // HARD RULE: strict max 1 active topic per subject per day
       if (usedSubjectsToday.has(c.topic.subject)) continue;
-      // HARD RULE: finish active topic completely (Part 1 -> Part 2 -> Part 3) before starting another topic in that subject!
+      // HARD RULE: finish active topic completely (Part 1 -> Part 2 -> Part 3) before starting another topic in that subject
       const lockedTopicId = activeTopicBySubject.get(c.topic.subject);
       if (lockedTopicId && lockedTopicId !== c.topic.id) continue;
       // Enforce part ordering: Part 2 only eligible after Part 1 is scheduled
@@ -712,7 +801,6 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
       if (kind !== 'ANY' && c.topic.cognitiveKind !== kind) continue;
       if (c.mins > remainingAcq + 15) continue;
       const sc = scoreChunkForDay(c, dayWeights, '');
-      // Strong continuity preference for continuing an already-started topic
       const finalScore = sc + (lockedTopicId === c.topic.id ? 100 : 0);
       if (finalScore > bestScore) {
         bestScore = finalScore;
@@ -731,11 +819,13 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
   for (const c of allChunks) totalChunkMinsDemand += c.mins;
 
   for (let d = startDay; d <= endDay; d++) {
-    const dow1to7 = ((d - 1) % 7) + 1;
-    const dateIso = addDays(params.todayIso as StudyDate, d - startDay);
-    const weekday = getWeekdayForDate(dateIso);
+    if (lockedDaySet.has(d)) continue;
+    const dateIso = baseDateIso
+      ? addDays(baseDateIso as StudyDate, d - startDay)
+      : addDays(params.todayIso as StudyDate, d - startDay);
+    const weekday = getPlanWeekday(baseDateIso, d, startDay);
 
-    // Dynamic per-day weights so Exam #1 passing automatically promotes Exam #2!
+    // Dynamic per-day weights so Exam #1 passing automatically promotes Exam #2
     const dayWeights = computeHybridExamWeights({
       lockedExamIds: params.lockedExamIds,
       examDates: params.examDates,
@@ -746,38 +836,55 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     const isFinalExamTaper =
       nearest?.daysLeft !== null && nearest?.daysLeft !== undefined && nearest.daysLeft >= 0 && nearest.daysLeft <= 3;
 
-    // Weekly mock day on Sunday (if enabled)
-    if (includeMocks && totalDays >= 14 && dow1to7 === 7 && d !== startDay) {
-      const mockExam = nearest?.examId ?? params.lockedExamIds[0];
-      const mockLabel =
-        mockExam === 'jkbank_ba'
-          ? 'J&K Bank BA Full Mock (60m)'
-          : mockExam === 'jkssb_ja'
-            ? 'JKSSB JA Full Mock (80m)'
-            : 'JKP SI Full Mock (120m)';
-      push(d, 'Mock Test', mockLabel, 60, 'STUDY');
-      push(d, 'Mock Review', 'Error Autopsy & Weak Spots', 45, 'REVISION');
-      totalAcqMins += 60;
-      totalRetMins += 45;
+    // Weekly Revision & Mock Day (default Sunday) — zero new chapters, zero duplicate 15m recap
+    if (weekday === revisionWeekday) {
+      if (includeMocks && totalDays >= 14) {
+        const mockExam = nearest?.examId ?? params.lockedExamIds[0];
+        const mockLabel =
+          mockExam === 'jkbank_ba'
+            ? 'J&K Bank BA Full Mock (60m)'
+            : mockExam === 'jkssb_ja'
+              ? 'JKSSB JA Full Mock (80m)'
+              : 'JKP SI Full Mock (120m)';
+        push(d, 'Mock Test', mockLabel, 60, 'STUDY');
+        push(d, 'Mock Review', 'Error Review & Weak Topics', 45, 'REVISION');
+        totalAcqMins += 60;
+        totalRetMins += 45;
+      } else {
+        push(d, 'Weekly Revision', 'Weekly Revision & Weak Topics', Math.min(60, Math.max(30, retBudget)), 'REVISION');
+        totalRetMins += Math.min(60, Math.max(30, retBudget));
+        revisionsQueued += 1;
+      }
       activeDays += 1;
       continue;
     }
 
-    if (isRestDay(d, studyDaysPerWeek, includeMocks)) continue;
+    const mhRunsToday =
+      !isFinalExamTaper &&
+      mathsHeroEnabled &&
+      effectiveMhWeekdays.has(weekday) &&
+      nextMhClass <= MATHS_HERO_TOTAL_CLASSES;
+
+    const focusSubject = weeklyStudyMode === 'SEQUENTIAL_SUBJECT' ? getCurrentSequentialSubject() : null;
+    const anyAssignedEligibleToday = pendingChunks.some((c) =>
+      isSubjectAllowedOnDay(c.topic.subject, weekday, focusSubject, false),
+    );
+    const anyBackfillEligibleToday =
+      weeklyStudyMode === 'WEEKLY_TIMETABLE' &&
+      !anyAssignedEligibleToday &&
+      pendingChunks.some((c) => !isSubjectExplicitlyPaused(c.topic.subject));
+    const anyTopicEligibleToday = anyAssignedEligibleToday || anyBackfillEligibleToday;
+    const hasDueRevToday = (revDueByDay.get(d)?.length ?? 0) > 0;
+    if (!mhRunsToday && !anyTopicEligibleToday && !hasDueRevToday && !isFinalExamTaper) {
+      continue;
+    }
 
     activeDays += 1;
     let usedAcq = 0;
     const usedSubjectsToday = new Set<string>();
-    const dayBlocksCountBefore = generated.length;
 
-    // 1. Place Maths Hero sequential class on selected batch weekdays FIRST (unless final 3-day taper)
-    if (
-      !isFinalExamTaper &&
-      mathsHeroEnabled &&
-      mhWeekdays.has(weekday) &&
-      nextMhClass <= MATHS_HERO_TOTAL_CLASSES &&
-      usedAcq + 45 <= acqBudget + 15
-    ) {
+    // 1. Place Maths Hero sequential class on selected batch weekdays FIRST
+    if (mhRunsToday && usedAcq + 45 <= acqBudget + 15) {
       push(
         d,
         'Maths Hero',
@@ -810,32 +917,94 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     // 2. ANALYTICAL chunks first (max 1 per subject today), DECLARATIVE second
     if (!isFinalExamTaper) {
       while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
-        const idx = pickBestChunk('ANALYTICAL', dayWeights, usedSubjectsToday, activeTopicBySubject, acqBudget - usedAcq);
+        const idx = pickBestChunk(
+          'ANALYTICAL',
+          dayWeights,
+          usedSubjectsToday,
+          activeTopicBySubject,
+          acqBudget - usedAcq,
+          weekday,
+          focusSubject,
+        );
         if (idx < 0) break;
         const c = pendingChunks.splice(idx, 1)[0];
         commitChunk(c);
       }
 
       while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
-        const idx = pickBestChunk('DECLARATIVE', dayWeights, usedSubjectsToday, activeTopicBySubject, acqBudget - usedAcq);
+        const idx = pickBestChunk(
+          'DECLARATIVE',
+          dayWeights,
+          usedSubjectsToday,
+          activeTopicBySubject,
+          acqBudget - usedAcq,
+          weekday,
+          focusSubject,
+        );
         if (idx < 0) break;
         const c = pendingChunks.splice(idx, 1)[0];
         commitChunk(c);
       }
 
-      // Honest fallback: fill remaining acquisition budget with any unused subject's ready chunk
       while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
-        const idx = pickBestChunk('ANY', dayWeights, usedSubjectsToday, activeTopicBySubject, acqBudget - usedAcq);
+        const idx = pickBestChunk(
+          'ANY',
+          dayWeights,
+          usedSubjectsToday,
+          activeTopicBySubject,
+          acqBudget - usedAcq,
+          weekday,
+          focusSubject,
+        );
         if (idx < 0) break;
         const c = pendingChunks.splice(idx, 1)[0];
         commitChunk(c);
+      }
+
+      // Only after ALL assigned subjects for today have finished all their remaining chapters,
+      // backfill freed-up slots with non-paused subjects so the user never stalls idle for weeks.
+      if (weeklyStudyMode === 'WEEKLY_TIMETABLE') {
+        const hasMoreForAssigned = pendingChunks.some(
+          (c) =>
+            !isSubjectExplicitlyPaused(c.topic.subject) &&
+            isSubjectAllowedOnDay(c.topic.subject, weekday, focusSubject, false),
+        );
+        if (!hasMoreForAssigned) {
+          while (usedAcq + 40 <= acqBudget && pendingChunks.length > 0) {
+            const idx = pickBestChunk(
+              'ANY',
+              dayWeights,
+              usedSubjectsToday,
+              activeTopicBySubject,
+              acqBudget - usedAcq,
+              weekday,
+              focusSubject,
+              true,
+            );
+            if (idx < 0) break;
+            const c = pendingChunks.splice(idx, 1)[0];
+            commitChunk(c);
+          }
+        }
       }
     }
 
     totalAcqMins += usedAcq;
 
-    // 3. Retrieval / Spaced Revision (~35% daily budget) with zero-drop rollover to next day
+    // 3. Calm revision: 1 quick 15-min Daily Recap on Mon–Sat study days (when enabled) + due spaced recall
     let usedRet = 0;
+    if (enableDailyRecap) {
+      push(
+        d,
+        'Daily Recap',
+        isFinalExamTaper ? '15m light recall & notes' : '15m daily recap',
+        15,
+        'REVISION',
+      );
+      usedRet += 15;
+      revisionsQueued += 1;
+    }
+
     const dueRevs = revDueByDay.get(d) ?? [];
     const overflow: Array<{ topic: HybridTopicInput; step: number }> = [];
     for (const rv of dueRevs) {
@@ -863,18 +1032,6 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
       revisionsRolledOver += overflow.length;
     }
 
-    // Only insert generic recall drill when real syllabus work is already caught up for today
-    if (usedRet === 0 && (generated.length > dayBlocksCountBefore || isFinalExamTaper)) {
-      push(
-        d,
-        'Active Recall',
-        isFinalExamTaper ? 'Final Light Recall & Mistake Notes' : 'Timed Retrieval Drill & Mistake Check',
-        Math.min(45, Math.max(25, retBudget)),
-        'REVISION',
-      );
-      usedRet += Math.min(45, Math.max(25, retBudget));
-      revisionsQueued += 1;
-    }
     totalRetMins += usedRet;
   }
 

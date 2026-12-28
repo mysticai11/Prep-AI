@@ -1,6 +1,9 @@
 // Pure TypeScript Adaptive Study Plan Generator (zero RN / Expo imports).
 // Integrates with existing study_blocks without replacing the existing planner or overwriting locked/manual tasks.
 import type { DbCanonicalTopicRow, DbStudyBlockRow } from '../../db/repository';
+import type { WeeklyStudyMode } from '../onboarding/onboardingGuard';
+import { addDays } from '../time/studyDate';
+import type { StudyDate } from '../../types/schema';
 import { computeTopicProgress } from '../trustAudit';
 import { evaluateSubtopicState } from './masteryEngine';
 import type {
@@ -24,7 +27,13 @@ export interface AdaptivePlanParams {
   startDay: number;
   targetDays: number;
   dailyMinsBudget: number;
-  studyWeekdays?: number[]; // 0=Sun..6=Sat (unused when day offsets stay relative)
+  studyWeekdays?: number[]; // 0=Sun..6=Sat
+  startDateIso?: string | null;
+  weeklyStudyMode?: WeeklyStudyMode;
+  subjectWeekdays?: Record<string, number[]>;
+  sequentialSubjectOrder?: string[];
+  revisionWeekday?: number;
+  enableDailyRecap?: boolean;
   lockedDays?: number[];
   thresholds?: MasteryThresholds;
   mode?: 'GENERATE' | 'REBALANCE_MISSED' | 'PULL_AHEAD';
@@ -117,6 +126,12 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
     targetDays,
     dailyMinsBudget,
     lockedDays = [],
+    startDateIso,
+    weeklyStudyMode,
+    subjectWeekdays,
+    sequentialSubjectOrder,
+    revisionWeekday = 0,
+    enableDailyRecap = false,
     thresholds,
     mode = 'GENERATE',
     nowMs = Date.now(),
@@ -278,8 +293,35 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
 
   const remainingItems = [...queue];
   const activeTopicBySubject = new Map<string, string>();
+  const getWeekdayForDay = (dayIndex: number): number => {
+    if (startDateIso && /^\d{4}-\d{2}-\d{2}$/.test(startDateIso)) {
+      const iso = addDays(startDateIso as StudyDate, Math.max(0, dayIndex - safeStart));
+      const [y, m, dt] = iso.split('-').map(Number);
+      return new Date(y, m - 1, dt, 12, 0, 0).getDay();
+    }
+    return (1 + Math.max(0, dayIndex - 1)) % 7;
+  };
+  const seqOrder = (sequentialSubjectOrder ?? []).filter((sub) => sub !== 'Maths Hero');
+  const getCurrentSeqSubject = (): string | null => {
+    for (const sub of seqOrder) {
+      if (remainingItems.some((it) => it.subject === sub)) return sub;
+    }
+    return remainingItems[0]?.subject ?? null;
+  };
+  const isSubjectAllowed = (sub: string, weekday: number, focusSub: string | null): boolean => {
+    if (!weeklyStudyMode || weeklyStudyMode === 'ALL_DAILY') return true;
+    if (weeklyStudyMode === 'SEQUENTIAL_SUBJECT') return focusSub === null || sub === focusSub;
+    const allowed = subjectWeekdays?.[sub];
+    if (!allowed) return true;
+    return allowed.includes(weekday);
+  };
+
   for (const day of candidateDays) {
     if (remainingItems.length === 0) break;
+    const weekday = getWeekdayForDay(day);
+    // Respect Weekly Revision & Mock Day (skip new chapters when user timetable is active)
+    if (weeklyStudyMode && weekday === revisionWeekday) continue;
+    const focusSub = weeklyStudyMode === 'SEQUENTIAL_SUBJECT' ? getCurrentSeqSubject() : null;
     let used = usedMinsByDay.get(day) ?? 0;
     const usedSubjectsToday = new Set<string>();
     for (const b of protectedBlocks) {
@@ -287,6 +329,7 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
         usedSubjectsToday.add(b.subject);
       }
     }
+    let scheduledAnyToday = false;
     let guard = 0;
     while (remainingItems.length > 0 && guard < 12) {
       guard++;
@@ -295,6 +338,7 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
 
       // HARD RULE: strict max 1 active topic per subject per day; finish started topic before opening another in that subject!
       const isEligible = (it: SchedulableUnit, checkAvail: boolean) => {
+        if (!isSubjectAllowed(it.subject, weekday, focusSub)) return false;
         if (checkAvail && it.estMins > avail) return false;
         if (usedSubjectsToday.has(it.subject)) return false;
         const lockedTopic = activeTopicBySubject.get(it.subject);
@@ -337,6 +381,7 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
       usedMinsByDay.set(day, used);
       usedSubjectsToday.add(item.subject);
       lastSubjectByDay.set(day, item.subject);
+      scheduledAnyToday = true;
       const stillHasPartsForTopic = remainingItems.some((it) => it.topicId === item.topicId);
       if (stillHasPartsForTopic) {
         activeTopicBySubject.set(item.subject, item.topicId);
@@ -346,6 +391,31 @@ export function buildAdaptiveStudyPlan(params: AdaptivePlanParams): AdaptivePlan
       if (day > maxAssignedDay) maxAssignedDay = day;
       if (item.taskType === 'QUESTION_PRACTICE') scheduledPracticeCount++;
       else scheduledLearningCount++;
+    }
+    if (scheduledAnyToday && enableDailyRecap && weekday !== revisionWeekday) {
+      generated.push({
+        id: `adp_recap_${workspaceId}_d${day}_${nowMs}`,
+        workspace_id: workspaceId,
+        day_index: day,
+        topic_id: null,
+        subtopic_id: null,
+        concept_id: null,
+        task_type: 'REVISION',
+        title: '15m daily recap',
+        subject: 'Daily Recap',
+        mins: 15,
+        status: 'PENDING',
+        completed_at: null,
+        pushed_from_day: null,
+        class_number: null,
+        is_custom: 0,
+        block_kind: 'REVISION',
+        revision_step: null,
+        is_locked: 0,
+        is_manual_edit: 0,
+        actual_mins: null,
+      });
+      scheduledRevisionCount++;
     }
   }
 
