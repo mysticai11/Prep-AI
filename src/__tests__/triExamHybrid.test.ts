@@ -5,7 +5,10 @@ import {
 } from '../core/onboarding/hybridPriority';
 import { compileHybridTriExamPlan } from '../core/onboarding/intelligentSpreader';
 import { parseWorkspaceProfile } from '../core/onboarding/onboardingGuard';
-import { TRI_EXAM_TOPICS } from '../seeds/triExam/triExamSeed';
+import {
+  LEGACY_TRI_TOPIC_MAP,
+  TRI_EXAM_TOPICS,
+} from '../seeds/triExam/triExamSeed';
 
 describe('triExamHybrid', () => {
   describe('computeHybridExamWeights', () => {
@@ -101,7 +104,7 @@ describe('triExamHybrid', () => {
   });
 
   describe('compileHybridTriExamPlan', () => {
-    it('deduplicates shared topics, applies Maths Hero delta filter, and keeps all 4 JKP SI Adv Maths units', () => {
+    it('deduplicates shared topics, applies Maths Hero delta filter, and keeps all 6 JKP SI Adv Maths units', () => {
       const res = compileHybridTriExamPlan({
         workspaceId: 'tri_exam_hybrid',
         lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi'],
@@ -112,7 +115,7 @@ describe('triExamHybrid', () => {
         },
         todayIso: '2026-12-27',
         topics: TRI_EXAM_TOPICS,
-        totalDays: 30,
+        totalDays: 60,
         dailyMinutes: 300,
         mathsHeroEnabled: true,
         mathsHeroWeekdays: [1, 2, 4, 5],
@@ -122,10 +125,11 @@ describe('triExamHybrid', () => {
       // Every scheduled topic appears at most once
       expect(new Set(res.scheduledTopicIds).size).toBe(res.scheduledTopicIds.length);
       // Duplicate Banking/JA/SI Arithmetic topics suppressed by Maths Hero
-      expect(res.suppressedMathsHeroCount).toBeGreaterThanOrEqual(8);
+      expect(res.suppressedMathsHeroCount).toBe(20);
       // Sequential Maths Hero classes scheduled
       expect(res.mathsHeroClassesScheduled).toBeGreaterThan(0);
-      // All 4 JKP SI Advance Maths delta units remain eligible/scheduled
+      // All 6 JKP SI Advance Maths delta units remain eligible/scheduled
+      expect(JKP_SI_ADV_MATHS_DELTA_IDS.size).toBe(6);
       for (const id of JKP_SI_ADV_MATHS_DELTA_IDS) {
         expect(res.scheduledTopicIds).toContain(id);
       }
@@ -139,7 +143,7 @@ describe('triExamHybrid', () => {
     });
 
     it('schedules ONLY selected topics in partial slice mode and never outputs 0 blocks when all dates passed', () => {
-      const slice = ['t_jk_reorg', 't_comp_office'];
+      const slice = ['tri_g_jk_reorg', 'tri_c_excel_formulas'];
       const res = compileHybridTriExamPlan({
         workspaceId: 'tri_exam_hybrid',
         lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi'],
@@ -166,7 +170,7 @@ describe('triExamHybrid', () => {
         id: 'done_1',
         workspace_id: 'tri_exam_hybrid',
         day_index: 1,
-        topic_id: 't_jk_reorg',
+        topic_id: 'tri_g_jk_reorg',
         title: 'J&K Reorg',
         subject: 'GA & J&K UT',
         mins: 45,
@@ -190,13 +194,26 @@ describe('triExamHybrid', () => {
         dailyMinutes: 240,
       });
       expect(res.blocks.some((b) => b.id === 'done_1' && b.status === 'DONE')).toBe(true);
-      expect(res.scheduledTopicIds).not.toContain('t_jk_reorg');
+      expect(res.scheduledTopicIds).not.toContain('tri_g_jk_reorg');
     });
   });
 
   describe('triExamSeed & profile parsing integrity', () => {
-    it('ensures every seed topic has subtopics, exams, notes, and Quant mathsHeroStatus', () => {
-      expect(TRI_EXAM_TOPICS.length).toBeGreaterThanOrEqual(25);
+    it('ensures 78 atomic single-chapter topics (zero Franken-bundles) with valid metadata and LEGACY_TRI_TOPIC_MAP', () => {
+      expect(TRI_EXAM_TOPICS).toHaveLength(78);
+      const idSet = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
+      expect(idSet.size).toBe(78);
+      // Zero legacy bundled Franken-topic IDs remain (except unchanged 1:1 ID tri_si_adv_mensuration)
+      for (const legacyId of Object.keys(LEGACY_TRI_TOPIC_MAP)) {
+        const targets = LEGACY_TRI_TOPIC_MAP[legacyId];
+        expect(targets.length).toBeGreaterThan(0);
+        if (targets.length > 1 || targets[0] !== legacyId) {
+          expect(idSet.has(legacyId)).toBe(false);
+        }
+        for (const mappedId of targets) {
+          expect(idSet.has(mappedId)).toBe(true);
+        }
+      }
       for (const tp of TRI_EXAM_TOPICS) {
         expect(tp.subtopics.length).toBeGreaterThan(0);
         expect(tp.exams.length).toBeGreaterThan(0);
@@ -207,7 +224,8 @@ describe('triExamHybrid', () => {
         }
       }
       const advUnits = TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus === 'BEYOND_MH');
-      expect(advUnits).toHaveLength(4);
+      expect(advUnits).toHaveLength(6);
+      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(58);
     });
 
     it('parses and preserves profileLocked and tri-exam config safely', () => {
@@ -242,16 +260,14 @@ describe('triExamHybrid', () => {
         lockedExamIds: ['jkbank_ba'],
         todayIso: '2026-12-27',
         topics: TRI_EXAM_TOPICS,
-        selectedTopicIds: ['t_math_di'], // 4h Data Interpretation
+        selectedTopicIds: ['tri_q_di_charts'],
         totalDays: 14,
         dailyMinutes: 180,
         mathsHeroEnabled: false,
       });
-      const diBlocks = res.blocks.filter((b) => b.block_kind === 'STUDY' && b.topic_id === 't_math_di');
-      expect(diBlocks.length).toBeGreaterThanOrEqual(2);
-      expect(diBlocks[0].title).toContain('Part 1/');
-      expect(diBlocks[1].title).toContain('Part 2/');
-      expect(res.scheduledTopicIds).toEqual(['t_math_di']);
+      const diBlocks = res.blocks.filter((b) => b.block_kind === 'STUDY' && b.topic_id === 'tri_q_di_charts');
+      expect(diBlocks.length).toBeGreaterThanOrEqual(1);
+      expect(res.scheduledTopicIds).toEqual(['tri_q_di_charts']);
       expect(res.trustReport.isZeroDrop).toBe(true);
       expect(res.trustReport.totalChunksCreated).toBe(diBlocks.length);
     });

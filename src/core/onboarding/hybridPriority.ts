@@ -146,10 +146,12 @@ export function computeHybridExamWeights(params: {
 }
 
 export const JKP_SI_ADV_MATHS_DELTA_IDS: ReadonlySet<string> = new Set([
-  'tri_si_adv_algebra',
-  'tri_si_adv_geometry',
+  'tri_si_adv_algebra_surds',
+  'tri_si_adv_geom_triangles',
+  'tri_si_adv_geom_circles',
   'tri_si_adv_mensuration',
-  'tri_si_adv_trig_stats',
+  'tri_si_adv_trig_heights',
+  'tri_si_adv_stats_sd',
 ]);
 
 export function isJkpSiAdvMathsDelta(topicId: string): boolean {
@@ -158,4 +160,46 @@ export function isJkpSiAdvMathsDelta(topicId: string): boolean {
 
 export function isMathsHeroCoveredTopic(mathsHeroStatus?: string): boolean {
   return mathsHeroStatus === 'COVERED';
+}
+
+/**
+ * Builds the calm default weekly timetable (0=Sun..6=Sat):
+ * - Maths Hero ON: class days get Maths Hero + Reasoning; off-days (excl. revision day) get English + Computers + GA & J&K UT.
+ * - Maths Hero OFF: Quant & Maths uses Mon/Tue/Thu/Fri with Reasoning; Wed/Sat hold English + Computers + GA & J&K UT.
+ */
+export function buildCalmWeekdayPreset(
+  subjects: readonly string[],
+  mathsHeroEnabled: boolean,
+  mathsHeroWeekdays: readonly number[] = DEFAULT_MATHS_HERO_WEEKDAYS,
+  revisionWeekday = 0,
+): Record<string, number[]> {
+  const studyDays = [1, 2, 3, 4, 5, 6].filter((d) => d !== revisionWeekday);
+  const mhSet = new Set(
+    (mathsHeroWeekdays.length > 0 ? mathsHeroWeekdays : DEFAULT_MATHS_HERO_WEEKDAYS).filter(
+      (d) => d !== revisionWeekday,
+    ),
+  );
+  const mhDays = Array.from(mhSet).sort((a, b) => a - b);
+  const offDays = studyDays.filter((d) => !mhSet.has(d));
+  const fallbackOff = offDays.length > 0 ? offDays : studyDays;
+
+  const out: Record<string, number[]> = {};
+  for (const sub of subjects) {
+    if (sub === 'Maths Hero') {
+      out[sub] = mhDays.length > 0 ? [...mhDays] : [...DEFAULT_MATHS_HERO_WEEKDAYS];
+    } else if (sub === 'Quant & Maths') {
+      out[sub] = mathsHeroEnabled
+        ? [...fallbackOff]
+        : mhDays.length > 0
+          ? [...mhDays]
+          : [1, 2, 4, 5];
+    } else if (sub === 'Reasoning') {
+      out[sub] = mhDays.length > 0 ? [...mhDays] : [1, 2, 4, 5];
+    } else if (sub === 'English' || sub === 'Computers' || sub === 'GA & J&K UT') {
+      out[sub] = [...fallbackOff];
+    } else {
+      out[sub] = [...fallbackOff];
+    }
+  }
+  return out;
 }

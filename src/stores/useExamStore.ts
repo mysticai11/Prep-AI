@@ -32,6 +32,7 @@ import {
   MATHS_HERO_TOTAL_CLASSES,
 } from '../core/onboarding/hybridPriority';
 import {
+  LEGACY_TRI_TOPIC_MAP,
   TRI_EXAM_BLUEPRINTS,
   TRI_EXAM_SUBJECTS,
   TRI_EXAM_TOPICS,
@@ -1388,8 +1389,17 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     };
     insertWorkspaceRow(nextWs);
 
-    // Reuse existing canonical_topics IDs and NEVER overwrite user progress fields (Guardrail #1)
+    // Reuse existing canonical_topics IDs and carry over strictly-DONE legacy topics via LEGACY_TRI_TOPIC_MAP
     const existingTopicById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+    const legacyDoneAtomicIds = new Set<string>();
+    const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === workspaceId);
+    for (const blk of existingWsBlocks) {
+      if (blk.status === 'DONE' && blk.topic_id && LEGACY_TRI_TOPIC_MAP[blk.topic_id]) {
+        for (const mappedId of LEGACY_TRI_TOPIC_MAP[blk.topic_id]) {
+          legacyDoneAtomicIds.add(mappedId);
+        }
+      }
+    }
     const existingLinkKeys = new Set(
       s.workspaceTopics.map((wt) => `${wt.workspace_id}::${wt.topic_id}`),
     );
@@ -1400,18 +1410,19 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     for (const tp of TRI_EXAM_TOPICS) {
       if (!tp.exams.some((e) => examSet.has(e))) continue;
       if (!existingTopicById.has(tp.id)) {
+        const carriedDone = legacyDoneAtomicIds.has(tp.id);
         const row: DbCanonicalTopicRow = {
           id: tp.id,
           title: tp.title,
           subject: tp.subject,
           yield_marks: tp.yieldMarks,
           est_hours: tp.estHours,
-          mastery_status: 'TODO',
+          mastery_status: carriedDone ? 'SOLID' : 'TODO',
           skipped: 0,
           pdf_uri: null,
           pdf_page: null,
           subtopics_json: JSON.stringify(tp.subtopics),
-          subtopics_done_json: '[]',
+          subtopics_done_json: carriedDone ? JSON.stringify(tp.subtopics) : '[]',
           pyq_frequency_label: `Tier ${tp.tier}`,
           trap_2026_note: tp.beyondSyllabusNote,
           course_guidance: tp.sourceLabel,
@@ -1476,7 +1487,6 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
 
     // Preserve ALL existing DONE blocks on re-edit (Guardrail #1)
-    const existingWsBlocks = s.studyBlocks.filter((b) => b.workspace_id === workspaceId);
     const preservedDoneCount = existingWsBlocks.filter((b) => b.status === 'DONE').length;
     const computedDayInfo = computeTodayDayIndex(chosenStartIso, todayIso);
     const computedDayIdx = existingWs
