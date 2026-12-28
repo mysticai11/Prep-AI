@@ -554,7 +554,7 @@ function getPlanWeekday(baseDateIso: string | null | undefined, dayIndex: number
  */
 export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSpreaderResult {
   const startDay = Math.max(1, params.startDay ?? 1);
-  const totalDays = Math.max(7, Math.min(365, Math.round(params.totalDays)));
+  const totalDays = Math.max(1, Math.min(365, Math.round(params.totalDays)));
   const dailyMinutes = Math.max(60, Math.min(720, Math.round(params.dailyMinutes)));
   const mathsHeroEnabled = Boolean(params.mathsHeroEnabled);
   const weeklyStudyMode: WeeklyStudyMode = params.weeklyStudyMode ?? 'WEEKLY_TIMETABLE';
@@ -632,6 +632,286 @@ export function compileHybridTriExamPlan(params: HybridSpreaderParams): HybridSp
     const chunks = splitTopicIntoChunks(tp);
     totalPartsByTopic.set(tp.id, chunks.length);
     allChunks.push(...chunks);
+  }
+
+  // Focused 70/20/10 proportional full-horizon stretching:
+  // When the user picks a small focused slice over a multi-day horizon (e.g. 2 Reasoning + 2 Quant over 20 days),
+  // stretch those exact topics evenly across the whole chosen window instead of dumping them into Days 1–4.
+  const endDayPre = startDay + totalDays - 1;
+  const candidateStudyDays: Array<{ day: number; weekday: number; dateIso: string }> = [];
+  for (let d = startDay; d <= endDayPre; d++) {
+    if (lockedDaySet.has(d)) continue;
+    const dateIso = baseDateIso
+      ? addDays(baseDateIso as StudyDate, d - startDay)
+      : addDays(params.todayIso as StudyDate, d - startDay);
+    const weekday = getPlanWeekday(baseDateIso, d, startDay);
+    if (weekday === revisionWeekday) continue;
+    candidateStudyDays.push({ day: d, weekday, dateIso });
+  }
+  const activeSubjectsForStretch = Array.from(new Set(eligible.map((tp) => tp.subject)));
+  const maxTopicsInOneSubject = activeSubjectsForStretch.reduce(
+    (mx, sub) => Math.max(mx, eligible.filter((tp) => tp.subject === sub).length),
+    0,
+  );
+  const naturalMaxChunksOneSub = activeSubjectsForStretch.reduce(
+    (mx, sub) =>
+      Math.max(
+        mx,
+        allChunks.filter((c) => c.topic.subject === sub).length,
+      ),
+    0,
+  );
+  const shouldStretchProportionally =
+    sliceSet !== null &&
+    eligible.length > 0 &&
+    candidateStudyDays.length >= 4 &&
+    candidateStudyDays.length > naturalMaxChunksOneSub * 1.4 &&
+    totalDays >= 4 &&
+    maxTopicsInOneSubject > 0;
+
+  if (shouldStretchProportionally) {
+    const stretchTotal = candidateStudyDays.length;
+    const mockCount = includeMocks && stretchTotal >= 5 ? Math.max(1, Math.round(stretchTotal * 0.1)) : 0;
+    const revCount = stretchTotal >= 4 ? Math.max(1, Math.round(stretchTotal * 0.2)) : 0;
+    const learnCount = Math.max(
+      maxTopicsInOneSubject,
+      stretchTotal - revCount - mockCount,
+    );
+    const actualRevCount = Math.max(0, Math.min(revCount, stretchTotal - learnCount));
+    const actualMockCount = Math.max(0, stretchTotal - learnCount - actualRevCount);
+
+    const learnDays = candidateStudyDays.slice(0, learnCount);
+    const practiceDays = candidateStudyDays.slice(learnCount, learnCount + actualRevCount);
+    const wrapMockDays = candidateStudyDays.slice(learnCount + actualRevCount);
+
+    const stretchAllSubs = mathsHeroEnabled
+      ? ['Maths Hero', ...activeSubjectsForStretch]
+      : activeSubjectsForStretch;
+    const presetMap = buildCalmWeekdayPreset(
+      stretchAllSubs,
+      mathsHeroEnabled,
+      Array.from(mhWeekdays),
+      revisionWeekday,
+    );
+    const effWeekdays: Record<string, number[]> = { ...presetMap };
+    if (params.subjectWeekdays) {
+      for (const [sub, days] of Object.entries(params.subjectWeekdays)) {
+        effWeekdays[sub] = days;
+      }
+    }
+    const effMhSet = new Set(
+      params.subjectWeekdays && 'Maths Hero' in params.subjectWeekdays
+        ? params.subjectWeekdays['Maths Hero']
+        : Array.from(mhWeekdays),
+    );
+    const acqBudgetS = Math.max(45, Math.round(dailyMinutes * 0.65));
+    const retBudgetS = Math.max(25, dailyMinutes - acqBudgetS);
+
+    const gen: DbStudyBlockRow[] = [];
+    let seqS = 0;
+    const pushS = (
+      dayIndex: number,
+      subject: string,
+      title: string,
+      mins: number,
+      blockKind: 'STUDY' | 'REVISION',
+      topicId: string | null = null,
+      classNumber: number | null = null,
+    ) => {
+      seqS += 1;
+      gen.push({
+        id: `hyb_${params.workspaceId}_d${dayIndex}_${seqS}_${nowStamp}`,
+        workspace_id: params.workspaceId,
+        day_index: dayIndex,
+        topic_id: topicId,
+        title,
+        subject,
+        mins: Math.max(15, Math.min(60, Math.round(mins))),
+        status: 'PENDING',
+        completed_at: null,
+        pushed_from_day: null,
+        class_number: classNumber,
+        is_custom: 0,
+        block_kind: blockKind,
+        revision_step: null,
+        track_kind: 'PRIMARY',
+      });
+    };
+
+    const isSubPaused = (sub: string) =>
+      Array.isArray(effWeekdays[sub]) && effWeekdays[sub].length === 0;
+    const isSubOnDay = (sub: string, wd: number): boolean => {
+      if (weeklyStudyMode === 'ALL_DAILY') return true;
+      if (weeklyStudyMode === 'SEQUENTIAL_SUBJECT') return true;
+      const list = effWeekdays[sub];
+      if (!list) return true;
+      if (list.length === 0) return false;
+      return list.includes(wd);
+    };
+
+    // Build per-subject stretched session queues across learnDays
+    const subjectDayMap = new Map<string, typeof learnDays>();
+    for (const sub of activeSubjectsForStretch) {
+      if (isSubPaused(sub)) continue;
+      let matchingDays = learnDays.filter((info) => isSubOnDay(sub, info.weekday));
+      if (matchingDays.length === 0) matchingDays = learnDays;
+      subjectDayMap.set(sub, matchingDays);
+    }
+
+    const scheduledTopicsSet = new Set<string>();
+    const mhCursorRef = { cur: Math.max(1, Math.min(MATHS_HERO_TOTAL_CLASSES, params.mathsHeroStartClass ?? 1)) };
+    let mhCountS = 0;
+    let revQueuedS = 0;
+    const slotMinsBase = Math.max(
+      30,
+      Math.min(
+        55,
+        Math.round(
+          acqBudgetS /
+            Math.max(1, Math.min(3, activeSubjectsForStretch.length + (mathsHeroEnabled ? 1 : 0))),
+        ),
+      ),
+    );
+
+    // Phase 1: Schedule stretched Part 1/K..Part K/K per subject strictly 1 topic/subject/day
+    const subEntriesByDay = new Map<number, Array<{ sub: string; tp: HybridTopicInput; part: number; totalParts: number }>>();
+    for (const sub of activeSubjectsForStretch) {
+      const subTopics = eligible
+        .filter((tp) => tp.subject === sub)
+        .sort((a, b) => a.tier - b.tier || b.yieldMarks - a.yieldMarks);
+      const daysForSub = subjectDayMap.get(sub) ?? [];
+      if (subTopics.length === 0 || daysForSub.length === 0) continue;
+
+      const totalSlots = daysForSub.length;
+      const baseParts = Math.floor(totalSlots / subTopics.length);
+      let remParts = totalSlots % subTopics.length;
+      let dayCursor = 0;
+
+      for (const tp of subTopics) {
+        const partsForTopic = Math.max(1, baseParts + (remParts > 0 ? 1 : 0));
+        if (remParts > 0) remParts -= 1;
+        scheduledTopicsSet.add(tp.id);
+        for (let p = 1; p <= partsForTopic && dayCursor < totalSlots; p++) {
+          const dayNum = daysForSub[dayCursor].day;
+          const bucket = subEntriesByDay.get(dayNum) ?? [];
+          bucket.push({ sub, tp, part: p, totalParts: partsForTopic });
+          subEntriesByDay.set(dayNum, bucket);
+          dayCursor += 1;
+        }
+      }
+    }
+
+    // Emit all days in [startDay .. endDayPre] cleanly
+    const learnDaySet = new Set(learnDays.map((x) => x.day));
+    const practiceDaySet = new Set(practiceDays.map((x) => x.day));
+    const wrapMockDaySet = new Set(wrapMockDays.map((x) => x.day));
+    const practiceCursorRef = { idx: 0 };
+    const uniqueEligibleSubjectsLabel = activeSubjectsForStretch.join(', ');
+
+    for (let d = startDay; d <= endDayPre; d++) {
+      if (lockedDaySet.has(d)) continue;
+      const weekday = getPlanWeekday(baseDateIso, d, startDay);
+
+      if (weekday === revisionWeekday) {
+        if (includeMocks) {
+          pushS(d, 'Mock Test', `Weekly Mock (${uniqueEligibleSubjectsLabel})`, 60, 'STUDY');
+          pushS(d, 'Mock Review', 'Error Review & Weak Spots', 30, 'REVISION');
+        } else {
+          pushS(d, 'Weekly Revision', `Weekly Revision (${uniqueEligibleSubjectsLabel})`, Math.min(60, Math.max(30, retBudgetS)), 'REVISION');
+        }
+        revQueuedS += 1;
+        continue;
+      }
+
+      if (learnDaySet.has(d)) {
+        if (
+          mathsHeroEnabled &&
+          effMhSet.has(weekday) &&
+          mhCursorRef.cur <= MATHS_HERO_TOTAL_CLASSES
+        ) {
+          pushS(
+            d,
+            'Maths Hero',
+            `Maths Hero — Class ${String(mhCursorRef.cur).padStart(2, '0')}`,
+            60,
+            'STUDY',
+            null,
+            mhCursorRef.cur,
+          );
+          mhCursorRef.cur += 1;
+          mhCountS += 1;
+        }
+        const entries = subEntriesByDay.get(d) ?? [];
+        for (const e of entries) {
+          pushS(
+            d,
+            e.sub,
+            formatPartTitle(e.tp.title, e.part, e.totalParts),
+            slotMinsBase,
+            'STUDY',
+            e.tp.id,
+          );
+        }
+        if (enableDailyRecap && (entries.length > 0 || mhCountS > 0)) {
+          pushS(d, 'Daily Recap', '15m daily recap', 15, 'REVISION');
+          revQueuedS += 1;
+        }
+      } else if (practiceDaySet.has(d)) {
+        const picksPerDay = Math.min(2, eligible.length);
+        for (let k = 0; k < picksPerDay; k++) {
+          const tp = eligible[practiceCursorRef.idx % eligible.length];
+          practiceCursorRef.idx += 1;
+          pushS(
+            d,
+            tp.subject,
+            `Practice & Review: ${tp.title}`,
+            Math.min(45, Math.max(30, Math.round(acqBudgetS / Math.max(1, picksPerDay)))),
+            'REVISION',
+            tp.id,
+          );
+          revQueuedS += 1;
+        }
+        if (enableDailyRecap) {
+          pushS(d, 'Daily Recap', '15m daily recap', 15, 'REVISION');
+          revQueuedS += 1;
+        }
+      } else if (wrapMockDaySet.has(d)) {
+        pushS(d, 'Mock Test', `Timed Test: ${uniqueEligibleSubjectsLabel}`, 50, 'STUDY');
+        pushS(d, 'Mock Review', 'Error Review & Weak Spots', 30, 'REVISION');
+        revQueuedS += 1;
+      }
+    }
+
+    const scheduledTopicIds = Array.from(scheduledTopicsSet);
+    const unscheduledTopicIds = eligible
+      .filter((tp) => !scheduledTopicsSet.has(tp.id))
+      .map((tp) => tp.id);
+    const allBlocksS = [...preserved, ...gen].sort((a, b) => a.day_index - b.day_index);
+    const totalStudyMinsS = gen.filter((b) => b.block_kind === 'STUDY').reduce((s, b) => s + b.mins, 0);
+    const totalRevMinsS = gen.filter((b) => b.block_kind === 'REVISION').reduce((s, b) => s + b.mins, 0);
+
+    return {
+      blocks: allBlocksS,
+      weights,
+      scheduledTopicIds,
+      suppressedMathsHeroCount,
+      mathsHeroClassesScheduled: mhCountS,
+      day1Preview: allBlocksS.filter((b) => b.day_index === startDay),
+      acquisitionMinsAvg: candidateStudyDays.length > 0 ? Math.round(totalStudyMinsS / candidateStudyDays.length) : 0,
+      retrievalMinsAvg: candidateStudyDays.length > 0 ? Math.round(totalRevMinsS / candidateStudyDays.length) : 0,
+      trustReport: {
+        totalEligibleTopics: eligible.length,
+        scheduledTopicsCount: scheduledTopicIds.length,
+        partiallyScheduledTopicIds: [],
+        unscheduledTopicIds,
+        isZeroDrop: unscheduledTopicIds.length === 0,
+        totalChunksCreated: gen.filter((b) => b.block_kind === 'STUDY' && b.topic_id).length,
+        revisionsQueued: revQueuedS,
+        revisionsRolledOver: 0,
+        requiredDailyMins: dailyMinutes,
+        activeStudyDays: candidateStudyDays.length,
+      },
+    };
   }
 
   const scheduledPartsCount = new Map<string, number>();
