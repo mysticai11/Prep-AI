@@ -145,6 +145,7 @@ function RootShell() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="subject/[name]" options={{ headerShown: false }} />
         <Stack.Screen name="syllabus-sheet" options={{ headerShown: false }} />
+        <Stack.Screen name="class-test" options={{ headerShown: false }} />
       </Stack>
       <SakugaOverlay />
       <Toast

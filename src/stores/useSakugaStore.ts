@@ -30,6 +30,7 @@ interface SakugaState {
   sakugaEnabled: boolean;
   reducedMotion: boolean;
   sfxEnabled: boolean;
+  hapticsEnabled: boolean;
   zenDimActive: boolean;
   drainingClockEnabled: boolean;
   drainingClockEdge: DrainingClockEdge;
@@ -41,6 +42,7 @@ interface SakugaState {
   setSakugaEnabled: (v: boolean) => void;
   setReducedMotion: (v: boolean) => void;
   setSfxEnabled: (v: boolean) => void;
+  setHapticsEnabled: (v: boolean) => void;
   setZenDimActive: (v: boolean) => void;
   setDrainingClockEnabled: (v: boolean) => void;
   setDrainingClockEdge: (edge: DrainingClockEdge) => void;
@@ -53,6 +55,7 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
   sakugaEnabled: true,
   reducedMotion: false,
   sfxEnabled: false,
+  hapticsEnabled: true,
   zenDimActive: false,
   drainingClockEnabled: true,
   drainingClockEdge: 'HAND_CUT',
@@ -65,6 +68,7 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       const sk = getPref('sakuga_enabled', '1') === '1';
       const rm = getPref('reduced_motion', '0') === '1';
       const sfx = getPref('sfx_enabled', '0') === '1';
+      const haptics = getPref('haptics_enabled', '1') === '1';
       const dc = getPref('draining_clock_enabled', '1') === '1';
       const edgeRaw = getPref('draining_clock_edge', 'HAND_CUT');
       const edge: DrainingClockEdge = edgeRaw === 'STRAIGHT' ? 'STRAIGHT' : 'HAND_CUT';
@@ -77,6 +81,7 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
         sakugaEnabled: sk,
         reducedMotion: rm,
         sfxEnabled: sfx,
+        hapticsEnabled: haptics,
         drainingClockEnabled: dc,
         drainingClockEdge: edge,
         timerInstrument,
@@ -113,6 +118,15 @@ export const useSakugaStore = create<SakugaState>((set, get) => ({
       // ignore
     }
     set({ sfxEnabled: v });
+  },
+
+  setHapticsEnabled: (v) => {
+    try {
+      setPref('haptics_enabled', v ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    set({ hapticsEnabled: v });
   },
 
   setDrainingClockEnabled: (v) => {

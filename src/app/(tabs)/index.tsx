@@ -8,8 +8,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Home, Mail, Settings, Stethoscope } from 'lucide-react-native';
-import * as Haptics from 'expo-haptics';
+import {
+  ArrowLeftRight,
+  Home,
+  Keyboard,
+  Mail,
+  Minus,
+  Plus,
+  Settings,
+  Stethoscope,
+} from 'lucide-react-native';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
@@ -23,9 +31,11 @@ import {
   buildPersonalSchedule,
   formatCalendarDayLabel,
   mapStudyBlocksToCompletedHistory,
+  normalizeClassTestTitle,
   type PersonalPlanCard,
 } from '../../core/planner/personalPlanner';
 import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
@@ -33,9 +43,15 @@ import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
-const TRI_META_BY_ID = new Map(
-  TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]),
-);
+const TRI_META_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
+
+function formatMinsCompact(mins: number): string {
+  const m = Math.max(0, Math.round(mins));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
+}
 
 export default function TodayScreen() {
   const t = useTokens();
@@ -47,16 +63,25 @@ export default function TodayScreen() {
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const studyBlocks = useExamStore((s) => s.studyBlocks);
   const togglePersonalCardDone = useExamStore((s) => s.togglePersonalCardDone);
+  const logTopicSessionKeepGoing = useExamStore((s) => s.logTopicSessionKeepGoing);
+  const finishLivingTopic = useExamStore((s) => s.finishLivingTopic);
+  const logHabitPracticeSet = useExamStore((s) => s.logHabitPracticeSet);
+  const completeSpacedRevision = useExamStore((s) => s.completeSpacedRevision);
+  const toggleLightDay = useExamStore((s) => s.toggleLightDay);
+  const swapTodayTopic = useExamStore((s) => s.swapTodayTopic);
   const setHerVacationPaused = useExamStore((s) => s.setHerVacationPaused);
 
   const openSettings = useModalHostStore((s) => s.openSettings);
   const openBatchPlanner = useModalHostStore((s) => s.openBatchPlanner);
-  const openClassTest = useModalHostStore((s) => s.openClassTest);
+  const openTypingLog = useModalHostStore((s) => s.openTypingLog);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
 
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
   const [lectureTickSubject, setLectureTickSubject] = useState<'Maths' | 'Reasoning' | null>(null);
   const [noteSlipVisible, setNoteSlipVisible] = useState(false);
+  const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
+  const [sessionMinsDraft, setSessionMinsDraft] = useState<number>(45);
+  const [weakOnFinish, setWeakOnFinish] = useState<boolean>(false);
 
   const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
   const activeWs = useMemo(
@@ -112,6 +137,10 @@ export default function TodayScreen() {
       horizonDays: 14,
       revisionWeekday: profile?.revisionWeekday ?? 0,
       subjectWeekdays: profile?.subjectWeekdays,
+      topicStates: profile?.topicStates,
+      manualDayOverrides: profile?.manualDayOverrides,
+      lightDayDate: profile?.lightDayDate,
+      todaySwappedOut: profile?.todaySwappedOut,
       lockedExamIds: profile?.lockedExamIds,
       examDates: profile?.examDates,
       manualExamOrder: profile?.manualExamOrder,
@@ -122,6 +151,7 @@ export default function TodayScreen() {
       activeBatchTargetDays: profile?.activeBatchTargetDays,
       nursingSemester: profile?.nursingSemester,
       semesterExamDate: profile?.semesterExamDate ?? activeWs?.exam_date ?? null,
+      nursingSubjectExamDates: profile?.nursingSubjectExamDates,
       vacationPaused: profile?.vacationPaused,
       activeClassTestMode: profile?.activeClassTestMode,
       topics,
@@ -150,28 +180,74 @@ export default function TodayScreen() {
     return herName ? `${base}, ${herName}` : base;
   }, [herName]);
 
-  const handleToggleCard = (card: PersonalPlanCard) => {
+  const fireDoneEffects = (cardId: string, checkDayCleared: boolean) => {
+    triggerHaptic('success');
+    const nextNonce = Date.now();
+    setSlashKeys((prev) => ({ ...prev, [cardId]: nextNonce }));
+    triggerSakuga({ kind: 'BLOCK_DONE', nonce: nextNonce });
+    if (checkDayCleared && totalCount > 0 && doneCount + 1 >= totalCount) {
+      triggerSakuga({
+        kind: 'DAY_CLEARED',
+        nonce: nextNonce + 1,
+        dayNumber: 1,
+        variant: isHer ? 'SAKURA' : 'SHONEN',
+      });
+    }
+  };
+
+  const isChapterCard = (card: PersonalPlanCard) =>
+    !card.isDone &&
+    Boolean(card.topicId) &&
+    card.sizeTier !== 'HABIT' &&
+    (card.kind === 'SELF_STUDY' ||
+      card.kind === 'SEMESTER_TOPIC' ||
+      card.kind === 'CLASS_TEST_TOPIC');
+
+  const openInlineExpand = (card: PersonalPlanCard) => {
+    triggerHaptic('selection');
+    if (expandedCardId === card.id) {
+      setExpandedCardId(null);
+      return;
+    }
+    setExpandedCardId(card.id);
+    setSessionMinsDraft(card.mins || 45);
+    setWeakOnFinish(Boolean(card.isWeak));
+  };
+
+  const handleToggleDirectCard = (card: PersonalPlanCard) => {
+    if (isChapterCard(card)) {
+      openInlineExpand(card);
+      return;
+    }
+    if (!card.isDone && card.kind === 'HABIT' && card.topicId) {
+      logHabitPracticeSet({
+        topicId: card.topicId,
+        title: card.title,
+        subject: card.subject,
+        mins: card.mins,
+        dateIso: todayIso,
+        recordCardId: card.id,
+        manualItemId: card.manualItemId,
+      });
+      fireDoneEffects(card.id, true);
+      return;
+    }
+    if (!card.isDone && card.kind === 'SPACED_REVISION' && card.topicId) {
+      completeSpacedRevision({
+        topicId: card.topicId,
+        title: card.title,
+        subject: card.subject,
+        mins: card.mins,
+        dateIso: todayIso,
+        recordCardId: card.id,
+      });
+      fireDoneEffects(card.id, true);
+      return;
+    }
+
     const res = togglePersonalCardDone({ card, todayIso });
     if (res.becameDone) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const nextNonce = Date.now();
-      setSlashKeys((prev) => ({ ...prev, [card.id]: nextNonce }));
-      triggerSakuga({ kind: 'BLOCK_DONE', nonce: nextNonce });
-
-      // Check if all cards for today are now complete
-      const allNowDone =
-        totalCount > 0 &&
-        schedule.todayCards.every((c) => (c.id === card.id ? true : c.isDone));
-      if (allNowDone) {
-        triggerSakuga({
-          kind: 'DAY_CLEARED',
-          nonce: nextNonce + 1,
-          dayNumber: 1,
-          variant: isHer ? 'SAKURA' : 'SHONEN',
-        });
-      }
-
-      // His mode: quiet optional 1-tap sheet after completing Maths/Reasoning lecture
+      fireDoneEffects(card.id, true);
       if (!isHer && card.kind === 'LECTURE') {
         const lecSub = card.subject.toLowerCase().includes('math')
           ? 'Maths'
@@ -185,9 +261,56 @@ export default function TodayScreen() {
     }
   };
 
+  const handleKeepGoing = (card: PersonalPlanCard) => {
+    if (!card.topicId) return;
+    logTopicSessionKeepGoing({
+      topicId: card.topicId,
+      title: card.title,
+      subject: card.subject,
+      mins: sessionMinsDraft,
+      dateIso: todayIso,
+      manualItemId: card.manualItemId,
+    });
+    setExpandedCardId(null);
+    fireDoneEffects(card.id, true);
+  };
+
+  const handleFinishChapter = (card: PersonalPlanCard) => {
+    if (!card.topicId) return;
+    finishLivingTopic({
+      topicId: card.topicId,
+      title: card.title,
+      subject: card.subject,
+      mins: sessionMinsDraft,
+      isWeak: weakOnFinish,
+      dateIso: todayIso,
+      manualItemId: card.manualItemId,
+    });
+    setExpandedCardId(null);
+    fireDoneEffects(card.id, true);
+  };
+
+  const handleClearWeakAndRevise = (card: PersonalPlanCard) => {
+    if (!card.topicId) return;
+    completeSpacedRevision({
+      topicId: card.topicId,
+      title: card.title,
+      subject: card.subject,
+      mins: card.mins,
+      clearWeak: true,
+      dateIso: todayIso,
+      recordCardId: card.id,
+    });
+    fireDoneEffects(card.id, true);
+  };
+
   const personTitle = isHer
     ? `Sem ${profile?.nursingSemester ?? 3}`
     : profile?.displayName || 'My Prep';
+
+  const activeCtTitle = profile?.activeClassTestMode
+    ? normalizeClassTestTitle(profile.activeClassTestMode.title)
+    : '';
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
@@ -224,7 +347,7 @@ export default function TodayScreen() {
           {isHer ? (
             <Pressable
               onPress={() => {
-                void Haptics.selectionAsync();
+                triggerHaptic('selection');
                 setNoteSlipVisible(true);
               }}
               accessibilityRole="button"
@@ -262,6 +385,38 @@ export default function TodayScreen() {
       <MangaHalftoneBand color={accentFill} height={10} rows={2} opacity={0.18} />
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
+        {/* Quiet time/% strip + 1-tap Light Day toggle */}
+        <View style={styles.metaStrip}>
+          <Text style={[styles.metaStripText, { color: t.inkMuted }]}>
+            {formatMinsCompact(schedule.stats.minutesLoggedToday)} / {formatMinsCompact(schedule.stats.plannedMinutesToday)} · {schedule.stats.learnedPercent}% learned
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              toggleLightDay(todayIso);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={schedule.lightDayActive ? 'Turn off Light Day' : 'Turn on Light Day'}
+            accessibilityState={{ selected: schedule.lightDayActive }}
+            style={[
+              styles.lightBtn,
+              {
+                borderColor: schedule.lightDayActive ? accentFill : t.controlOutline,
+                backgroundColor: schedule.lightDayActive ? accentFill : 'transparent',
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.lightBtnText,
+                { color: schedule.lightDayActive ? t.onFill : t.fg },
+              ]}
+            >
+              {schedule.lightDayActive ? 'LIGHT DAY ON' : 'LIGHT DAY'}
+            </Text>
+          </Pressable>
+        </View>
+
         {/* Max 1 calm status banner when active */}
         {isHer && schedule.pausedForTravel ? (
           <View style={[styles.travelBanner, { borderColor: t.nowFill, backgroundColor: t.plane }]}>
@@ -279,7 +434,10 @@ export default function TodayScreen() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => setHerVacationPaused(false)}
+                onPress={() => {
+                  triggerHaptic('success');
+                  setHerVacationPaused(false);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel="Resume semester plan"
                 style={[styles.bannerBtn, { backgroundColor: accentFill }]}
@@ -288,25 +446,25 @@ export default function TodayScreen() {
               </Pressable>
             </View>
           </View>
-        ) : isHer && schedule.mainPlanOnHold ? (
+        ) : isHer && profile?.activeClassTestMode ? (
           <View style={[styles.banner, { borderColor: t.nowFill, backgroundColor: t.plane }]}>
             <View style={styles.bannerText}>
               <Text style={[styles.bannerTitle, { color: t.fg }]}>
                 {schedule.classTestEndedPrompt
-                  ? 'Test date passed — resume main plan?'
-                  : 'Class Test Mode · Main plan on hold'}
+                  ? 'Test date passed — finish up?'
+                  : activeCtTitle}
               </Text>
               <Text style={[styles.bannerSub, { color: t.inkMuted }]}>
                 {schedule.summaryLine}
               </Text>
             </View>
             <Pressable
-              onPress={openClassTest}
+              onPress={() => router.push('/class-test' as never)}
               accessibilityRole="button"
-              accessibilityLabel="Finish class test mode"
+              accessibilityLabel="Open class test screen"
               style={[styles.bannerBtn, { backgroundColor: t.nowFill }]}
             >
-              <Text style={[styles.bannerBtnText, { color: t.onFill }]}>FINISH</Text>
+              <Text style={[styles.bannerBtnText, { color: t.onFill }]}>OPEN</Text>
             </Pressable>
           </View>
         ) : !isHer && schedule.batchComplete ? (
@@ -337,72 +495,235 @@ export default function TodayScreen() {
             <Text style={[styles.emptySub, { color: t.inkMuted }]}>
               {schedule.pausedForTravel
                 ? 'Tap Resume above when you are ready to pick up again.'
-                : 'Check Plan to view upcoming days or adjust your weekly schedule.'}
+                : 'Check Plan to view upcoming days or edit any day directly.'}
             </Text>
           </View>
         ) : (
           <View style={[styles.cardList, { borderTopColor: t.fg }]}>
             {schedule.todayCards.map((card) => {
-              const durationTag = `${card.mins}m`;
+              const expanded = expandedCardId === card.id && isChapterCard(card);
+              const showSwap =
+                !card.isDone &&
+                !card.isManualOverride &&
+                card.kind === 'SELF_STUDY' &&
+                Boolean(card.topicId);
+              const tagLabel =
+                card.kind === 'HABIT'
+                  ? 'HABIT'
+                  : card.kind === 'SPACED_REVISION'
+                    ? card.isWeak ? 'WEAK REV' : 'REVISION'
+                    : card.kind === 'TYPING'
+                      ? 'TYPING'
+                      : card.subject.toUpperCase();
+
               return (
                 <View
                   key={card.id}
                   style={[
-                    styles.studyRow,
+                    styles.cardOuter,
                     {
                       borderBottomColor: t.hairline,
                       backgroundColor: card.isDone ? t.plane : t.bg,
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.subjectStripe,
-                      {
-                        backgroundColor:
-                          card.kind === 'REVISION_MOCK' ? t.fg : accentFill,
-                        opacity: card.isDone ? 0.35 : 1,
-                      },
-                    ]}
-                  />
-                  <View style={styles.cardBody}>
-                    <Text
+                  <View style={styles.studyRow}>
+                    <View
                       style={[
-                        styles.cardTitle,
+                        styles.subjectStripe,
                         {
-                          color: card.isDone ? t.inkMuted : t.fg,
-                          textDecorationLine: card.isDone ? 'line-through' : 'none',
+                          backgroundColor:
+                            card.kind === 'REVISION_MOCK' || card.kind === 'TIMED_MOCK'
+                              ? t.fg
+                              : card.isWeak
+                                ? t.nowFill
+                                : accentFill,
+                          opacity: card.isDone ? 0.35 : 1,
                         },
                       ]}
+                    />
+                    <Pressable
+                      onPress={() => {
+                        if (card.kind === 'TYPING' && !card.isDone) {
+                          triggerHaptic('selection');
+                          openTypingLog();
+                        } else if (isChapterCard(card)) {
+                          openInlineExpand(card);
+                        }
+                      }}
+                      accessibilityRole={isChapterCard(card) || card.kind === 'TYPING' ? 'button' : 'text'}
+                      style={styles.cardBody}
                     >
-                      {card.title}
-                    </Text>
-                    <View style={styles.tagRow}>
-                      <Text style={[styles.microTag, { color: accentText }]}>
-                        {card.subject.toUpperCase()}
+                      <Text
+                        style={[
+                          styles.cardTitle,
+                          {
+                            color: card.isDone ? t.inkMuted : t.fg,
+                            textDecorationLine: card.isDone ? 'line-through' : 'none',
+                          },
+                        ]}
+                      >
+                        {card.title}
                       </Text>
-                      <Text style={[styles.microTagMuted, { color: t.inkMuted }]}>
-                        {durationTag}
-                      </Text>
-                    </View>
-                    {card.note ? (
-                      <Text style={[styles.noteText, { color: t.inkMuted }]}>
-                        {card.note}
-                      </Text>
+                      <View style={styles.tagRow}>
+                        <Text style={[styles.microTag, { color: card.isWeak ? t.nowText : accentText }]}>
+                          {tagLabel}
+                        </Text>
+                        <Text style={[styles.microTagMuted, { color: t.inkMuted }]}>
+                          {card.mins}m
+                        </Text>
+                      </View>
+                      {card.revisionFocus ? (
+                        <Text style={[styles.noteText, { color: t.inkMuted }]}>
+                          {card.revisionFocus}
+                        </Text>
+                      ) : card.note ? (
+                        <Text style={[styles.noteText, { color: t.inkMuted }]}>
+                          {card.note}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+
+                    {showSwap ? (
+                      <Pressable
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          if (card.topicId) {
+                            swapTodayTopic({ dateIso: todayIso, topicId: card.topicId });
+                          }
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Swap ${card.title} for today`}
+                        style={styles.swapBtn}
+                      >
+                        <ArrowLeftRight size={17} color={t.inkMuted} strokeWidth={2} />
+                      </Pressable>
                     ) : null}
+
+                    {card.kind === 'TYPING' && !card.isDone ? (
+                      <Pressable
+                        onPress={openTypingLog}
+                        accessibilityRole="button"
+                        accessibilityLabel="Open Typing Lab"
+                        style={styles.swapBtn}
+                      >
+                        <Keyboard size={18} color={accentText} strokeWidth={2} />
+                      </Pressable>
+                    ) : null}
+
+                    <MangaHandTick
+                      checked={card.isDone}
+                      tone={tickTone}
+                      accessibilityLabel={
+                        card.isDone
+                          ? `Unmark ${card.title}`
+                          : isChapterCard(card)
+                            ? `Log progress on ${card.title}`
+                            : `Mark ${card.title} done`
+                      }
+                      onPress={() => handleToggleDirectCard(card)}
+                    />
+                    <LocalInkSlash
+                      triggerKey={slashKeys[card.id] ?? 0}
+                      surface={t.isDark ? 'dark' : 'light'}
+                    />
                   </View>
-                  <MangaHandTick
-                    checked={card.isDone}
-                    tone={tickTone}
-                    accessibilityLabel={
-                      card.isDone ? `Unmark ${card.title}` : `Mark ${card.title} done`
-                    }
-                    onPress={() => handleToggleCard(card)}
-                  />
-                  <LocalInkSlash
-                    triggerKey={slashKeys[card.id] ?? 0}
-                    surface={t.isDark ? 'dark' : 'light'}
-                  />
+
+                  {/* Inline 2-way expansion for S/M/L chapter cards */}
+                  {expanded ? (
+                    <View style={[styles.expandBar, { borderTopColor: t.hairline, backgroundColor: t.plane }]}>
+                      <View style={styles.nudgeRow}>
+                        <Text style={[styles.nudgeLabel, { color: t.inkMuted }]}>Session</Text>
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setSessionMinsDraft((m) => Math.max(15, m - 15));
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Decrease minutes by 15"
+                          style={[styles.nudgeBtn, { borderColor: t.controlOutline }]}
+                        >
+                          <Minus size={14} color={t.fg} />
+                        </Pressable>
+                        <Text style={[styles.nudgeVal, { color: t.fg }]}>{sessionMinsDraft}m</Text>
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setSessionMinsDraft((m) => Math.min(240, m + 15));
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Increase minutes by 15"
+                          style={[styles.nudgeBtn, { borderColor: t.controlOutline }]}
+                        >
+                          <Plus size={14} color={t.fg} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setWeakOnFinish((v) => !v);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Mark weak on finish"
+                          accessibilityState={{ selected: weakOnFinish }}
+                          style={[
+                            styles.weakChip,
+                            {
+                              borderColor: weakOnFinish ? t.nowFill : t.controlOutline,
+                              backgroundColor: weakOnFinish ? t.nowFill : 'transparent',
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.weakChipText,
+                              { color: weakOnFinish ? t.onFill : t.fg },
+                            ]}
+                          >
+                            {weakOnFinish ? 'WEAK ON' : 'WEAK'}
+                          </Text>
+                        </Pressable>
+                      </View>
+
+                      <View style={styles.expandActions}>
+                        <Pressable
+                          onPress={() => handleKeepGoing(card)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Studied ${sessionMinsDraft} minutes, keep going`}
+                          style={[styles.keepGoingBtn, { borderColor: accentFill }]}
+                        >
+                          <Text style={[styles.keepGoingText, { color: accentText }]}>
+                            Studied (+{sessionMinsDraft}m) · Keep Going
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => handleFinishChapter(card)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Finished chapter"
+                          style={[styles.finishBtn, { backgroundColor: accentFill }]}
+                        >
+                          <Text style={[styles.finishText, { color: t.onFill }]}>
+                            Finished Chapter
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Quiet Clear Weak chip on due Weak spaced revisions */}
+                  {!card.isDone && card.kind === 'SPACED_REVISION' && card.isWeak ? (
+                    <View style={[styles.revWeakRow, { borderTopColor: t.hairline, backgroundColor: t.plane }]}>
+                      <Pressable
+                        onPress={() => handleClearWeakAndRevise(card)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Revised and clear weak flag"
+                        style={[styles.clearWeakBtn, { borderColor: accentFill }]}
+                      >
+                        <Text style={[styles.clearWeakText, { color: accentText }]}>
+                          Confident now · Clear Weak &amp; Mark Revised
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </View>
               );
             })}
@@ -414,15 +735,21 @@ export default function TodayScreen() {
           {isHer ? (
             <>
               <Pressable
-                onPress={openClassTest}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  router.push('/class-test' as never);
+                }}
                 accessibilityRole="button"
-                accessibilityLabel="Open Class Test Mode"
+                accessibilityLabel="Open Class Test screen"
                 style={[styles.quickBtn, { borderColor: t.controlOutline, backgroundColor: t.plane }]}
               >
                 <Text style={[styles.quickText, { color: t.fg }]}>CLASS TEST</Text>
               </Pressable>
               <Pressable
-                onPress={() => setHerVacationPaused(!schedule.pausedForTravel)}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setHerVacationPaused(!schedule.pausedForTravel);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={
                   schedule.pausedForTravel ? 'Resume from travel' : 'Pause for travel'
@@ -506,7 +833,23 @@ const styles = StyleSheet.create({
   mailDot: { position: 'absolute', top: 10, right: 10, width: 6, height: 6, borderRadius: 3 },
   progressTrack: { height: 4, width: '100%' },
   progressFill: { height: 4 },
-  content: { padding: 16, paddingBottom: 32, gap: 16 },
+  content: { padding: 16, paddingBottom: 32, gap: 14 },
+  metaStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  metaStripText: { fontFamily: FONTS.medium, fontSize: 12, flexShrink: 1 },
+  lightBtn: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightBtnText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.7 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -526,11 +869,7 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 12,
   },
-  travelTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
+  travelTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bannerText: { flex: 1, gap: 2 },
   bannerTitle: { fontFamily: FONTS.bold, fontSize: 14 },
   bannerSub: { ...TYPE.meta },
@@ -543,16 +882,16 @@ const styles = StyleSheet.create({
   },
   bannerBtnText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.6 },
   cardList: { borderTopWidth: GRID.ruleThick },
+  cardOuter: { borderBottomWidth: GRID.ruleHair },
   studyRow: {
     position: 'relative',
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 68,
+    minHeight: 66,
     paddingVertical: 12,
     paddingRight: 8,
-    borderBottomWidth: GRID.ruleHair,
-    gap: 10,
+    gap: 8,
   },
   subjectStripe: { width: 4, alignSelf: 'stretch' },
   cardBody: { flex: 1, gap: 4, paddingLeft: 2 },
@@ -560,12 +899,71 @@ const styles = StyleSheet.create({
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   microTag: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
   microTagMuted: { fontFamily: FONTS.medium, fontSize: 11 },
-  noteText: { ...TYPE.meta, marginTop: 2 },
-  emptyCard: {
-    borderWidth: GRID.ruleHair,
-    padding: 20,
-    gap: 6,
+  noteText: { ...TYPE.meta, marginTop: 1 },
+  swapBtn: { width: 40, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  expandBar: {
+    borderTopWidth: GRID.ruleHair,
+    padding: 12,
+    gap: 10,
   },
+  nudgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  nudgeLabel: { fontFamily: FONTS.medium, fontSize: 12, marginRight: 2 },
+  nudgeBtn: {
+    width: 36,
+    minHeight: 36,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nudgeVal: { fontFamily: FONTS.bold, fontSize: 14, minWidth: 38, textAlign: 'center' },
+  weakChip: {
+    marginLeft: 'auto',
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weakChipText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
+  expandActions: { gap: 8 },
+  keepGoingBtn: {
+    minHeight: 44,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  keepGoingText: { fontFamily: FONTS.bold, fontSize: 12 },
+  finishBtn: {
+    minHeight: 44,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  finishText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.5 },
+  revWeakRow: {
+    borderTopWidth: GRID.ruleHair,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  clearWeakBtn: {
+    minHeight: 40,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearWeakText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  emptyCard: { borderWidth: GRID.ruleHair, padding: 20, gap: 6 },
   emptyTitle: { fontFamily: FONTS.bold, fontSize: 16 },
   emptySub: { ...TYPE.meta },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
