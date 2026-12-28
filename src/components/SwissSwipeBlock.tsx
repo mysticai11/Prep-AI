@@ -1,4 +1,4 @@
-import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import React, { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -91,8 +91,6 @@ export function SwissSwipeBlock({
   const partTag = parsePartTag(block.title);
   const isExtraPart = /·\s*Extra\s+Part\s*$/i.test(block.title);
   const baseTitle = stripPartSuffix(block.title).replace(/\s*\+\s*typing\s*$/i, '');
-  const doneSet = useMemo(() => new Set(subtopicsDone), [subtopicsDone]);
-  const doneSubCount = subtopics.filter((s) => doneSet.has(s)).length;
 
   const bandColor = isRevision
     ? t.nowFill
@@ -434,13 +432,6 @@ export function SwissSwipeBlock({
                 )}
               </View>
             </View>
-
-            {/* Quiet single-line concepts count only — no duplicate inline checklist on Today */}
-            {!isRevision && subtopics.length > 1 ? (
-              <Text style={[TYPE.meta, { color: t.inkMuted, marginTop: 4 }]}>
-                {doneSubCount}/{subtopics.length} concepts covered
-              </Text>
-            ) : null}
           </View>
         </Animated.View>
       </GestureDetector>

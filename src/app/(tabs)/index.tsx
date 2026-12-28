@@ -418,6 +418,7 @@ export default function TodayScreen() {
             isFinalPart: true,
           });
         } else if ((pt !== null && blk.topic_id !== null) || hasSubs) {
+          useExamStore.getState().clearToast();
           setLogOffer({
             blockId: blk.id,
             topicId: blk.topic_id,
@@ -488,6 +489,7 @@ export default function TodayScreen() {
             isFinalPart: true,
           });
         } else if (wrapInfo && ((pt !== null && blk.topic_id !== null) || hasSubs)) {
+          useExamStore.getState().clearToast();
           setLogOffer({
             blockId: blk.id,
             topicId: blk.topic_id,
@@ -1033,23 +1035,26 @@ export default function TodayScreen() {
         )}
       </ScrollView>
 
-      {/* Quiet non-blocking optional Log subtopics bar (never hijacks screen after ticking!) */}
+      {/* Single compact bottom toast (replaces global toast so zero overlap ever happens) */}
       {logOffer ? (
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 10,
+            gap: 8,
             paddingHorizontal: GRID.outerMargin,
             paddingVertical: 10,
+            minHeight: 54,
             backgroundColor: t.fg,
             borderTopWidth: GRID.ruleThick,
             borderTopColor: t.actionFill,
           }}
         >
-          <Text style={[TYPE.bodyMuted, { color: t.bg, flex: 1 }]}>
-            Logged {logOffer.topicTitle}
-            {logOffer.partLabel ? ` · ${logOffer.partLabel}` : ''}
+          <Text
+            style={[TYPE.bodyMuted, { color: t.bg, flex: 1, fontSize: 14 }]}
+            numberOfLines={1}
+          >
+            {logOffer.partLabel ? `${logOffer.partLabel} done` : 'Marked done.'}
           </Text>
           <Pressable
             onPress={() => {
@@ -1060,15 +1065,38 @@ export default function TodayScreen() {
               });
               setLogOffer(null);
             }}
+            accessibilityRole="button"
+            style={{
+              borderWidth: GRID.ruleHair,
+              borderColor: t.bg,
+              paddingHorizontal: 10,
+              minHeight: 36,
+              justifyContent: 'center',
+              borderRadius: RADIUS.control,
+            }}
+          >
+            <Text style={[TYPE.label, { color: t.bg, fontSize: 11 }]}>
+              Log
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              if (logOfferTimerRef.current) clearTimeout(logOfferTimerRef.current);
+              const blkId = logOffer.blockId;
+              setLogOffer(null);
+              toggleBlockDone(blkId);
+            }}
+            accessibilityRole="button"
             style={{
               backgroundColor: t.actionFill,
               paddingHorizontal: 12,
-              paddingVertical: 8,
+              minHeight: 36,
+              justifyContent: 'center',
               borderRadius: RADIUS.control,
             }}
           >
             <Text style={[TYPE.label, { color: t.onFill, fontSize: 11 }]}>
-              Log subtopics
+              Undo
             </Text>
           </Pressable>
         </View>
