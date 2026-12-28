@@ -127,6 +127,7 @@ export interface PersonalScheduleInput {
   // Shared schedule rules
   revisionWeekday?: number; // default 0 (Sunday)
   subjectWeekdays?: Record<string, number[]>;
+  dailyMinutes?: number; // Her mode fixed daily slot budget (default 120m = 2-3 atomic topics/day)
   // Living planner state (all optional & additive for 2b923ad upgrade safety)
   topicStates?: Record<string, TopicLivingState>;
   manualDayOverrides?: Record<string, ManualDayItem[]>;
@@ -552,7 +553,7 @@ function computeStats(params: {
     }
   }
 
-  // Rolling 7-day average when >= 3 distinct logged days exist
+  // Rolling 7-day median when >= 3 distinct logged days exist; else weekly planned slot capacity
   const cutoffIso = addDays(todayIso as StudyDate, -6);
   const byDayMins = new Map<string, number>();
   for (const h of completedHistory) {
@@ -561,18 +562,19 @@ function computeStats(params: {
     }
   }
   const activeLoggedDays = byDayMins.size;
-  const avgDailyMins =
-    activeLoggedDays >= 3
-      ? Math.max(
-          25,
-          Array.from(byDayMins.values()).reduce((s, m) => s + m, 0) / activeLoggedDays,
-        )
-      : Math.max(40, fallbackDailyMins);
+  let effectiveDailyMins = Math.min(180, Math.max(45, fallbackDailyMins));
+  if (activeLoggedDays >= 3) {
+    const sorted = Array.from(byDayMins.values()).sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median =
+      sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+    effectiveDailyMins = Math.min(240, Math.max(30, median));
+  }
 
   const projectedDays =
     estimatedMinutesRemaining === 0
       ? 0
-      : Math.ceil(estimatedMinutesRemaining / avgDailyMins);
+      : Math.ceil(estimatedMinutesRemaining / effectiveDailyMins);
   const projectedFinishDate =
     estimatedMinutesRemaining === 0
       ? todayIso
@@ -915,8 +917,15 @@ function buildHisSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     const cards: PersonalPlanCard[] = [];
 
     if (isToday) {
-      // Keep today's already-completed cards visible so progress counter stays accurate
+      // Strict His lecture rule: NEVER render Maths/Reasoning syllabus topics on Today/Plan
+      // Keep completed lectures, revisions, habits, typing, and self-study chapters.
       for (const h of todayDone) {
+        if (
+          isHisLectureSubject(h.subject, lectureSubjects) &&
+          h.kind !== 'LECTURE'
+        ) {
+          continue;
+        }
         const st = h.topicId ? stateById.get(h.topicId) : undefined;
         cards.push({
           id: h.id,
@@ -1038,7 +1047,7 @@ function buildHisSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
         let pickIdx = cur;
         while (
           pickIdx < q.length &&
-          (doneTodayByTopicId.has(q[pickIdx].id) ||
+          ((isToday && doneTodayByTopicId.has(q[pickIdx].id)) ||
             (isToday && swappedOutToday.has(q[pickIdx].id)))
         ) {
           pickIdx += 1;
@@ -1071,29 +1080,36 @@ function buildHisSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
         }
       }
 
-      // 4. Max 1 rotating Practice Habit card per weekday (never "done forever")
+      // 4. Max 1 rotating Practice Habit card per weekday, STRICTLY respecting subjectWeekdays
       if (sortedHabits.length > 0) {
         const alreadyHabitToday = isToday && todayDone.some((h) => h.kind === 'HABIT');
         if (!alreadyHabitToday) {
-          const hTp = sortedHabits[habitCursor % sortedHabits.length];
-          habitCursor += 1;
-          const st = stateById.get(hTp.id)!;
-          cards.push({
-            id: `habit_${hTp.id}_${dateIso}`,
-            kind: 'HABIT',
-            dateIso,
-            subject: hTp.subject,
-            title: hTp.title,
-            mins: Math.min(30, hTp.recommendedMins ?? 25),
-            topicId: hTp.id,
-            isDone: false,
-            sizeTier: 'HABIT',
-            stage: 'HABIT_ACTIVE',
-            practiceSetsDone: st.practiceSetsDone,
-            minutesLogged: st.minutesLogged,
-            isWeak: st.isWeak,
-            note: st.practiceSetsDone > 0 ? `${st.practiceSetsDone} sets done` : 'Ongoing daily practice',
+          const allowedHabits = sortedHabits.filter((hTp) => {
+            const daysForSub = effectiveWeekdays[hTp.subject];
+            if (!daysForSub) return true;
+            return daysForSub.includes(weekday);
           });
+          if (allowedHabits.length > 0) {
+            const hTp = allowedHabits[habitCursor % allowedHabits.length];
+            habitCursor += 1;
+            const st = stateById.get(hTp.id)!;
+            cards.push({
+              id: `habit_${hTp.id}_${dateIso}`,
+              kind: 'HABIT',
+              dateIso,
+              subject: hTp.subject,
+              title: hTp.title,
+              mins: Math.min(30, hTp.recommendedMins ?? 25),
+              topicId: hTp.id,
+              isDone: false,
+              sizeTier: 'HABIT',
+              stage: 'HABIT_ACTIVE',
+              practiceSetsDone: st.practiceSetsDone,
+              minutesLogged: st.minutesLogged,
+              isWeak: st.isWeak,
+              note: st.practiceSetsDone > 0 ? `${st.practiceSetsDone} sets done` : 'Ongoing daily practice',
+            });
+          }
         }
       }
 
@@ -1139,6 +1155,16 @@ function buildHisSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     studyDaysPerWeek: 6,
   });
 
+  // Compute weekly planned slot capacity for calm ETA fallback when < 3 logged days
+  const weeklyPlannedMins = (() => {
+    let sum = 60; // weekly revision day
+    for (const key of ['Maths', 'Reasoning', ...SELF_STUDY_SUBJECTS]) {
+      const cnt = (effectiveWeekdays[key] ?? []).filter((d) => d !== revisionWeekday).length;
+      sum += cnt * (key === 'Maths' || key === 'Reasoning' ? 60 : 45);
+    }
+    return sum;
+  })();
+
   const stats = computeStats({
     todayIso,
     todayCards: days[0]?.cards ?? [],
@@ -1146,7 +1172,7 @@ function buildHisSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     stateById,
     completedHistory,
     nearestExamDate: nearest.dateIso,
-    fallbackDailyMins: 90,
+    fallbackDailyMins: Math.min(180, Math.max(45, weeklyPlannedMins / 7)),
   });
 
   const summaryLine = batchComplete
@@ -1221,6 +1247,7 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     const classTestEndedPrompt = todayIso > ctm.testDate;
     const behavior = ctm.mainPlanBehavior === 'HALF' ? 'HALF' : 'PAUSE';
     const topicById = new Map(input.topics.map((tp) => [tp.id, tp]));
+    const ctmIdSet = new Set(ctm.topicIds);
     const selectedTopics = ctm.topicIds
       .map((id) => topicById.get(id))
       .filter((tp): tp is PersonalTopicInput => Boolean(tp));
@@ -1236,7 +1263,6 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     });
 
     // If HALF mode, surface 1 light main-semester topic on alternate days
-    const ctmIdSet = new Set(ctm.topicIds);
     const halfPool =
       behavior === 'HALF'
         ? input.topics.filter(
@@ -1247,6 +1273,17 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
           )
         : [];
     let halfCursor = 0;
+
+    // Fix #8: When PAUSE mode is active, isolate Today strictly to Class Test cards
+    const visibleTodayDone =
+      behavior === 'PAUSE'
+        ? todayDone.filter(
+            (h) =>
+              h.id.startsWith(`ctm_`) ||
+              h.id.startsWith(`pcard_ctm_`) ||
+              (h.topicId ? ctmIdSet.has(h.topicId) : h.subject === cleanTitle),
+          )
+        : todayDone;
 
     const showDays = Math.min(horizonDays, Math.max(1, ctSpread.totalDays));
     const days: PersonalDayPlan[] = [];
@@ -1273,7 +1310,7 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
 
       const cards: PersonalPlanCard[] = [];
       if (isToday) {
-        for (const h of todayDone) {
+        for (const h of visibleTodayDone) {
           cards.push({
             id: h.id,
             kind:
@@ -1359,7 +1396,7 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     const unfinished = selectedTopics.filter((tp) => stateById.get(tp.id)?.stage !== 'LEARNED');
     const pace = evaluatePlanPace({
       role: 'her_nursing',
-      topicCount: unfinished.length,
+      topicCount: ctSpread.totalSessions,
       totalRecommendedMins: unfinished.reduce((s, tp) => s + (tp.recommendedMins ?? 45), 0),
       targetDays: ctSpread.totalDays,
       studyDaysPerWeek: 7,
@@ -1435,51 +1472,89 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     };
   }
 
-  // Normal Main Semester Plan (sort by pinnedUpNext -> IN_PROGRESS -> earliest per-subject date -> priority)
-  const unfinished = input.topics
-    .filter((tp) => stateById.get(tp.id)?.stage !== 'LEARNED' && !doneTodayByTopicId.has(tp.id))
-    .slice()
-    .sort((a, b) => {
+  // Normal Main Semester Plan: support optional Custom Batch (Her Plan Builder) + subject interleaving
+  const hasBatch = Boolean(input.activeBatchTopicIds && input.activeBatchTopicIds.length > 0);
+  const batchSet = hasBatch ? new Set(input.activeBatchTopicIds!) : null;
+  const batchPending = batchSet
+    ? input.topics.filter((tp) => batchSet.has(tp.id) && stateById.get(tp.id)?.stage !== 'LEARNED')
+    : [];
+  const batchComplete = Boolean(hasBatch && batchPending.length === 0);
+
+  const sourcePool =
+    batchSet && !batchComplete
+      ? batchPending
+      : input.topics.filter((tp) => stateById.get(tp.id)?.stage !== 'LEARNED');
+
+  // Sort within each subject: pinnedUpNext -> IN_PROGRESS -> priority
+  const bySubjectQueues = new Map<string, PersonalTopicInput[]>();
+  for (const tp of sourcePool) {
+    const list = bySubjectQueues.get(tp.subject) ?? [];
+    list.push(tp);
+    bySubjectQueues.set(tp.subject, list);
+  }
+  for (const [sub, list] of bySubjectQueues.entries()) {
+    list.sort((a, b) => {
       const sa = stateById.get(a.id)!;
       const sb = stateById.get(b.id)!;
       if (Boolean(sa.pinnedUpNext) !== Boolean(sb.pinnedUpNext)) return sa.pinnedUpNext ? -1 : 1;
       if ((sa.stage === 'IN_PROGRESS') !== (sb.stage === 'IN_PROGRESS')) {
         return sa.stage === 'IN_PROGRESS' ? -1 : 1;
       }
-      const da = subjectExamDates[a.subject] ?? null;
-      const db = subjectExamDates[b.subject] ?? null;
-      if (da && db && da !== db) return da.localeCompare(db);
-      if (da && !db) return -1;
-      if (!da && db) return 1;
       return (a.priorityOrder ?? 100) - (b.priorityOrder ?? 100);
     });
+    bySubjectQueues.set(sub, list);
+  }
+  const orderedSubjects = Array.from(bySubjectQueues.keys()).sort((a, b) => {
+    const da = subjectExamDates[a] ?? null;
+    const db = subjectExamDates[b] ?? null;
+    if (da && db && da !== db) return da.localeCompare(db);
+    if (da && !db) return -1;
+    if (!da && db) return 1;
+    return a.localeCompare(b);
+  });
+
+  // Interleave subjects cleanly round-robin so she never gets 11 straight days of 1 subject!
+  const herDailyMins = Math.max(60, Math.min(240, input.dailyMinutes ?? 120));
+  const dailyTarget = Math.max(2, Math.min(4, Math.round(herDailyMins / 45)));
+  const customWeekdays = input.subjectWeekdays ?? {};
+  const hasCustomWeekdays = Object.values(customWeekdays).some((arr) => arr.length > 0);
+  const doneMainTodayCount = todayDone.filter(
+    (h) => h.kind !== 'SPACED_REVISION' && h.kind !== 'REVISION_MOCK',
+  ).length;
+
+  const subjectCursors = new Map<string, number>();
+  let rrIdx = 0;
+
+  const pickNextForDay = (weekday: number, isToday: boolean): PersonalTopicInput | null => {
+    const attempts = orderedSubjects.length;
+    for (let k = 0; k < attempts; k++) {
+      const sub = orderedSubjects[(rrIdx + k) % orderedSubjects.length];
+      if (hasCustomWeekdays && customWeekdays[sub] && !customWeekdays[sub].includes(weekday)) {
+        continue;
+      }
+      const q = bySubjectQueues.get(sub) ?? [];
+      let cur = subjectCursors.get(sub) ?? 0;
+      while (cur < q.length && isToday && doneTodayByTopicId.has(q[cur].id)) {
+        cur += 1;
+      }
+      if (cur < q.length) {
+        const picked = q[cur];
+        const st = stateById.get(picked.id)!;
+        // Fix #4: IN_PROGRESS stays sticky #1 across future weekdays too!
+        if (st.stage !== 'IN_PROGRESS') {
+          subjectCursors.set(sub, cur + 1);
+        }
+        rrIdx = (rrIdx + k + 1) % Math.max(1, orderedSubjects.length);
+        return picked;
+      }
+    }
+    return null;
+  };
 
   const totalHorizon = Math.max(1, nearestPaper.daysUntil ?? 60);
   const reserveDays =
     totalHorizon >= 20 ? 10 : Math.max(1, Math.round(totalHorizon * 0.2));
   const studySpanDays = Math.max(1, totalHorizon - reserveDays);
-
-  const studyDayIsos: string[] = [];
-  for (let i = 0; i < studySpanDays; i++) {
-    const dIso = addDays(todayIso as StudyDate, i);
-    if (getWeekdayForIso(dIso) !== revisionWeekday) {
-      studyDayIsos.push(dIso);
-    }
-  }
-  if (studyDayIsos.length === 0) studyDayIsos.push(todayIso);
-
-  const byDay = new Map<string, PersonalTopicInput[]>();
-  unfinished.forEach((tp, idx) => {
-    const bucketIdx = Math.min(
-      studyDayIsos.length - 1,
-      Math.floor((idx * studyDayIsos.length) / unfinished.length),
-    );
-    const dIso = studyDayIsos[bucketIdx];
-    const list = byDay.get(dIso) ?? [];
-    list.push(tp);
-    byDay.set(dIso, list);
-  });
-
   const finalRevStartIso = addDays(todayIso as StudyDate, studySpanDays);
   const days: PersonalDayPlan[] = [];
   for (let i = 0; i < horizonDays; i++) {
@@ -1591,8 +1666,13 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
         }
       }
 
-      const dayTopics = byDay.get(dateIso) ?? [];
-      for (const tp of dayTopics) {
+      // Fix #3: Fixed daily slot budget (Today denominator never grows when ticking!)
+      const slotsLeft = isToday ? Math.max(0, dailyTarget - doneMainTodayCount) : dailyTarget;
+      const pickedIdsToday = new Set<string>();
+      for (let sIdx = 0; sIdx < slotsLeft; sIdx++) {
+        const tp = pickNextForDay(weekday, isToday);
+        if (!tp || pickedIdsToday.has(tp.id)) break;
+        pickedIdsToday.add(tp.id);
         const st = stateById.get(tp.id)!;
         cards.push({
           id: `sem_${tp.id}`,
@@ -1628,9 +1708,9 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
 
   const pace = evaluatePlanPace({
     role: 'her_nursing',
-    topicCount: unfinished.length,
-    totalRecommendedMins: unfinished.reduce((s, tp) => s + (tp.recommendedMins ?? 45), 0),
-    targetDays: totalHorizon,
+    topicCount: sourcePool.length,
+    totalRecommendedMins: sourcePool.reduce((s, tp) => s + (tp.recommendedMins ?? 45), 0),
+    targetDays: hasBatch && !batchComplete ? Math.max(1, input.activeBatchTargetDays ?? 14) : totalHorizon,
     studyDaysPerWeek: 6,
   });
 
@@ -1641,7 +1721,7 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     stateById,
     completedHistory,
     nearestExamDate: nearestPaper.dateIso,
-    fallbackDailyMins: 120,
+    fallbackDailyMins: herDailyMins,
   });
 
   const examSuffix =
@@ -1654,12 +1734,16 @@ function buildHerSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
     todayIso,
     todayCards: days[0]?.cards ?? [],
     days,
-    batchComplete: false,
+    batchComplete,
     pausedForTravel: false,
     mainPlanOnHold: false,
     classTestEndedPrompt: false,
     lightDayActive,
-    summaryLine: `${semLabel}${examSuffix}`,
+    summaryLine: batchComplete
+      ? 'Custom plan complete'
+      : batchSet
+        ? `Custom Plan: ${batchPending.length} left · ${input.activeBatchTargetDays ?? 14}d`
+        : `${semLabel}${examSuffix}`,
     pace,
     roadmap,
     stats,

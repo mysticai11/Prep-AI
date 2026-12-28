@@ -22,7 +22,8 @@ import {
   mapStudyBlocksToCompletedHistory,
   type PersonalDayPlan,
 } from '../../core/planner/personalPlanner';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { getCurrentCalendarDate } from '../../core/time/studyDate';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
@@ -50,7 +51,7 @@ export default function PlanScreen() {
     isManual: boolean;
   } | null>(null);
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
+  const { todayIso } = useLiveCalendarDate();
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -93,7 +94,7 @@ export default function PlanScreen() {
     const completedHistory = mapStudyBlocksToCompletedHistory(
       studyBlocks,
       activeWorkspaceId,
-      getLogicalStudyDate,
+      getCurrentCalendarDate,
       profile?.lectureSubjects,
     );
 
@@ -101,6 +102,7 @@ export default function PlanScreen() {
       role: isHer ? 'her_nursing' : 'his_competitive',
       todayIso,
       horizonDays: 14,
+      dailyMinutes: profile?.dailyMinutes ?? 120,
       revisionWeekday: profile?.revisionWeekday ?? 0,
       subjectWeekdays: profile?.subjectWeekdays,
       topicStates: profile?.topicStates,

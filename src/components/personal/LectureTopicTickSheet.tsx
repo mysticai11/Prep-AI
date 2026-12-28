@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { parseWorkspaceProfile } from '../../core/onboarding/onboardingGuard';
 import { isHisLectureSubject } from '../../core/planner/personalPlanner';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { getCurrentCalendarDate } from '../../core/time/studyDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -81,26 +81,28 @@ export function LectureTopicTickSheet({
 
   const handleStudied = (topicId: string, title: string, topicSubject: string) => {
     triggerHaptic('selection');
-    const todayIso = getLogicalStudyDate(Date.now());
+    const todayIso = getCurrentCalendarDate(Date.now());
     logTopicSessionKeepGoing({
       topicId,
       title,
       subject: topicSubject,
       mins: 60,
       dateIso: todayIso,
+      skipStudyBlock: true,
     });
     onClose();
   };
 
   const handleFinished = (topicId: string, title: string, topicSubject: string) => {
     triggerHaptic('success');
-    const todayIso = getLogicalStudyDate(Date.now());
+    const todayIso = getCurrentCalendarDate(Date.now());
     finishLivingTopic({
       topicId,
       title,
       subject: topicSubject,
       mins: 60,
       dateIso: todayIso,
+      skipStudyBlock: true,
     });
     onClose();
   };

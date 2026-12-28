@@ -1864,3 +1864,13 @@ export function buildNursingUnitTopicId(
   const slug = courseCode.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   return `inc_s${semester}_${slug}_u${unitNumber}`;
 }
+
+export function buildNursingAtomicTopicId(
+  semester: NursingSemesterNumber,
+  courseCode: string,
+  unitNumber: number,
+  topicIndex: number,
+): string {
+  const slug = courseCode.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  return `inc_s${semester}_${slug}_u${unitNumber}_t${topicIndex}`;
+}

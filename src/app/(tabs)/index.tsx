@@ -34,7 +34,8 @@ import {
   normalizeClassTestTitle,
   type PersonalPlanCard,
 } from '../../core/planner/personalPlanner';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { getCurrentCalendarDate } from '../../core/time/studyDate';
+import { getGreetingForHour, useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
@@ -83,7 +84,7 @@ export default function TodayScreen() {
   const [sessionMinsDraft, setSessionMinsDraft] = useState<number>(45);
   const [weakOnFinish, setWeakOnFinish] = useState<boolean>(false);
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
+  const { todayIso, hour } = useLiveCalendarDate();
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -127,7 +128,7 @@ export default function TodayScreen() {
     const completedHistory = mapStudyBlocksToCompletedHistory(
       studyBlocks,
       activeWorkspaceId,
-      getLogicalStudyDate,
+      getCurrentCalendarDate,
       profile?.lectureSubjects,
     );
 
@@ -135,6 +136,7 @@ export default function TodayScreen() {
       role: isHer ? 'her_nursing' : 'his_competitive',
       todayIso,
       horizonDays: 14,
+      dailyMinutes: profile?.dailyMinutes ?? 120,
       revisionWeekday: profile?.revisionWeekday ?? 0,
       subjectWeekdays: profile?.subjectWeekdays,
       topicStates: profile?.topicStates,
@@ -174,11 +176,7 @@ export default function TodayScreen() {
   const progressPct = totalCount > 0 ? Math.min(100, (doneCount / totalCount) * 100) : 0;
 
   const herName = isHer ? (profile?.displayName?.trim() ?? '') : '';
-  const herGreeting = useMemo(() => {
-    const hour = new Date().getHours();
-    const base = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-    return herName ? `${base}, ${herName}` : base;
-  }, [herName]);
+  const herGreeting = getGreetingForHour(hour, herName);
 
   const fireDoneEffects = (cardId: string, checkDayCleared: boolean) => {
     triggerHaptic('success');

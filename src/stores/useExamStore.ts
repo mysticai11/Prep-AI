@@ -66,7 +66,7 @@ import {
   type OverdueRecoveryMode,
 } from '../core/trustAudit';
 import type { StudyDate } from '../types/schema';
-import { addDays, diffDays, getLogicalStudyDate } from '../core/time/studyDate';
+import { addDays, diffDays, getCurrentCalendarDate, getLogicalStudyDate } from '../core/time/studyDate';
 import {
   buildPartialBlockSplit,
   shiftPendingBlocksByDays,
@@ -200,6 +200,7 @@ import {
   type ExamMilestoneKind,
 } from '../core/nursing/examSlicer';
 import {
+  buildNursingAtomicTopicId,
   buildNursingUnitTopicId,
   getNursingSemesterSeed,
   type NursingSemesterNumber,
@@ -488,6 +489,7 @@ interface ExamStoreState {
   }) => void;
   updatePersonalScheduleConfig: (patch: {
     displayName?: string;
+    dailyMinutes?: number;
     examDates?: Record<string, string | null>;
     subjectWeekdays?: Record<string, number[]>;
     revisionWeekday?: number;
@@ -503,6 +505,7 @@ interface ExamStoreState {
     subject: string;
     manualItemId?: string;
     recordCardId?: string;
+    skipStudyBlock?: boolean;
   }) => void;
   finishLivingTopic: (payload: {
     topicId: string;
@@ -513,6 +516,7 @@ interface ExamStoreState {
     subject: string;
     manualItemId?: string;
     recordCardId?: string;
+    skipStudyBlock?: boolean;
   }) => void;
   logHabitPracticeSet: (payload: {
     topicId: string;
@@ -760,61 +764,90 @@ function syncNursingSemesterToDb(
 
   for (const course of semSeed.courses) {
     for (const unit of course.units) {
-      const topicId = buildNursingUnitTopicId(semester, course.courseCode, unit.unitNumber);
-      const prev = byId.get(topicId);
-      const nextTitle = `Unit ${unit.unitNumber} — ${unit.title}`;
-      const nextFreq = `${unit.hours}h INC · ${course.courseCode}`;
-      const nextTrap = course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null;
-      const nextGuidance = course.paperBlueprintLabel;
-      const nextEstHours = Math.max(1, Math.round((unit.hours / 4) * 10) / 10);
-      const nextYield = Math.max(2, Math.round(unit.hours / 2));
-
-      if (!prev) {
-        upsertCustomCanonicalTopic(
-          {
-            id: topicId,
-            title: nextTitle,
-            subject: course.shortLabel,
-            yield_marks: nextYield,
-            est_hours: nextEstHours,
-            mastery_status: 'TODO',
-            skipped: 0,
-            pdf_uri: null,
-            pdf_page: null,
-            subtopics_json: JSON.stringify(unit.topics),
-            subtopics_done_json: '[]',
-            pyq_frequency_label: nextFreq,
-            trap_2026_note: nextTrap,
-            course_guidance: nextGuidance,
-            is_custom: 1,
-            is_customized: 0,
-            is_high_yield: unit.hours >= 10 ? 1 : 0,
-            priority_order: priority,
-          },
-          wsId,
-          0,
-          1,
-        );
-      } else {
-        linkTopicToWorkspace(wsId, topicId, 0, 1);
-        if (prev.is_customized !== 1) {
-          // Preserve all user progress (subtopics_done_json, mastery_status, pdf_uri/pdf_page, skipped)
-          updateCanonicalTopicDetails({
-            ...prev,
-            title: nextTitle,
-            subject: course.shortLabel,
-            yield_marks: nextYield,
-            est_hours: nextEstHours,
-            subtopics_json: JSON.stringify(unit.topics),
-            pyq_frequency_label: nextFreq,
-            trap_2026_note: nextTrap,
-            course_guidance: nextGuidance,
-            is_high_yield: unit.hours >= 10 ? 1 : 0,
-            priority_order: priority,
-          });
-        }
+      // Backwards-compatibility: hide legacy monolithic unit row & inherit completed state
+      const legacyUnitId = buildNursingUnitTopicId(semester, course.courseCode, unit.unitNumber);
+      const legacyPrev = byId.get(legacyUnitId);
+      const legacyDoneSet = new Set(
+        legacyPrev ? parseStringList(legacyPrev.subtopics_done_json) : [],
+      );
+      const legacyWholeDone = legacyPrev?.mastery_status === 'SOLID';
+      if (legacyPrev && legacyPrev.skipped === 0) {
+        updateCanonicalTopicDetails({
+          ...legacyPrev,
+          skipped: 1,
+        });
       }
-      priority += 1;
+
+      const rawTopics = unit.topics.length > 0 ? unit.topics : [unit.title];
+      const minsPerTopic = Math.max(
+        30,
+        Math.min(60, Math.round(((unit.hours * 60) / 4) / rawTopics.length)),
+      );
+      const estHoursPerTopic = Math.round((minsPerTopic / 60) * 100) / 100;
+      const unitHeaderLabel = `Unit ${unit.unitNumber} — ${unit.title}`;
+
+      for (let tIdx = 0; tIdx < rawTopics.length; tIdx++) {
+        const rawName = rawTopics[tIdx].trim();
+        const topicId = buildNursingAtomicTopicId(
+          semester,
+          course.courseCode,
+          unit.unitNumber,
+          tIdx + 1,
+        );
+        const prev = byId.get(topicId);
+        const nextTitle = `Unit ${unit.unitNumber} · ${rawName}`;
+        const nextTrap = course.mandatoryModule ? `Mandatory: ${course.mandatoryModule}` : null;
+        const nextGuidance = course.paperBlueprintLabel;
+        const inheritedDone = legacyWholeDone || legacyDoneSet.has(rawName);
+
+        if (!prev) {
+          upsertCustomCanonicalTopic(
+            {
+              id: topicId,
+              title: nextTitle,
+              subject: course.shortLabel,
+              yield_marks: Math.max(1, Math.round(unit.hours / rawTopics.length)),
+              est_hours: estHoursPerTopic,
+              mastery_status: inheritedDone ? 'SOLID' : 'TODO',
+              skipped: 0,
+              pdf_uri: null,
+              pdf_page: null,
+              subtopics_json: '[]',
+              subtopics_done_json: '[]',
+              pyq_frequency_label: unitHeaderLabel,
+              trap_2026_note: nextTrap,
+              course_guidance: nextGuidance,
+              is_custom: 1,
+              is_customized: 0,
+              is_high_yield: unit.hours >= 10 ? 1 : 0,
+              priority_order: priority,
+            },
+            wsId,
+            0,
+            1,
+          );
+        } else {
+          linkTopicToWorkspace(wsId, topicId, 0, 1);
+          if (prev.is_customized !== 1) {
+            updateCanonicalTopicDetails({
+              ...prev,
+              title: nextTitle,
+              subject: course.shortLabel,
+              est_hours: estHoursPerTopic,
+              pyq_frequency_label: unitHeaderLabel,
+              trap_2026_note: nextTrap,
+              course_guidance: nextGuidance,
+              is_high_yield: unit.hours >= 10 ? 1 : 0,
+              priority_order: priority,
+              mastery_status:
+                prev.mastery_status === 'SOLID' || inheritedDone
+                  ? 'SOLID'
+                  : prev.mastery_status,
+            });
+          }
+        }
+        priority += 1;
+      }
     }
   }
 }
@@ -1964,6 +1997,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const nextProfile: WorkspaceProfileConfig = {
       ...prev,
       ...(patch.displayName !== undefined ? { displayName: patch.displayName.trim() } : {}),
+      ...(patch.dailyMinutes !== undefined
+        ? { dailyMinutes: Math.max(60, Math.min(240, Math.round(patch.dailyMinutes))) }
+        : {}),
       ...(patch.examDates !== undefined ? { examDates: patch.examDates } : {}),
       ...(patch.subjectWeekdays !== undefined
         ? {
@@ -2031,6 +2067,15 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     };
     const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
     insertWorkspaceRow(nextWs);
+
+    // Fix #7: LectureTopicTickSheet sets skipStudyBlock=true so lecture 60m is never double-counted
+    if (payload.skipStudyBlock) {
+      set({
+        workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+        toastMessage: `Marked studied (${safeMins}m).`,
+      });
+      return;
+    }
 
     // Record daily study_block entry so Today X/Y and 7-day average stay accurate
     const now = Date.now();
@@ -2120,6 +2165,18 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       updateCanonicalTopicRow(updated);
       updateCanonicalTopicSubtopicsDone(updated.id, allSubs);
       nextTopics = s.canonicalTopics.map((c) => (c.id === ct.id ? updated : c));
+    }
+
+    // Fix #7: LectureTopicTickSheet sets skipStudyBlock=true so lecture 60m is never double-counted
+    if (payload.skipStudyBlock) {
+      set({
+        workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+        canonicalTopics: nextTopics,
+        toastMessage: isWeak
+          ? 'Chapter finished · Weak (rev D+1).'
+          : 'Chapter finished (rev D+3).',
+      });
+      return;
     }
 
     const now = Date.now();
@@ -2426,7 +2483,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
     if (!ws) return;
     const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
-    const todayIso = getLogicalStudyDate(Date.now());
+    const todayIso = getCurrentCalendarDate(Date.now());
     const cleanIds = Array.from(new Set(payload.topicIds));
     const nextProfile: WorkspaceProfileConfig = {
       ...prev,

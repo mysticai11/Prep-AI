@@ -463,4 +463,104 @@ describe('Living Planner Engine (4-stage, roadmap, overrides, even class-test sp
     expect(res.stats.weakCount).toBe(1);
     expect(res.stats.projectedFinishDate).not.toBeNull();
   });
+
+  it('never spawns infinite cards on Today when His Habit or self-study slot is completed', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-29', // Tuesday
+      horizonDays: 3,
+      subjectWeekdays: { Maths: [], Reasoning: [], English: [2], 'GA & J&K UT': [2], Computers: [] },
+      topics: [
+        { id: 'e1', title: 'Prepositions', subject: 'English', recommendedMins: 40, exams: ['jkssb_ja'], isDone: false },
+        { id: 'e2', title: 'Articles (A, An, The)', subject: 'English', recommendedMins: 25, exams: ['jkssb_ja'], isDone: false },
+        { id: 'rc', title: 'Reading Comprehension', subject: 'English', recommendedMins: 25, exams: ['jkssb_ja'], isDone: false },
+        { id: 'cl', title: 'Cloze Test', subject: 'English', recommendedMins: 25, exams: ['jkssb_ja'], isDone: false },
+      ],
+      completedHistory: [
+        { id: 'h1', dateIso: '2026-12-29', subject: 'English', title: 'Reading Comprehension', topicId: 'rc', kind: 'HABIT', mins: 25 },
+        { id: 's1', dateIso: '2026-12-29', subject: 'English', title: 'Prepositions', topicId: 'e1', kind: 'SELF_STUDY', mins: 40 },
+      ],
+    });
+    expect(res.todayCards.filter((c) => c.kind === 'HABIT' && !c.isDone)).toHaveLength(0);
+    expect(res.todayCards.filter((c) => c.kind === 'SELF_STUDY' && c.subject === 'English' && !c.isDone)).toHaveLength(0);
+  });
+
+  it('keeps Habits strictly on their matching subjectWeekdays only', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-29', // Tuesday (2)
+      horizonDays: 1,
+      subjectWeekdays: { Maths: [], Reasoning: [], English: [1, 3, 5], 'GA & J&K UT': [], Computers: [2] },
+      topics: [
+        { id: 'rc', title: 'Reading Comprehension', subject: 'English', recommendedMins: 25, exams: ['jkssb_ja'], isDone: false },
+      ],
+    });
+    expect(res.todayCards.filter((c) => c.kind === 'HABIT')).toHaveLength(0);
+  });
+
+  it('strictly hides Maths and Reasoning topics from His Today even if present in history', () => {
+    const res = buildPersonalSchedule({
+      role: 'his_competitive',
+      todayIso: '2026-12-29',
+      horizonDays: 2,
+      completedHistory: [
+        { id: 'lec_m', dateIso: '2026-12-29', subject: 'Maths', title: 'Maths Hero', kind: 'LECTURE', mins: 60 },
+        { id: 'bad_m', dateIso: '2026-12-29', subject: 'Quant & Maths', title: 'Percentage', topicId: 'tri_q_pct', kind: 'SELF_STUDY', mins: 45 },
+      ],
+      topics: [],
+    });
+    expect(res.todayCards.some((c) => c.title === 'Percentage')).toBe(false);
+    expect(res.todayCards.some((c) => c.kind === 'LECTURE' && c.subject === 'Maths')).toBe(true);
+  });
+
+  it('interleaves Her Nursing subjects and holds fixed daily denominator on Today', () => {
+    const res = buildPersonalSchedule({
+      role: 'her_nursing',
+      todayIso: '2026-12-29', // Tuesday
+      horizonDays: 4,
+      nursingSemester: 3,
+      dailyMinutes: 120, // target 3 atomic topics/day
+      topics: [
+        { id: 'm1', title: 'Unit 1 · Intro', subject: 'Micro & IC', recommendedMins: 40, isDone: false, priorityOrder: 1 },
+        { id: 'm2', title: 'Unit 1 · History', subject: 'Micro & IC', recommendedMins: 40, isDone: false, priorityOrder: 2 },
+        { id: 'a1', title: 'Unit 1 · Assessment', subject: 'AHN-I', recommendedMins: 40, isDone: false, priorityOrder: 3 },
+        { id: 'p1', title: 'Unit 1 · Cell Injury', subject: 'Path-I', recommendedMins: 40, isDone: false, priorityOrder: 4 },
+        { id: 'ph1', title: 'Unit 1 · Intro', subject: 'Pharm-I', recommendedMins: 40, isDone: false, priorityOrder: 5 },
+      ],
+      completedHistory: [
+        { id: 'done1', dateIso: '2026-12-29', subject: 'Micro & IC', title: 'Unit 1 · Intro', topicId: 'm1', kind: 'SEMESTER_TOPIC', mins: 40 },
+      ],
+    });
+    expect(res.todayCards).toHaveLength(3); // 1 done + 2 pending = fixed 3!
+    const subjectsToday = new Set(res.todayCards.map((c) => c.subject));
+    expect(subjectsToday.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('isolates paused Class Test Today from earlier Main Plan completed blocks and uses totalSessions for pace', () => {
+    const res = buildPersonalSchedule({
+      role: 'her_nursing',
+      todayIso: '2026-12-29',
+      horizonDays: 4,
+      nursingSemester: 3,
+      topics: [
+        { id: 't1', title: 'Test Unit A', subject: 'AHN-I', recommendedMins: 130, isDone: false },
+        { id: 'other', title: 'Unrelated Unit', subject: 'Path-I', recommendedMins: 45, isDone: false },
+      ],
+      completedHistory: [
+        { id: 'main_done', dateIso: '2026-12-29', subject: 'Path-I', title: 'Unrelated Unit', topicId: 'other', kind: 'SEMESTER_TOPIC', mins: 45 },
+      ],
+      activeClassTestMode: {
+        milestoneId: 'ct_iso',
+        title: 'AHN Test',
+        kind: 'CLASS_TEST',
+        testDate: '2027-01-03',
+        startedAtDate: '2026-12-29',
+        pausedFromDayIndex: 1,
+        topicIds: ['t1'],
+        mainPlanBehavior: 'PAUSE',
+      },
+    });
+    expect(res.todayCards.some((c) => c.topicId === 'other')).toBe(false);
+    expect(res.pace.topicCount).toBe(2); // 130m expanded into 2 sessions!
+  });
 });

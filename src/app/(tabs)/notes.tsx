@@ -17,7 +17,8 @@ import {
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { getCurrentCalendarDate } from '../../core/time/studyDate';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -33,7 +34,7 @@ export default function NotesScreen() {
   const deleteSimpleDailyNote = useExamStore((s) => s.deleteSimpleDailyNote);
   const logRevisionOrMockEntry = useExamStore((s) => s.logRevisionOrMockEntry);
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
+  const { todayIso } = useLiveCalendarDate();
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -313,7 +314,7 @@ export default function NotesScreen() {
               <View style={[styles.listWrap, { borderTopColor: t.hairline }]}>
                 {revisionLog.map((b) => {
                   const dIso = b.completed_at
-                    ? getLogicalStudyDate(b.completed_at)
+                    ? getCurrentCalendarDate(b.completed_at)
                     : todayIso;
                   return (
                     <View key={b.id} style={[styles.revRow, { borderBottomColor: t.hairline }]}>

@@ -7,6 +7,10 @@ export function formatLocalStudyDate(date: Date): StudyDate {
   return `${y}-${m}-${d}` as StudyDate;
 }
 
+export function getCurrentCalendarDate(epochMs: number = Date.now()): StudyDate {
+  return formatLocalStudyDate(new Date(epochMs));
+}
+
 /**
  * Computes the logical study date using a local rollover hour (default 04:00 AM).
  * Prevents UTC midnight shift bugs from ISO string slicing and keeps late-night
