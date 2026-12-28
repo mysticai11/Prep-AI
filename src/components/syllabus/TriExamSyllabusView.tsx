@@ -63,7 +63,7 @@ export function TriExamSyllabusView({
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const courseClasses = useExamStore((s) => s.courseClasses);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
-  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
+  const openBatchPlanner = useModalHostStore((s) => s.openBatchPlanner);
 
   const lockedExams: readonly TriExamId[] =
     profile.lockedExamIds && profile.lockedExamIds.length > 0
@@ -173,9 +173,9 @@ export function TriExamSyllabusView({
     });
   };
 
-  const handlePlanSingleTopic = (topicId: string) => {
+  const handlePlanSingleTopic = (_topicId: string) => {
     Haptics.selectionAsync().catch(() => undefined);
-    openAddStudy({ initialSubject: null, initialTopicId: topicId });
+    openBatchPlanner();
   };
 
   // Guardrail #3: Multi-topic "Do First" batch across subjects straight into Add study Step 3
@@ -196,11 +196,7 @@ export function TriExamSyllabusView({
     }
     if (items.length === 0) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    openAddStudy({
-      initialPickedPoints: items,
-      initialStep: 3,
-      initialPlanName: `Do First (${selectedIds.length} topic${selectedIds.length === 1 ? '' : 's'})`,
-    });
+    openBatchPlanner();
     setSelectedIds([]);
   };
 

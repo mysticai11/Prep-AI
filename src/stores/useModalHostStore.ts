@@ -1,71 +1,58 @@
 import { create } from 'zustand';
-import type { DbStudyBlockRow } from '../db/repository';
-import type { PlanPointItem } from '../core/studyPlanEngine';
 
-export interface FocusModalParams {
-  block: DbStudyBlockRow | null;
-  onFinishedBlock?: (blockId: string, allDayDone: boolean, dayIndex: number) => void;
-}
-
-export interface AddStudyModalParams {
-  initialSubject?: string | null;
-  initialTopicId?: string | null;
-  initialTargetDateIso?: string | null;
-  initialPickedPoints?: PlanPointItem[] | null;
-  initialStep?: 1 | 2 | 3 | null;
-  initialPlanName?: string | null;
-  initialAsClassTest?: boolean;
-  onWriteOwn?: () => void;
+export interface SimpleTopicEditorParams {
+  topicId?: string | null;
+  initialTitle?: string;
+  initialSubject?: string;
+  initialMins?: number;
 }
 
 interface ModalHostState {
-  focusVisible: boolean;
-  focusParams: FocusModalParams;
-  addStudyVisible: boolean;
-  addStudyParams: AddStudyModalParams;
-  examSheetVisible: boolean;
-  profileVisible: boolean;
-  importVisible: boolean;
   typingLogVisible: boolean;
+  settingsVisible: boolean;
+  editScheduleVisible: boolean;
+  batchPlannerVisible: boolean;
+  classTestVisible: boolean;
+  topicEditorVisible: boolean;
+  topicEditorParams: SimpleTopicEditorParams;
 
-  openFocus: (params?: FocusModalParams) => void;
-  closeFocus: () => void;
-  openAddStudy: (params?: AddStudyModalParams) => void;
-  closeAddStudy: () => void;
-  openExamSheet: () => void;
-  closeExamSheet: () => void;
-  openProfile: () => void;
-  closeProfile: () => void;
-  openImport: () => void;
-  closeImport: () => void;
   openTypingLog: () => void;
   closeTypingLog: () => void;
+  openSettings: () => void;
+  closeSettings: () => void;
+  openEditSchedule: () => void;
+  closeEditSchedule: () => void;
+  openBatchPlanner: () => void;
+  closeBatchPlanner: () => void;
+  openClassTest: () => void;
+  closeClassTest: () => void;
+  openTopicEditor: (params?: SimpleTopicEditorParams) => void;
+  closeTopicEditor: () => void;
 }
 
-const EMPTY_FOCUS: FocusModalParams = { block: null };
-const EMPTY_ADD_STUDY: AddStudyModalParams = {};
+const EMPTY_TOPIC_EDITOR: SimpleTopicEditorParams = {};
 
 export const useModalHostStore = create<ModalHostState>((set) => ({
-  focusVisible: false,
-  focusParams: EMPTY_FOCUS,
-  addStudyVisible: false,
-  addStudyParams: EMPTY_ADD_STUDY,
-  examSheetVisible: false,
-  profileVisible: false,
-  importVisible: false,
   typingLogVisible: false,
+  settingsVisible: false,
+  editScheduleVisible: false,
+  batchPlannerVisible: false,
+  classTestVisible: false,
+  topicEditorVisible: false,
+  topicEditorParams: EMPTY_TOPIC_EDITOR,
 
-  openFocus: (params = EMPTY_FOCUS) => set({ focusVisible: true, focusParams: params }),
-  closeFocus: () => set({ focusVisible: false }),
-  openAddStudy: (params = EMPTY_ADD_STUDY) =>
-    set({ addStudyVisible: true, addStudyParams: params }),
-  closeAddStudy: () => set({ addStudyVisible: false, addStudyParams: EMPTY_ADD_STUDY }),
-  openExamSheet: () => set({ examSheetVisible: true }),
-  closeExamSheet: () => set({ examSheetVisible: false }),
-  openProfile: () => set({ profileVisible: true }),
-  closeProfile: () => set({ profileVisible: false }),
-  openImport: () => set({ importVisible: true }),
-  closeImport: () => set({ importVisible: false }),
   openTypingLog: () => set({ typingLogVisible: true }),
   closeTypingLog: () => set({ typingLogVisible: false }),
+  openSettings: () => set({ settingsVisible: true }),
+  closeSettings: () => set({ settingsVisible: false }),
+  openEditSchedule: () => set({ editScheduleVisible: true }),
+  closeEditSchedule: () => set({ editScheduleVisible: false }),
+  openBatchPlanner: () => set({ batchPlannerVisible: true }),
+  closeBatchPlanner: () => set({ batchPlannerVisible: false }),
+  openClassTest: () => set({ classTestVisible: true }),
+  closeClassTest: () => set({ classTestVisible: false }),
+  openTopicEditor: (params = EMPTY_TOPIC_EDITOR) =>
+    set({ topicEditorVisible: true, topicEditorParams: params }),
+  closeTopicEditor: () =>
+    set({ topicEditorVisible: false, topicEditorParams: EMPTY_TOPIC_EDITOR }),
 }));

@@ -39,19 +39,19 @@ const HIS_EXAMS = [
 ] as const;
 
 const HIS_TIMETABLE_SUBJECTS = [
-  { key: 'Quant & Maths', label: 'Maths Hero' },
+  { key: 'Maths', label: 'Maths Hero' },
   { key: 'Reasoning', label: 'Reasoning — Sachin Sir' },
   { key: 'English', label: 'English' },
   { key: 'GA & J&K UT', label: 'GA & J&K UT' },
-  { key: 'Computers & IT', label: 'Computers' },
+  { key: 'Computers', label: 'Computers' },
 ] as const;
 
 const DEFAULT_SUBJECT_WEEKDAYS: Record<string, number[]> = {
-  'Quant & Maths': [1, 2, 3, 4, 5],
-  Reasoning: [1, 2, 3, 4, 5],
+  Maths: [1, 2, 4, 5],
+  Reasoning: [1, 2, 4, 5],
   English: [1, 3, 5],
   'GA & J&K UT': [2, 4, 6],
-  'Computers & IT': [2, 5, 6],
+  Computers: [3, 6],
 };
 
 const SEMESTERS: NursingSemesterNumber[] = [1, 2, 3, 4, 5, 6, 7, 8];

@@ -2007,7 +2007,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
     if (!ws) return { becameDone: false };
     const now = Date.now();
-    const recordId = `pcard_${card.id}_${todayIso}`;
+    const recordId = card.topicId ? `pcard_${card.id}_${todayIso}` : card.id;
     const existingBlk = s.studyBlocks.find(
       (b) => b.workspace_id === ws.id && (b.id === recordId || (card.isDone && b.id === card.id)),
     );
@@ -2028,6 +2028,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           subtopics_done_json: nextSubsDone,
         };
         updateCanonicalTopicRow(updated);
+        updateCanonicalTopicSubtopicsDone(updated.id, becameDone ? allSubs : []);
         nextTopics = s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct));
       }
     }

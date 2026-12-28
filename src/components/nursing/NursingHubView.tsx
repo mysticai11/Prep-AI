@@ -61,7 +61,7 @@ export function NursingHubView() {
   }, [showTests, showPyqs, showInternals, showLogbook]);
 
   const [activeTab, setActiveTab] = useState<HubTab>('TESTS');
-  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
+  const openClassTest = useModalHostStore((s) => s.openClassTest);
   const [showModulesSheet, setShowModulesSheet] = useState(false);
   const [showFinishTestSheet, setShowFinishTestSheet] = useState(false);
   const activeClassTestMode = profile.activeClassTestMode ?? null;
@@ -154,7 +154,7 @@ export function NursingHubView() {
               <PrimaryButton
                 label="New Class Test"
                 icon={<CalendarPlus size={16} strokeWidth={2.2} color={t.onFill} />}
-                onPress={() => openAddStudy({ initialAsClassTest: true })}
+                onPress={() => openClassTest()}
               />
             </View>
             {milestones.length === 0 ? (

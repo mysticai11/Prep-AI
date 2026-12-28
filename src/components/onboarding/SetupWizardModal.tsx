@@ -102,7 +102,7 @@ export function SetupWizardModal({
     (s) => s.activateTriExamHybridWorkspace,
   );
   const activateNursingWorkspace = useExamStore((s) => s.activateNursingWorkspace);
-  const openImport = useModalHostStore((s) => s.openImport);
+  const openSettings = useModalHostStore((s) => s.openSettings);
 
   const todayIso = getLogicalStudyDate(Date.now()) as StudyDate;
 
@@ -684,7 +684,7 @@ export function SetupWizardModal({
                     icon={<Upload size={16} strokeWidth={2} color={t.fg} />}
                     onPress={() => {
                       onClose();
-                      openImport();
+                      openSettings();
                     }}
                   />
                 </View>

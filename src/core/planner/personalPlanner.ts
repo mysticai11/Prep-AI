@@ -853,3 +853,46 @@ export function buildPersonalSchedule(input: PersonalScheduleInput): PersonalSch
   }
   return buildHisSchedule(input);
 }
+
+/**
+ * Pure mapper converting persisted study_blocks rows into CompletedHistoryItem[]
+ * so Today, Plan, and Notes share identical completion & revision history logic.
+ */
+export function mapStudyBlocksToCompletedHistory(
+  blocks: ReadonlyArray<{
+    id: string;
+    workspace_id: string;
+    topic_id: string | null;
+    title: string;
+    subject: string;
+    mins: number;
+    status: string;
+    completed_at: number | null;
+    block_kind?: string | null;
+  }>,
+  workspaceId: string,
+  toDateIso: (timestampMs: number) => string,
+  lectureSubjects: readonly string[] = ['Maths', 'Reasoning'],
+): CompletedHistoryItem[] {
+  const out: CompletedHistoryItem[] = [];
+  for (const b of blocks) {
+    if (b.workspace_id !== workspaceId || b.status !== 'DONE') continue;
+    const dateIso = b.completed_at ? toDateIso(b.completed_at) : toDateIso(Date.now());
+    const kind: PersonalCardKind =
+      b.block_kind === 'REVISION' || b.subject === 'Revision & Mock'
+        ? 'REVISION_MOCK'
+        : isHisLectureSubject(b.subject, lectureSubjects)
+          ? 'LECTURE'
+          : 'SELF_STUDY';
+    out.push({
+      id: b.id,
+      dateIso,
+      subject: b.subject,
+      title: b.title,
+      topicId: b.topic_id ?? null,
+      kind,
+      mins: b.mins,
+    });
+  }
+  return out;
+}
