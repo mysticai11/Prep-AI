@@ -12,7 +12,6 @@ import * as Haptics from 'expo-haptics';
 import { ArrowLeft, Check } from 'lucide-react-native';
 import { Segmented } from '../components/primitives';
 import { FullPageSyllabusView } from '../components/syllabus/FullPageSyllabusView';
-import { UnitReaderModal } from '../components/syllabus/UnitReaderModal';
 import { FullPaperSyllabusView } from '../components/nursing/FullPaperSyllabusView';
 import { TopicEditorSheet } from '../components/subjects/SubjectEditors';
 import {
@@ -52,7 +51,8 @@ export default function SyllabusSheetScreen() {
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const workspaceTopics = useExamStore((s) => s.workspaceTopics);
   const cycleTopicMastery = useExamStore((s) => s.cycleTopicMastery);
-  const openAddStudy = useModalHostStore((s) => s.openAddStudy);
+  const openBatchPlanner = useModalHostStore((s) => s.openBatchPlanner);
+  const openClassTest = useModalHostStore((s) => s.openClassTest);
 
   const [mode, setMode] = useState<SheetMode>(() => {
     const saved = getPref(PREF_MODE_KEY, 'WHOLE');
@@ -63,7 +63,6 @@ export default function SyllabusSheetScreen() {
     return saved === 'NORMAL' ? 'NORMAL' : 'COMPACT';
   });
   const [activeJump, setActiveJump] = useState<string>('');
-  const [activeUnit, setActiveUnit] = useState<DbCanonicalTopicRow | null>(null);
   const [editUnit, setEditUnit] = useState<DbCanonicalTopicRow | null>(null);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -382,7 +381,7 @@ export default function SyllabusSheetScreen() {
                           onPress={() => {
                             if (isReadOnlyPreview) return;
                             Haptics.selectionAsync().catch(() => undefined);
-                            setActiveUnit(row.left.topic);
+                            setEditUnit(row.left.topic);
                           }}
                           onLongPress={() => {
                             if (isReadOnlyPreview || row.left.totalSubtopics > 0) return;
@@ -445,7 +444,7 @@ export default function SyllabusSheetScreen() {
                             onPress={() => {
                               if (isReadOnlyPreview) return;
                               Haptics.selectionAsync().catch(() => undefined);
-                              setActiveUnit(row.right!.topic);
+                              setEditUnit(row.right!.topic);
                             }}
                             onLongPress={() => {
                               if (isReadOnlyPreview || row.right!.totalSubtopics > 0) return;
@@ -518,15 +517,15 @@ export default function SyllabusSheetScreen() {
           isReadOnlyPreview={isReadOnlyPreview}
           onOpenUnitReader={(topic) => {
             if (isReadOnlyPreview) return;
-            setActiveUnit(topic);
+            setEditUnit(topic);
           }}
-          onScheduleUnit={(topic) => {
+          onScheduleUnit={() => {
             if (isReadOnlyPreview) return;
-            openAddStudy({ initialSubject: null, initialTopicId: topic.id });
+            openClassTest();
           }}
-          onPlanSubject={(subjectShort) => {
+          onPlanSubject={() => {
             if (isReadOnlyPreview) return;
-            openAddStudy({ initialSubject: subjectShort, initialTopicId: null });
+            openClassTest();
           }}
         />
       ) : (
@@ -539,22 +538,11 @@ export default function SyllabusSheetScreen() {
           onSectionLayout={(sub, y) => {
             sectionYRef.current[sub] = y;
           }}
-          onOpenTopic={(tp) => setActiveUnit(tp)}
-          onPlanTopic={(tp) => openAddStudy({ initialSubject: tp.subject, initialTopicId: tp.id })}
+          onOpenTopic={(tp) => setEditUnit(tp)}
+          onPlanTopic={() => (isNursing ? openClassTest() : openBatchPlanner())}
         />
       )}
 
-      <UnitReaderModal
-        visible={activeUnit !== null}
-        topic={
-          activeUnit
-            ? linkedTopics.find((lt) => lt.id === activeUnit.id) ?? activeUnit
-            : null
-        }
-        initialPlanMode={false}
-        onEditTopic={(tp) => setEditUnit(tp)}
-        onClose={() => setActiveUnit(null)}
-      />
       <TopicEditorSheet
         visible={editUnit !== null}
         mode="EDIT"

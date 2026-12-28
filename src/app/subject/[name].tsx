@@ -32,7 +32,6 @@ import {
   CustomizeSubjectSheet,
   TopicEditorSheet,
 } from '../../components/subjects/SubjectEditors';
-import { UnitReaderModal } from '../../components/syllabus/UnitReaderModal';
 import { computeTopicProgress } from '../../core/trustAudit';
 import type { DbCanonicalTopicRow } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
@@ -63,7 +62,6 @@ export default function SubjectDetailRoute() {
   const reorderTopicPriority = useExamStore((s) => s.reorderTopicPriority);
 
   const [editMode, setEditMode] = useState(false);
-  const [activeUnitId, setActiveUnitId] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
   const [showSubjectMenu, setShowSubjectMenu] = useState(false);
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
@@ -133,10 +131,6 @@ export default function SubjectDetailRoute() {
   };
 
   const subDoneCount = subjectTopics.filter((tp) => computeTopicProgress(tp).isStrictlyDone).length;
-  const activeUnitTopic = useMemo(
-    () => (activeUnitId ? subjectTopics.find((tp) => tp.id === activeUnitId) ?? null : null),
-    [activeUnitId, subjectTopics],
-  );
 
   return (
     <View
@@ -276,7 +270,13 @@ export default function SubjectDetailRoute() {
                     <Pressable
                       onPress={() => {
                         Haptics.selectionAsync().catch(() => undefined);
-                        setActiveUnitId(topic.id);
+                        setTopicEditorState({
+                          visible: true,
+                          mode: 'EDIT',
+                          defaultSubject: topic.subject,
+                          topic,
+                          isDelta: false,
+                        });
                       }}
                       accessibilityRole="button"
                       accessibilityLabel={`Open ${topic.title}`}
@@ -556,21 +556,6 @@ export default function SubjectDetailRoute() {
         topic={topicEditorState.topic}
         isDeltaInitial={topicEditorState.isDelta}
         onClose={() => setTopicEditorState((prev) => ({ ...prev, visible: false }))}
-      />
-
-      <UnitReaderModal
-        visible={activeUnitTopic !== null}
-        topic={activeUnitTopic}
-        onEditTopic={(tp) =>
-          setTopicEditorState({
-            visible: true,
-            mode: 'EDIT',
-            defaultSubject: tp.subject,
-            topic: tp,
-            isDelta: false,
-          })
-        }
-        onClose={() => setActiveUnitId(null)}
       />
     </View>
   );
