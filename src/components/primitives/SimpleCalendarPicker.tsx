@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
+import { getCurrentCalendarDate } from '../../core/time/studyDate';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
 
@@ -28,15 +29,18 @@ export function formatFriendlyDate(iso: string): string {
 export function SimpleCalendarPicker({
   selectedDate,
   minDate,
+  todayIso,
   accentColor,
   onSelectDate,
 }: {
   selectedDate: string;
   minDate: string;
+  todayIso?: string;
   accentColor?: string;
   onSelectDate: (iso: string) => void;
 }) {
   const t = useTokens();
+  const resolvedToday = todayIso ?? getCurrentCalendarDate();
   const activeAccent = accentColor ?? t.actionFill;
   const initial = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
     ? selectedDate
@@ -44,6 +48,11 @@ export function SimpleCalendarPicker({
   const [iy, im] = initial.split('-').map(Number);
   const [viewYear, setViewYear] = useState(iy);
   const [viewMonth, setViewMonth] = useState(im - 1);
+
+  const [minY, minM] = /^\d{4}-\d{2}-\d{2}$/.test(minDate)
+    ? minDate.split('-').map(Number)
+    : [0, 1];
+  const canGoPrev = viewYear > minY || (viewYear === minY && viewMonth > minM - 1);
 
   const monthLabel = useMemo(
     () =>
@@ -67,6 +76,7 @@ export function SimpleCalendarPicker({
   }, [viewYear, viewMonth]);
 
   const shiftMonth = (delta: number) => {
+    if (delta < 0 && !canGoPrev) return;
     triggerHaptic('selection');
     const d = new Date(viewYear, viewMonth + delta, 1, 12, 0, 0);
     setViewYear(d.getFullYear());
@@ -74,22 +84,23 @@ export function SimpleCalendarPicker({
   };
 
   return (
-    <View style={[styles.root, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-      <View style={[styles.navRow, { borderBottomColor: t.hairline }]}>
+    <View style={[styles.root, { borderColor: t.fg, backgroundColor: t.plane }]}>
+      <View style={[styles.navRow, { borderBottomColor: t.fg }]}>
         <Pressable
           onPress={() => shiftMonth(-1)}
+          disabled={!canGoPrev}
           accessibilityLabel="Previous month"
-          style={styles.navBtn}
+          style={[styles.navBtn, { opacity: canGoPrev ? 1 : 0.3 }]}
         >
-          <ChevronLeft size={20} strokeWidth={2} color={t.fg} />
+          <ChevronLeft size={20} strokeWidth={2.2} color={t.fg} />
         </Pressable>
-        <Text style={[styles.monthText, { color: t.fg }]}>{monthLabel}</Text>
+        <Text style={[styles.monthText, { color: t.fg }]}>{monthLabel.toUpperCase()}</Text>
         <Pressable
           onPress={() => shiftMonth(1)}
           accessibilityLabel="Next month"
           style={styles.navBtn}
         >
-          <ChevronRight size={20} strokeWidth={2} color={t.fg} />
+          <ChevronRight size={20} strokeWidth={2.2} color={t.fg} />
         </Pressable>
       </View>
 
@@ -107,6 +118,7 @@ export function SimpleCalendarPicker({
             return <View key={`e_${idx}`} style={styles.cell} />;
           }
           const isSelected = c.iso === selectedDate;
+          const isToday = c.iso === resolvedToday;
           const isDisabled = c.iso < minDate;
           return (
             <Pressable
@@ -117,14 +129,15 @@ export function SimpleCalendarPicker({
                 onSelectDate(c.iso!);
               }}
               accessibilityRole="button"
-              accessibilityLabel={formatFriendlyDate(c.iso)}
+              accessibilityLabel={`${formatFriendlyDate(c.iso)}${isToday ? ', today' : ''}`}
               accessibilityState={{ selected: isSelected, disabled: isDisabled }}
               style={[
                 styles.cell,
-                styles.dayCell,
                 isSelected
-                  ? { backgroundColor: activeAccent, borderRadius: RADIUS.control }
-                  : null,
+                  ? { backgroundColor: activeAccent }
+                  : isToday
+                    ? { borderWidth: 1.5, borderColor: t.fg }
+                    : null,
               ]}
             >
               <Text
@@ -151,8 +164,8 @@ export function SimpleCalendarPicker({
 
 const styles = StyleSheet.create({
   root: {
-    borderWidth: 1,
-    borderRadius: RADIUS.card,
+    borderWidth: 1.5,
+    borderRadius: RADIUS.none,
     overflow: 'hidden',
     marginTop: 6,
   },
@@ -160,34 +173,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: GRID.ruleHair,
+    borderBottomWidth: 1.5,
   },
   navBtn: {
-    width: 44,
-    height: 44,
+    width: GRID.touchMin,
+    height: GRID.touchMin,
     alignItems: 'center',
     justifyContent: 'center',
   },
   monthText: {
-    fontFamily: FONTS.bold,
-    fontSize: 15,
+    fontFamily: FONTS.condensed,
+    fontSize: 18,
+    letterSpacing: 1.0,
   },
   weekRow: {
     flexDirection: 'row',
-    paddingTop: 6,
+    paddingTop: 4,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingBottom: 6,
+    paddingBottom: 4,
   },
   cell: {
     width: '14.2857%',
-    height: 42,
+    minHeight: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayCell: {},
   dayNum: {
     fontFamily: FONTS.semibold,
     fontSize: 14,

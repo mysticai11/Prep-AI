@@ -21,6 +21,10 @@ import { SakugaOverlay } from '../components/SakugaOverlay';
 import { KuonDialogHost } from '../components/KuonDialogHost';
 import { PersonalLaunchScreen } from '../components/onboarding/PersonalLaunchScreen';
 import { Toast } from '../components/primitives';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../core/onboarding/onboardingGuard';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
 import { useWeeklyStore } from '../stores/useWeeklyStore';
@@ -94,24 +98,33 @@ class StartupErrorBoundary extends React.Component<
 }
 
 const errStyles = StyleSheet.create({
-  wrap: { flex: 1, padding: 24, justifyContent: 'center', gap: 16 },
-  title: { fontSize: 22, fontWeight: '800', letterSpacing: 0.4 },
-  msg: { fontSize: 15, lineHeight: 22 },
-  tech: { fontSize: 12, lineHeight: 18 },
+  wrap: {
+    flex: 1,
+    padding: 24,
+    justifyContent: 'center',
+    gap: 16,
+    borderTopWidth: 3,
+    borderTopColor: MIDNIGHT_SWISS.nowFill,
+  },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, letterSpacing: 1.0 },
+  msg: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 22 },
+  tech: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 18 },
   btn: {
-    height: GRID.ctaHeight,
-    borderRadius: RADIUS.control,
+    minHeight: GRID.ctaHeight,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 10,
   },
   outlineBtn: {
-    height: GRID.ctaHeight,
-    borderRadius: RADIUS.control,
+    minHeight: GRID.ctaHeight,
+    borderRadius: RADIUS.none,
     borderWidth: GRID.ruleThick,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 10,
   },
-  btnText: { fontWeight: '700', fontSize: 14, letterSpacing: 0.8 },
+  btnText: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 1.0 },
 });
 
 function RootShell() {
@@ -123,6 +136,13 @@ function RootShell() {
   const showSetupWizard = useExamStore((s) => s.showSetupWizard);
   const setupWizardCanDismiss = useExamStore((s) => s.setupWizardCanDismiss);
   const dismissSetupWizard = useExamStore((s) => s.dismissSetupWizard);
+  const workspaces = useExamStore((s) => s.workspaces);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const isHer = React.useMemo(() => {
+    const profile = parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm);
+    return Boolean(profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile));
+  }, [activeWs?.profile_json, activeWs?.typing_benchmark_wpm]);
   const pathname = usePathname();
   const prevPathRef = useRef(pathname);
 
@@ -135,7 +155,7 @@ function RootShell() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const ms = toastUndo ? 4200 : 2400;
+    const ms = toastUndo ? 4200 : MOTION.toastMs;
     const id = setTimeout(clearToast, ms);
     return () => clearTimeout(id);
   }, [toastMessage, toastUndo, clearToast]);
@@ -152,6 +172,7 @@ function RootShell() {
         actionLabel={toastUndo ? 'Undo' : undefined}
         onAction={toastUndo ? undoLastToastAction : undefined}
         onDismiss={clearToast}
+        isHer={isHer}
       />
       <PersonalLaunchScreen
         visible={showSetupWizard}
@@ -226,13 +247,21 @@ export default function RootLayout() {
       >
         <StatusBar style="light" />
         <Text
-          style={{
-            fontFamily: fontsLoaded ? FONTS.condensed : undefined,
-            fontSize: 36,
-            fontWeight: '800',
-            letterSpacing: 4,
-            color: MIDNIGHT_SWISS.fg,
-          }}
+          style={
+            fontsLoaded
+              ? {
+                  fontFamily: FONTS.condensed,
+                  fontSize: 40,
+                  letterSpacing: 4,
+                  color: MIDNIGHT_SWISS.fg,
+                }
+              : {
+                  fontSize: 36,
+                  fontWeight: '800',
+                  letterSpacing: 4,
+                  color: MIDNIGHT_SWISS.fg,
+                }
+          }
         >
           KUON
         </Text>

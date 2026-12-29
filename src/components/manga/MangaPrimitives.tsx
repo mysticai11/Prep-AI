@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type StyleProp,
@@ -47,7 +48,8 @@ export function MangaHalftoneBand({
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTokens();
-  const [width, setWidth] = useState(320);
+  const { width: winWidth } = useWindowDimensions();
+  const [width, setWidth] = useState(Math.max(320, Math.round(winWidth)));
   const dotColor = color ?? t.fg;
 
   const dots = useMemo(() => {

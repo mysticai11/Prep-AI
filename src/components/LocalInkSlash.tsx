@@ -12,14 +12,17 @@ import { MOTION } from '../theme/tokens';
 export function LocalInkSlash({
   triggerKey,
   surface,
+  topOffset,
 }: {
   triggerKey: number;
   surface: InkSurface;
+  topOffset?: number;
 }) {
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
   const reducedPref = useSakugaStore((s) => s.reducedMotion);
   const sysReduced = useReducedMotion();
   const [frame, setFrame] = useState<0 | 1 | 2 | null>(null);
+  const [rowHeight, setRowHeight] = useState(0);
   const lastKeyRef = useRef(0);
 
   useEffect(() => {
@@ -44,11 +47,19 @@ export function LocalInkSlash({
   const barHeight = frame === 0 ? 5 : frame === 1 ? 8 : 3;
   const opacity = frame === 2 ? 0.55 : 1;
 
+  const resolvedTop =
+    topOffset !== undefined ? topOffset : rowHeight > 68 ? 26 : undefined;
+
   return (
     <View
       pointerEvents="none"
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        if (Math.abs(h - rowHeight) > 4) setRowHeight(h);
+      }}
       style={[
         styles.overlay,
+        resolvedTop !== undefined ? { justifyContent: 'flex-start', paddingTop: resolvedTop } : null,
         { backgroundColor: frame === 2 ? 'transparent' : colors.flash },
       ]}
     >
@@ -67,6 +78,7 @@ export function LocalInkSlash({
         <View
           style={[
             styles.coreBar,
+            resolvedTop !== undefined ? { top: resolvedTop + Math.floor(barHeight / 2) - 1 } : null,
             { backgroundColor: colors.core },
           ]}
         />

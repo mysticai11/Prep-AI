@@ -15,12 +15,14 @@ import { MOTION } from '../../theme/tokens';
  */
 export const MangaHandTick = React.memo(function MangaHandTick({
   checked,
+  partial = false,
   tone = 'action',
   size = 34,
   accessibilityLabel,
   onPress,
 }: {
   checked: boolean;
+  partial?: boolean;
   tone?: 'action' | 'now';
   size?: number;
   accessibilityLabel: string;
@@ -56,9 +58,12 @@ export const MangaHandTick = React.memo(function MangaHandTick({
   }, [checked, reduced]);
 
   const accentFill = tone === 'now' ? t.nowFill : t.actionFill;
+  const accentText = tone === 'now' ? t.nowText : t.actionText;
+  const isPartial = partial && !checked;
+  const ringColor = checked ? accentFill : isPartial ? accentText : t.controlOutline;
   const canvasSize = size + 6;
 
-  const { circlePath, checkStep1Path, checkStep2Path } = useMemo(() => {
+  const { circlePath, checkStep1Path, checkStep2Path, partialSlashPath } = useMemo(() => {
     const cx = canvasSize / 2;
     const cy = canvasSize / 2;
     const r = size / 2 - 2.5;
@@ -72,7 +77,8 @@ export const MangaHandTick = React.memo(function MangaHandTick({
     const ey = (cy - r * 0.46).toFixed(1);
     const c1 = `M ${sx} ${sy} Q ${(cx - r * 0.28).toFixed(1)} ${(cy + r * 0.28).toFixed(1)} ${mx} ${my}`;
     const c2 = `${c1} Q ${(cx + r * 0.22).toFixed(1)} ${(cy - r * 0.04).toFixed(1)} ${ex} ${ey}`;
-    return { circlePath: circle, checkStep1Path: c1, checkStep2Path: c2 };
+    const ps = `M ${(cx - r * 0.48).toFixed(1)} ${(cy + r * 0.46).toFixed(1)} L ${(cx + r * 0.48).toFixed(1)} ${(cy - r * 0.46).toFixed(1)}`;
+    return { circlePath: circle, checkStep1Path: c1, checkStep2Path: c2, partialSlashPath: ps };
   }, [canvasSize, size]);
 
   const showCheck = checked && strokeStep >= 1;
@@ -85,7 +91,7 @@ export const MangaHandTick = React.memo(function MangaHandTick({
         onPress();
       }}
       accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
+      accessibilityState={{ checked: checked ? true : isPartial ? 'mixed' : false }}
       accessibilityLabel={accessibilityLabel}
       hitSlop={6}
       style={({ pressed }) => [styles.hit, { opacity: pressed ? 0.78 : 1 }]}
@@ -93,12 +99,22 @@ export const MangaHandTick = React.memo(function MangaHandTick({
       <View style={{ width: canvasSize, height: canvasSize, alignItems: 'center', justifyContent: 'center' }}>
         <Canvas style={{ width: canvasSize, height: canvasSize }}>
           {checked ? <Path path={circlePath} color={accentFill} /> : null}
+          {isPartial ? <Path path={circlePath} color={t.accentSoft} /> : null}
           <Path
             path={circlePath}
-            color={accentFill}
+            color={ringColor}
             style="stroke"
-            strokeWidth={checked ? 2.4 : 2.1}
+            strokeWidth={checked ? 2.4 : isPartial ? 2.2 : 2.0}
           />
+          {isPartial ? (
+            <Path
+              path={partialSlashPath}
+              color={accentText}
+              style="stroke"
+              strokeWidth={3.0}
+              strokeCap="round"
+            />
+          ) : null}
           {showCheck ? (
             <Path
               path={checkPath}

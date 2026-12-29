@@ -2,10 +2,11 @@ import React, { useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
@@ -60,20 +61,25 @@ function KuonGlidingTabBar({
     visibleRoutes.findIndex((r) => r.name === activeRouteName),
   );
   const tabWidth = width / Math.max(1, visibleRoutes.length);
-  const translateX = useSharedValue(activeIdx * tabWidth);
+  const glideInset = 12;
+  const glideWidth = Math.max(20, tabWidth - glideInset * 2);
+  const translateX = useSharedValue(activeIdx * tabWidth + glideInset);
 
   React.useEffect(() => {
-    const target = activeIdx * tabWidth;
+    const target = activeIdx * tabWidth + glideInset;
     if (reduced) {
       translateX.value = target;
     } else {
-      translateX.value = withSpring(target, { damping: 20, stiffness: 260, mass: 0.7 });
+      translateX.value = withTiming(target, {
+        duration: 120,
+        easing: Easing.out(Easing.cubic),
+      });
     }
   }, [activeIdx, tabWidth, reduced, translateX]);
 
   const barStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
-    width: tabWidth,
+    width: glideWidth,
   }));
 
   const accentFill = isHer ? t.nowFill : t.actionFill;
@@ -85,8 +91,8 @@ function KuonGlidingTabBar({
       style={[
         styles.tabBarRoot,
         {
-          backgroundColor: t.bgSurface,
-          borderTopColor: t.borderHairline,
+          backgroundColor: t.bg,
+          borderTopColor: t.fg,
           paddingBottom: Math.max(8, insets.bottom),
         },
       ]}
@@ -95,7 +101,7 @@ function KuonGlidingTabBar({
         pointerEvents="none"
         style={[styles.glideBar, { backgroundColor: glideColor }, barStyle]}
       />
-      {visibleRoutes.map((route) => {
+      {visibleRoutes.map((route, routeIdx) => {
         const focused = route.name === activeRouteName;
         const iconColor = focused ? accentText : t.inkMuted;
         const label =
@@ -124,22 +130,26 @@ function KuonGlidingTabBar({
                 : FileText;
 
         return (
-          <Pressable
-            key={route.key}
-            onPress={() => {
-              if (!focused) {
-                triggerHaptic('selection');
-                navRouter.navigate(href as never);
-              }
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={label}
-            style={styles.tabItem}
-          >
-            <Icon size={20} color={iconColor} strokeWidth={focused ? 2.4 : 1.9} />
-            <Text style={[styles.tabLabel, { color: iconColor }]}>{label}</Text>
-          </Pressable>
+          <React.Fragment key={route.key}>
+            {routeIdx > 0 ? (
+              <View style={[styles.tabDivider, { backgroundColor: t.hairline }]} />
+            ) : null}
+            <Pressable
+              onPress={() => {
+                if (!focused) {
+                  triggerHaptic('selection');
+                  navRouter.navigate(href as never);
+                }
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: focused }}
+              accessibilityLabel={label}
+              style={styles.tabItem}
+            >
+              <Icon size={20} color={iconColor} strokeWidth={focused ? 2.4 : 1.9} />
+              <Text style={[styles.tabLabel, { color: iconColor }]}>{label}</Text>
+            </Pressable>
+          </React.Fragment>
         );
       })}
     </View>
@@ -221,15 +231,20 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   tabBarRoot: {
     flexDirection: 'row',
-    borderTopWidth: 1.5,
+    alignItems: 'center',
+    borderTopWidth: 2,
     paddingTop: 8,
     position: 'relative',
   },
+  tabDivider: {
+    width: 1,
+    height: 22,
+  },
   glideBar: {
     position: 'absolute',
-    top: -1.5,
+    top: -2,
     left: 0,
-    height: 3,
+    height: 3.5,
   },
   tabItem: {
     flex: 1,

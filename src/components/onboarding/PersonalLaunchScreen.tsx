@@ -10,8 +10,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookOpen, Check, Stethoscope, X } from 'lucide-react-native';
+import { MangaFrame, MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -35,6 +36,7 @@ export function PersonalLaunchScreen({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const activatePersonalHisProfile = useExamStore((s) => s.activatePersonalHisProfile);
   const activatePersonalHerProfile = useExamStore((s) => s.activatePersonalHerProfile);
 
@@ -61,7 +63,7 @@ export function PersonalLaunchScreen({
       });
     } else {
       activatePersonalHerProfile({
-        displayName: cleanName || (canDismiss ? undefined : 'Motu Panda'),
+        displayName: cleanName || (canDismiss ? undefined : ''),
         nursingSemester: nursingSem,
         semesterExamDate: null,
       });
@@ -72,166 +74,212 @@ export function PersonalLaunchScreen({
 
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={canDismiss ? onClose : undefined}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={styles.topBar}>
-            <View style={styles.iconSpacer} />
-            {canDismiss ? (
-              <Pressable
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Close setup"
-                style={styles.iconBtn}
-              >
-                <X size={20} color={t.inkSecondary} strokeWidth={1.8} />
-              </Pressable>
-            ) : (
-              <View style={styles.iconSpacer} />
-            )}
+          <View style={[styles.titlePlate, { borderBottomColor: t.fg }]}>
+            <View style={styles.titleRow}>
+              <View style={styles.flex}>
+                <Text style={[styles.brand, { color: t.fg }]}>KUON</Text>
+                <Text style={[styles.subtitle, { color: t.inkMuted }]}>
+                  OFFLINE STUDY LEDGER
+                </Text>
+              </View>
+              {canDismiss ? (
+                <Pressable
+                  onPress={onClose}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close setup"
+                  style={styles.iconBtn}
+                >
+                  <X size={22} color={t.fg} strokeWidth={2} />
+                </Pressable>
+              ) : null}
+            </View>
           </View>
+          <MangaHalftoneBand
+            color={accent}
+            height={8}
+            rows={2}
+            pitch={10}
+            maxRadius={1.9}
+            opacity={0.2}
+          />
 
           <ScrollView
             style={styles.flex}
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+            ]}
             keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.hero}>
-              <Text style={[styles.brand, { color: t.inkPrimary }]}>Kuon</Text>
-              <Text style={[styles.subtitle, { color: t.inkSecondary }]}>
-                Calm offline study planner
-              </Text>
-            </View>
-
             <View style={styles.cards}>
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('selection');
-                  setRole('his_competitive');
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: role === 'his_competitive' }}
-                style={[
-                  styles.modeCard,
-                  {
-                    backgroundColor: role === 'his_competitive' ? t.accentSoft : t.bgSurface,
-                    borderColor: role === 'his_competitive' ? t.actionFill : t.borderHairline,
-                  },
-                ]}
+              <Text style={[styles.sectionKicker, { color: t.inkMuted }]}>
+                SELECT STUDY TRACK
+              </Text>
+              <MangaFrame
+                borderColor={role === 'his_competitive' ? t.actionFill : t.fg}
+                tickColor={role === 'his_competitive' ? t.actionFill : t.fg}
+                showTicks={role === 'his_competitive'}
+                style={{ borderWidth: role === 'his_competitive' ? 2 : 1.5 }}
               >
-                <BookOpen
-                  size={20}
-                  color={role === 'his_competitive' ? t.actionText : t.inkSecondary}
-                  strokeWidth={1.8}
-                />
-                <View style={styles.modeBody}>
-                  <Text style={[styles.modeTitle, { color: t.inkPrimary }]}>
-                    Competitive Prep
-                  </Text>
-                  <Text style={[styles.modeSub, { color: t.inkSecondary }]}>
-                    J&amp;K Bank BA · JKSSB JA · JKP SI · Constable
-                  </Text>
-                </View>
-                {role === 'his_competitive' ? (
-                  <View style={[styles.selDot, { backgroundColor: t.actionFill }]}>
-                    <Check size={12} color={t.onFill} strokeWidth={2.8} />
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setRole('his_competitive');
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: role === 'his_competitive' }}
+                  style={[
+                    styles.modeCard,
+                    {
+                      backgroundColor:
+                        role === 'his_competitive' ? t.accentSoft : t.bg,
+                    },
+                  ]}
+                >
+                  <BookOpen
+                    size={22}
+                    color={role === 'his_competitive' ? t.actionText : t.fg}
+                    strokeWidth={2}
+                  />
+                  <View style={styles.modeBody}>
+                    <Text style={[styles.modeTitle, { color: t.fg }]}>
+                      COMPETITIVE PREP
+                    </Text>
+                    <Text style={[styles.modeSub, { color: t.inkMuted }]}>
+                      J&amp;K Bank BA · JKSSB JA · JKP SI · Constable
+                    </Text>
                   </View>
-                ) : null}
-              </Pressable>
+                  <View
+                    style={[
+                      styles.selSquare,
+                      {
+                        borderColor:
+                          role === 'his_competitive' ? t.actionFill : t.controlOutline,
+                        backgroundColor:
+                          role === 'his_competitive' ? t.actionFill : 'transparent',
+                      },
+                    ]}
+                  >
+                    {role === 'his_competitive' ? (
+                      <Check size={14} color={t.onFill} strokeWidth={3} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              </MangaFrame>
 
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('selection');
-                  setRole('her_nursing');
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: role === 'her_nursing' }}
-                style={[
-                  styles.modeCard,
-                  {
-                    backgroundColor: role === 'her_nursing' ? t.accentSoft : t.bgSurface,
-                    borderColor: role === 'her_nursing' ? t.nowFill : t.borderHairline,
-                  },
-                ]}
+              <MangaFrame
+                borderColor={role === 'her_nursing' ? t.nowFill : t.fg}
+                tickColor={role === 'her_nursing' ? t.nowFill : t.fg}
+                showTicks={role === 'her_nursing'}
+                style={{ borderWidth: role === 'her_nursing' ? 2 : 1.5 }}
               >
-                <Stethoscope
-                  size={20}
-                  color={role === 'her_nursing' ? t.nowText : t.inkSecondary}
-                  strokeWidth={1.8}
-                />
-                <View style={styles.modeBody}>
-                  <Text style={[styles.modeTitle, { color: t.inkPrimary }]}>
-                    B.Sc. Nursing (Sem {nursingSem})
-                  </Text>
-                  <Text style={[styles.modeSub, { color: t.inkSecondary }]}>
-                    INC official subtopics · Manual day plan · Class tests
-                  </Text>
-                </View>
-                {role === 'her_nursing' ? (
-                  <View style={[styles.selDot, { backgroundColor: t.nowFill }]}>
-                    <Check size={12} color={t.onFill} strokeWidth={2.8} />
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setRole('her_nursing');
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: role === 'her_nursing' }}
+                  style={[
+                    styles.modeCard,
+                    {
+                      backgroundColor: role === 'her_nursing' ? t.accentSoft : t.bg,
+                    },
+                  ]}
+                >
+                  <Stethoscope
+                    size={22}
+                    color={role === 'her_nursing' ? t.nowText : t.fg}
+                    strokeWidth={2}
+                  />
+                  <View style={styles.modeBody}>
+                    <Text style={[styles.modeTitle, { color: t.fg }]}>
+                      B.SC. NURSING (SEM {nursingSem})
+                    </Text>
+                    <Text style={[styles.modeSub, { color: t.inkMuted }]}>
+                      INC official subtopics · Manual day plan · Class tests
+                    </Text>
                   </View>
-                ) : null}
-              </Pressable>
+                  <View
+                    style={[
+                      styles.selSquare,
+                      {
+                        borderColor:
+                          role === 'her_nursing' ? t.nowFill : t.controlOutline,
+                        backgroundColor:
+                          role === 'her_nursing' ? t.nowFill : 'transparent',
+                      },
+                    ]}
+                  >
+                    {role === 'her_nursing' ? (
+                      <Check size={14} color={t.onFill} strokeWidth={3} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              </MangaFrame>
 
               {role === 'her_nursing' ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingTop: 2 }}
-                >
-                  {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((sem) => {
-                    const sel = nursingSem === sem;
-                    return (
-                      <Pressable
-                        key={sem}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setNursingSem(sem);
-                        }}
-                        accessibilityRole="button"
-                        style={{
-                          minHeight: 40,
-                          paddingHorizontal: 12,
-                          borderWidth: 1.5,
-                          borderColor: sel ? t.nowFill : t.borderHairline,
-                          backgroundColor: sel ? t.nowFill : t.bgSurface,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontFamily: FONTS.bold,
-                            fontSize: 12,
-                            color: sel ? t.onFill : t.inkPrimary,
+                <View style={styles.semBlock}>
+                  <Text style={[styles.sectionKicker, { color: t.inkMuted }]}>
+                    SEMESTER
+                  </Text>
+                  <View style={styles.semGrid}>
+                    {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((sem) => {
+                      const sel = nursingSem === sem;
+                      return (
+                        <Pressable
+                          key={sem}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setNursingSem(sem);
                           }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: sel }}
+                          style={[
+                            styles.semCell,
+                            {
+                              borderColor: sel ? t.nowFill : t.fg,
+                              backgroundColor: sel ? t.nowFill : t.plane,
+                            },
+                          ]}
                         >
-                          SEM {sem}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                          <Text
+                            style={[
+                              styles.semText,
+                              { color: sel ? t.onFill : t.fg },
+                            ]}
+                          >
+                            SEM {sem}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
               ) : null}
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: t.inkSecondary }]}>Display name</Text>
+              <Text style={[styles.sectionKicker, { color: t.inkMuted }]}>
+                DISPLAY NAME (OPTIONAL)
+              </Text>
               <TextInput
                 value={nameInput}
                 onChangeText={setNameInput}
-                placeholder={role === 'her_nursing' ? 'Motu Panda' : 'Your name'}
-                placeholderTextColor={t.inkSecondary}
+                placeholder="Your name or nickname"
+                placeholderTextColor={t.inkMuted}
                 returnKeyType="done"
                 style={[
                   styles.input,
                   {
-                    backgroundColor: t.bgSurface,
-                    borderColor: t.borderHairline,
-                    color: t.inkPrimary,
+                    backgroundColor: t.plane,
+                    borderColor: t.fg,
+                    color: t.fg,
                   },
                 ]}
               />
@@ -240,10 +288,12 @@ export function PersonalLaunchScreen({
             <Pressable
               onPress={handleStart}
               accessibilityRole="button"
-              accessibilityLabel="Start Kuon"
+              accessibilityLabel="Open Kuon ledger"
               style={[styles.startBtn, { backgroundColor: accent }]}
             >
-              <Text style={[styles.startBtnText, { color: t.onFill }]}>Start</Text>
+              <Text style={[styles.startBtnText, { color: t.onFill }]}>
+                OPEN LEDGER →
+              </Text>
             </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -255,59 +305,103 @@ export function PersonalLaunchScreen({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  topBar: {
+  titlePlate: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 2,
+  },
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: GRID.outerMargin,
-    minHeight: 48,
+    gap: 12,
   },
-  iconSpacer: { width: 44, height: 44 },
-  iconBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: {
+    width: GRID.touchMin,
+    minHeight: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   content: {
     paddingHorizontal: GRID.outerMargin,
-    paddingTop: 12,
-    paddingBottom: 32,
+    paddingTop: 20,
     gap: 24,
   },
-  hero: { gap: 4 },
-  brand: { fontFamily: FONTS.bold, fontSize: 36, lineHeight: 42, letterSpacing: -0.6 },
-  subtitle: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 22 },
+  brand: {
+    fontFamily: FONTS.condensed,
+    fontSize: 44,
+    lineHeight: 46,
+    letterSpacing: 1.6,
+  },
+  subtitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 1.4,
+    marginTop: 2,
+  },
+  sectionKicker: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 1.2,
+  },
   cards: { gap: 12 },
   modeCard: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
-    gap: 12,
-    minHeight: 76,
+    gap: 14,
+    minHeight: 80,
   },
-  modeBody: { flex: 1, gap: 2 },
-  modeTitle: { fontFamily: FONTS.semibold, fontSize: 16, lineHeight: 22 },
+  modeBody: { flex: 1, gap: 3 },
+  modeTitle: { fontFamily: FONTS.condensed, fontSize: 20, letterSpacing: 0.6 },
   modeSub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
-  selDot: {
-    width: 22,
-    height: 22,
-    borderRadius: RADIUS.pill,
+  selSquare: {
+    width: 24,
+    height: 24,
+    borderWidth: 1.5,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  semBlock: { gap: 8, paddingTop: 4 },
+  semGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  semCell: {
+    width: '23%',
+    flexGrow: 1,
+    minHeight: 48,
+    borderWidth: 1.5,
+    borderRadius: RADIUS.none,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  semText: {
+    fontFamily: FONTS.condensed,
+    fontSize: 15,
+    letterSpacing: 0.8,
+  },
   fieldGroup: { gap: 8 },
-  label: { fontFamily: FONTS.medium, fontSize: 13 },
   input: {
     minHeight: 48,
     paddingHorizontal: 14,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     fontFamily: FONTS.medium,
     fontSize: 15,
   },
   startBtn: {
-    minHeight: 52,
-    borderRadius: RADIUS.card,
+    minHeight: 56,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  startBtnText: { fontFamily: FONTS.semibold, fontSize: 16 },
+  startBtnText: {
+    fontFamily: FONTS.condensed,
+    fontSize: 20,
+    letterSpacing: 1.4,
+  },
 });

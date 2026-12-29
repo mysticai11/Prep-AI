@@ -45,9 +45,12 @@ export function SakugaOverlay() {
 
   const [sysReduced, setSysReduced] = useState(false);
   const [chopState, setChopState] = useState<ChopState | null>(null);
+  const [wipeDir, setWipeDir] = useState<1 | -1 | null>(null);
 
   const lastConsumedNonceRef = useRef<number>(0);
   const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const wipeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wipeProgress = useSharedValue(0);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
@@ -61,6 +64,7 @@ export function SakugaOverlay() {
     return () => {
       for (const id of timersRef.current) clearTimeout(id);
       timersRef.current = [];
+      if (wipeTimerRef.current) clearTimeout(wipeTimerRef.current);
     };
   }, []);
 
@@ -72,6 +76,18 @@ export function SakugaOverlay() {
   useEffect(() => {
     if (!lastEvent || isSuppressed) return;
     if (lastEvent.nonce === lastConsumedNonceRef.current) return;
+
+    if (lastEvent.kind === 'TAB_WIPE') {
+      lastConsumedNonceRef.current = lastEvent.nonce;
+      const dir: 1 | -1 = lastEvent.direction === -1 ? -1 : 1;
+      setWipeDir(dir);
+      wipeProgress.value = 0;
+      wipeProgress.value = withTiming(1, { duration: 120, easing: Easing.out(Easing.cubic) });
+      if (wipeTimerRef.current) clearTimeout(wipeTimerRef.current);
+      wipeTimerRef.current = setTimeout(() => setWipeDir(null), 130);
+      return;
+    }
+
     if (lastEvent.kind !== 'DAY_CLEARED' && lastEvent.kind !== 'MOCK_SUBMIT') return;
     lastConsumedNonceRef.current = lastEvent.nonce;
 
@@ -165,71 +181,98 @@ export function SakugaOverlay() {
     transform: [{ rotate: '-5deg' }, { scale: stampScale.value }],
   }));
 
-  if (isSuppressed || !chopState) return null;
+  const wipeLineStyle = useAnimatedStyle(() => {
+    const startX = wipeDir === -1 ? width : 0;
+    const endX = wipeDir === -1 ? 0 : width;
+    return {
+      transform: [{ translateX: startX + (endX - startX) * wipeProgress.value }],
+      opacity: 1 - wipeProgress.value * 0.65,
+    };
+  });
+
+  if (isSuppressed) return null;
 
   return (
     <View style={styles.overlay} pointerEvents="none">
-      <Canvas style={styles.overlay}>
-        {chopState.variant === 'SAKURA' ? (
-          sakuraPetals.map((pt, idx) => {
-            const x = pt.startX + Math.sin(chopState.frame * 0.45 + pt.phase) * pt.driftAmp;
-            const y = pt.startY + chopState.frame * pt.speedY;
-            const rot = pt.rotStart + chopState.frame * 0.14;
-            return (
-              <Group
-                key={`p_${idx}`}
-                origin={vec(x + pt.w / 2, y + pt.h / 2)}
-                transform={[{ rotate: rot }]}
-              >
-                <Oval x={x} y={y} width={pt.w} height={pt.h} color={pt.color} />
-              </Group>
-            );
-          })
-        ) : chopState.frame >= 0 ? (
-          <Group
-            origin={vec(cx, cy)}
-            transform={[{ rotate: chopState.frame * 0.055 }]}
-          >
-            {edgeSpeedlines.map((ln, idx) =>
-              (idx + chopState.frame) % 2 === 0 ? (
-                <Line
-                  key={`e_${idx}`}
-                  p1={ln.p1}
-                  p2={ln.p2}
-                  color={chopState.color}
-                  strokeWidth={ln.w}
-                />
-              ) : null,
-            )}
-          </Group>
-        ) : null}
-      </Canvas>
-
-      <View style={styles.stampCenter} pointerEvents="none">
+      {wipeDir !== null ? (
         <Animated.View
           style={[
-            styles.stampOuter,
-            { backgroundColor: chopState.color, borderColor: t.onFill },
-            stampAnimStyle,
+            styles.wipeCut,
+            { backgroundColor: t.fg, height },
+            wipeLineStyle,
           ]}
-        >
-          <View style={[styles.stampInner, { borderColor: t.onFill }]}>
-            <Text style={[styles.stampEyebrow, { color: t.onFill, opacity: 0.88 }]}>
-              {chopState.variant === 'SAKURA' ? 'SEALED' : 'KUON · SEALED'}
-            </Text>
-            <Text style={[styles.stampText, { color: t.onFill }]}>{chopState.text}</Text>
-            <MangaHalftoneBand
-              color={t.onFill}
-              height={10}
-              rows={2}
-              pitch={8}
-              maxRadius={1.8}
-              opacity={0.35}
-              style={styles.stampTone}
-            />
+        />
+      ) : null}
+
+      {chopState ? (
+        <>
+          <View
+            pointerEvents="none"
+            style={[styles.overlay, { backgroundColor: t.scrim, opacity: 0.42 }]}
+          />
+          <Canvas style={styles.overlay}>
+            {chopState.variant === 'SAKURA' ? (
+              sakuraPetals.map((pt, idx) => {
+                const x = pt.startX + Math.sin(chopState.frame * 0.45 + pt.phase) * pt.driftAmp;
+                const y = pt.startY + chopState.frame * pt.speedY;
+                const rot = pt.rotStart + chopState.frame * 0.14;
+                return (
+                  <Group
+                    key={`p_${idx}`}
+                    origin={vec(x + pt.w / 2, y + pt.h / 2)}
+                    transform={[{ rotate: rot }]}
+                  >
+                    <Oval x={x} y={y} width={pt.w} height={pt.h} color={pt.color} />
+                  </Group>
+                );
+              })
+            ) : chopState.frame >= 0 ? (
+              <Group
+                origin={vec(cx, cy)}
+                transform={[{ rotate: chopState.frame * 0.055 }]}
+              >
+                {edgeSpeedlines.map((ln, idx) =>
+                  (idx + chopState.frame) % 2 === 0 ? (
+                    <Line
+                      key={`e_${idx}`}
+                      p1={ln.p1}
+                      p2={ln.p2}
+                      color={chopState.color}
+                      strokeWidth={ln.w}
+                    />
+                  ) : null,
+                )}
+              </Group>
+            ) : null}
+          </Canvas>
+
+          <View style={styles.stampCenter} pointerEvents="none">
+            <Animated.View
+              style={[
+                styles.stampOuter,
+                { backgroundColor: chopState.color, borderColor: t.onFill },
+                stampAnimStyle,
+              ]}
+            >
+              <View style={[styles.stampInner, { borderColor: t.onFill }]}>
+                <Text style={[styles.stampEyebrow, { color: t.onFill, opacity: 0.88 }]}>
+                  {chopState.variant === 'SAKURA' ? 'SEALED' : 'KUON · SEALED'}
+                </Text>
+                <Text style={[styles.stampText, { color: t.onFill }]}>{chopState.text}</Text>
+                <MangaHalftoneBand
+                  color={t.onFill}
+                  height={10}
+                  rows={2}
+                  pitch={8}
+                  maxRadius={1.8}
+                  opacity={0.35}
+                  style={styles.stampTone}
+                />
+              </View>
+            </Animated.View>
           </View>
-        </Animated.View>
-      </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -277,5 +320,11 @@ const styles = StyleSheet.create({
   },
   stampTone: {
     marginTop: 4,
+  },
+  wipeCut: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 3,
   },
 });

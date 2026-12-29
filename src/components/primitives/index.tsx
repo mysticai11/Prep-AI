@@ -528,12 +528,14 @@ export interface ToastProps {
   actionLabel?: string;
   onAction?: () => void;
   onDismiss: () => void;
+  isHer?: boolean;
 }
 
-export function Toast({ message, actionLabel, onAction, onDismiss }: ToastProps) {
+export function Toast({ message, actionLabel, onAction, onDismiss, isHer = false }: ToastProps) {
   const t = useTokens();
   const insets = useSafeAreaInsets();
   if (!message) return null;
+  const accent = isHer ? t.nowFill : t.actionFill;
   return (
     <View
       style={[
@@ -541,7 +543,8 @@ export function Toast({ message, actionLabel, onAction, onDismiss }: ToastProps)
         {
           bottom: Math.max(insets.bottom, 12) + 74,
           backgroundColor: t.fg,
-          borderColor: t.borderHairline,
+          borderColor: t.fg,
+          borderLeftColor: accent,
         },
       ]}
     >
@@ -552,10 +555,12 @@ export function Toast({ message, actionLabel, onAction, onDismiss }: ToastProps)
         <Pressable
           onPress={onAction}
           accessibilityRole="button"
-          style={[styles.toastAction, { backgroundColor: t.actionFill }]}
+          style={[styles.toastAction, { backgroundColor: accent }]}
           hitSlop={8}
         >
-          <Text style={[TYPE.label, { color: t.onFill }]}>{actionLabel}</Text>
+          <Text style={[TYPE.label, { color: t.onFill, fontFamily: FONTS.condensed, fontSize: 15, letterSpacing: 1.0 }]}>
+            {actionLabel.toUpperCase()}
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -804,10 +809,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: GRID.outerMargin,
     right: GRID.outerMargin,
-    borderWidth: 1,
-    borderRadius: RADIUS.card,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    borderWidth: 1.5,
+    borderLeftWidth: 4,
+    borderRadius: RADIUS.none,
+    paddingLeft: 14,
+    paddingRight: 10,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -819,9 +826,11 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   toastAction: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.control,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: RADIUS.none,
   },
   progressSegs: {
     flexDirection: 'row',

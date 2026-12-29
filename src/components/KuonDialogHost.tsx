@@ -1,13 +1,19 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { MangaHalftoneBand } from './manga/MangaPrimitives';
 import { OutlineButton, PrimaryButton } from './primitives';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../core/onboarding/onboardingGuard';
 import {
   dismissKuonAlert,
   useDialogStore,
   type KuonDialogButton,
 } from '../stores/useDialogStore';
+import { useExamStore } from '../stores/useExamStore';
 import { useTokens } from '../theme/ThemeProvider';
-import { GRID, RADIUS, TYPE } from '../theme/tokens';
+import { FONTS, GRID, RADIUS, TYPE } from '../theme/tokens';
 
 /**
  * Global Kuon-branded Swiss-editorial modal dialog host.
@@ -17,6 +23,18 @@ import { GRID, RADIUS, TYPE } from '../theme/tokens';
 export function KuonDialogHost() {
   const t = useTokens();
   const dialog = useDialogStore((s) => s.dialog);
+  const workspaces = useExamStore((s) => s.workspaces);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
+  const profile = React.useMemo(
+    () => parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm),
+    [activeWs?.profile_json, activeWs?.typing_benchmark_wpm],
+  );
+  const isHer = Boolean(
+    profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile),
+  );
+  const defaultVariant: 'action' | 'now' = isHer ? 'now' : 'action';
 
   const handlePress = (btn?: KuonDialogButton) => {
     dismissKuonAlert();
@@ -53,7 +71,7 @@ export function KuonDialogHost() {
       ? 'CONFIRM'
       : 'NOTICE';
 
-  const backdropColor = t.isDark ? 'rgba(0,0,0,0.82)' : 'rgba(11,15,42,0.72)';
+  const backdropColor = t.scrim;
 
   const renderButtons = () => {
     const btns = dialog.buttons;
@@ -63,7 +81,7 @@ export function KuonDialogHost() {
       return (
         <PrimaryButton
           label={only.text}
-          variant={isNow || only.style === 'destructive' ? 'now' : 'action'}
+          variant={isNow || only.style === 'destructive' ? 'now' : defaultVariant}
           onPress={() => handlePress(only)}
         />
       );
@@ -82,7 +100,7 @@ export function KuonDialogHost() {
           />
           <PrimaryButton
             label={actionBtn.text}
-            variant={actionBtn.style === 'destructive' ? 'now' : 'action'}
+            variant={actionBtn.style === 'destructive' ? 'now' : defaultVariant}
             onPress={() => handlePress(actionBtn)}
             style={styles.flex1}
           />
@@ -160,9 +178,17 @@ export function KuonDialogHost() {
           ]}
         >
           <View style={[styles.topRule, { backgroundColor: topBarColor }]} />
+          <MangaHalftoneBand
+            color={topBarColor}
+            height={6}
+            rows={2}
+            pitch={8}
+            maxRadius={1.4}
+            opacity={0.22}
+          />
           <View style={styles.content}>
             <Text style={[TYPE.label, { color: eyebrowColor }]}>{eyebrowText}</Text>
-            <Text style={[TYPE.title, { color: t.fg, marginTop: 6 }]}>{dialog.title}</Text>
+            <Text style={[styles.dialogTitle, { color: t.fg, marginTop: 6 }]}>{dialog.title}</Text>
             {dialog.message ? (
               <Text style={[TYPE.bodyMuted, { color: t.inkMuted, marginTop: 10 }]}>
                 {dialog.message}
@@ -186,9 +212,16 @@ const styles = StyleSheet.create({
   panel: {
     width: '100%',
     maxWidth: 420,
-    borderRadius: RADIUS.card + 2,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 2,
     overflow: 'hidden',
+  },
+  dialogTitle: {
+    fontFamily: FONTS.condensed,
+    fontSize: 26,
+    lineHeight: 30,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   topRule: {
     height: 4,

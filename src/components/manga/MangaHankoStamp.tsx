@@ -10,14 +10,17 @@ import { useTokens } from '../../theme/ThemeProvider';
 export const MangaHankoStamp = React.memo(function MangaHankoStamp({
   size = 22,
   color,
+  cutoutColor,
   accessibilityLabel = 'Completed stamp',
 }: {
   size?: number;
   color?: string;
+  cutoutColor?: string;
   accessibilityLabel?: string;
 }) {
   const t = useTokens();
   const ink = color ?? t.nowFill;
+  void t;
 
   const { petalPaths, center } = useMemo(() => {
     const cx = size / 2;
@@ -79,11 +82,13 @@ export const MangaHankoStamp = React.memo(function MangaHankoStamp({
           style="stroke"
           strokeWidth={0.75}
         />
-        {/* 5-petal blossom mark */}
+        {/* 5-petal blossom mark (open center cutout avoids tinted background mismatch) */}
         {petalPaths.map((d, idx) => (
           <Path key={idx} path={d} color={ink} />
         ))}
-        <Circle cx={center.cx} cy={center.cy} r={size * 0.055} color={t.bg} />
+        {cutoutColor ? (
+          <Circle cx={center.cx} cy={center.cy} r={size * 0.055} color={cutoutColor} />
+        ) : null}
       </Canvas>
     </View>
   );
