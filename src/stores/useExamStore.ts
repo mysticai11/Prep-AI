@@ -569,6 +569,7 @@ interface ExamStoreState {
   }) => void;
   removeExternalStudyBlock: (blockId: string) => void;
   markTopicDoneByIdOrTitle: (topicId: string, titleFallback?: string) => void;
+  toggleTopicLearned: (topicId: string) => void;
   showToastWithUndo: (message: string, undoFn?: () => void) => void;
   logRevisionOrMockEntry: (payload: {
     title: string;
@@ -3505,6 +3506,24 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     };
     updateCanonicalTopicRow(updated);
     updateCanonicalTopicSubtopicsDone(updated.id, allSubs);
+    set({
+      canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct)),
+    });
+  },
+
+  toggleTopicLearned: (topicId) => {
+    const s = get();
+    const target = s.canonicalTopics.find((ct) => ct.id === topicId);
+    if (!target) return;
+    const nextSolid = target.mastery_status !== 'SOLID';
+    const allSubs = parseStringList(target.subtopics_json);
+    const updated: DbCanonicalTopicRow = {
+      ...target,
+      mastery_status: nextSolid ? 'SOLID' : 'TODO',
+      subtopics_done_json: nextSolid ? JSON.stringify(allSubs) : '[]',
+    };
+    updateCanonicalTopicRow(updated);
+    updateCanonicalTopicSubtopicsDone(updated.id, nextSolid ? allSubs : []);
     set({
       canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct)),
     });

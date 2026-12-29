@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,13 +10,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Check, Forward, Pencil, SkipForward, Trash2, X } from 'lucide-react-native';
+import { CalendarArrowUp, Check, Pencil, Trash2, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import type { WeeklyCard, WeeklyCardState } from '../../core/weekly/types';
+import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
-const MIN_PRESETS = [20, 30, 45, 60, 90] as const;
+const MIN_PRESETS = [30, 45, 60, 90] as const;
+const TRI_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
 
 export function CardActionSheet({
   card,
@@ -46,277 +50,261 @@ export function CardActionSheet({
     }
   }, [card]);
 
+  const keyFacts = useMemo(() => {
+    if (!card) return '';
+    if (card.note?.trim()) return card.note.trim();
+    if (card.topicId) {
+      const seed = TRI_BY_ID.get(card.topicId);
+      if (seed?.beyondSyllabusNote) return seed.beyondSyllabusNote;
+    }
+    return '';
+  }, [card]);
+
   if (!card) return null;
-
-  const handleState = (state: WeeklyCardState) => {
-    triggerHaptic(state === 'DONE' ? 'success' : 'selection');
-    onSetState(card, state);
-    onClose();
-  };
-
-  const handleSaveEdit = () => {
-    triggerHaptic('selection');
-    onSaveEdit(card, { mins: minsDraft, note: noteDraft.trim() || undefined });
-    setEditing(false);
-    onClose();
-  };
+  const isDone = card.state === 'DONE' || card.state === 'STUDIED';
 
   return (
     <Modal visible={Boolean(card)} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.sheet,
-            { backgroundColor: t.plane, borderTopColor: t.fg },
-          ]}
-          onPress={() => undefined}
-        >
-          <View style={[styles.header, { borderBottomColor: t.hairline }]}>
-            <View style={styles.headerText}>
-              <Text style={[styles.subject, { color: accent }]}>
-                {card.subject.toUpperCase()} · {card.mins}M
-              </Text>
-              <Text style={[styles.title, { color: t.fg }]}>{card.title}</Text>
-              {card.note && !editing ? (
-                <Text style={[styles.note, { color: t.inkMuted }]}>{card.note}</Text>
-              ) : null}
-            </View>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close card actions"
-              style={styles.closeBtn}
-            >
-              <X size={20} color={t.fg} strokeWidth={2.2} />
-            </Pressable>
-          </View>
-
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            {editing ? (
-              <View style={styles.editWrap}>
-                <Text style={[styles.label, { color: t.inkMuted }]}>DURATION</Text>
-                <View style={styles.minsRow}>
-                  {MIN_PRESETS.map((m) => {
-                    const sel = minsDraft === m;
-                    return (
-                      <Pressable
-                        key={m}
-                        onPress={() => setMinsDraft(m)}
-                        accessibilityRole="button"
-                        style={[
-                          styles.minPill,
-                          {
-                            borderColor: sel ? accent : t.controlOutline,
-                            backgroundColor: sel ? accent : t.bg,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.minText, { color: sel ? t.onFill : t.fg }]}>
-                          {m}m
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={[styles.label, { color: t.inkMuted, marginTop: 8 }]}>
-                  NOTE
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <Pressable style={[styles.backdrop, { backgroundColor: t.scrim }]} onPress={onClose}>
+          <Pressable
+            style={[styles.sheet, { backgroundColor: t.bgSurface, borderTopColor: t.borderHairline }]}
+            onPress={() => undefined}
+          >
+            <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+              <View style={styles.headerText}>
+                <Text style={[styles.kicker, { color: t.inkSecondary }]}>
+                  {card.subject} · {card.mins}m
                 </Text>
-                <TextInput
-                  value={noteDraft}
-                  onChangeText={setNoteDraft}
-                  placeholder="Optional focus note or trap reminder"
-                  placeholderTextColor={t.inkMuted}
-                  multiline
-                  style={[
-                    styles.input,
-                    { color: t.fg, borderColor: t.controlOutline, backgroundColor: t.bg },
-                  ]}
-                />
-
-                <View style={styles.editBtns}>
-                  <Pressable
-                    onPress={() => setEditing(false)}
-                    accessibilityRole="button"
-                    style={[styles.secondaryBtn, { borderColor: t.controlOutline }]}
-                  >
-                    <Text style={[styles.secondaryBtnText, { color: t.fg }]}>Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleSaveEdit}
-                    accessibilityRole="button"
-                    style={[styles.primaryBtn, { backgroundColor: accent }]}
-                  >
-                    <Text style={[styles.primaryBtnText, { color: t.onFill }]}>Save</Text>
-                  </Pressable>
-                </View>
+                <Text style={[styles.title, { color: t.inkPrimary }]}>{card.title}</Text>
               </View>
-            ) : (
-              <View style={styles.actions}>
-                <Pressable
-                  onPress={() => handleState('DONE')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Mark done"
-                  style={[styles.primaryAction, { backgroundColor: accent }]}
-                >
-                  <Check size={18} color={t.onFill} strokeWidth={2.5} />
-                  <Text style={[styles.primaryActionText, { color: t.onFill }]}>
-                    Done
-                  </Text>
-                </Pressable>
+              <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
+                <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              </Pressable>
+            </View>
 
-                <Pressable
-                  onPress={() => handleState('STUDIED')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Studied, keep going"
-                  style={[styles.rowAction, { borderColor: t.controlOutline, backgroundColor: t.bg }]}
-                >
-                  <Forward size={18} color={t.fg} />
-                  <Text style={[styles.rowActionText, { color: t.fg }]}>
-                    Studied · Keep Going
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+              {keyFacts && !editing ? (
+                <View style={[styles.factsBox, { backgroundColor: t.bgSubtle }]}>
+                  <Text style={[styles.factsLabel, { color: t.inkSecondary }]}>
+                    Key facts &amp; traps
                   </Text>
-                </Pressable>
+                  <Text style={[styles.factsText, { color: t.inkPrimary }]}>{keyFacts}</Text>
+                </View>
+              ) : null}
 
-                <Pressable
-                  onPress={() => handleState('SKIPPED')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Skip card"
-                  style={[styles.rowAction, { borderColor: t.hairline, backgroundColor: t.bg }]}
-                >
-                  <SkipForward size={18} color={t.inkMuted} />
-                  <Text style={[styles.rowActionText, { color: t.inkMuted }]}>
-                    Skip
-                  </Text>
-                </Pressable>
+              {editing ? (
+                <View style={styles.editWrap}>
+                  <Text style={[styles.label, { color: t.inkSecondary }]}>Duration</Text>
+                  <View style={styles.pillRow}>
+                    {MIN_PRESETS.map((m) => {
+                      const sel = minsDraft === m;
+                      return (
+                        <Pressable
+                          key={m}
+                          onPress={() => setMinsDraft(m)}
+                          accessibilityRole="button"
+                          style={[
+                            styles.pill,
+                            {
+                              borderColor: sel ? accent : t.borderHairline,
+                              backgroundColor: sel ? accent : t.bgPaper,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.pillText, { color: sel ? t.onFill : t.inkPrimary }]}>
+                            {m}m
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
 
-                <View style={styles.bottomRow}>
-                  <Pressable
-                    onPress={() => setEditing(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Edit card"
-                    style={[styles.smallBtn, { borderColor: t.controlOutline }]}
-                  >
-                    <Pencil size={15} color={t.fg} />
-                    <Text style={[styles.smallBtnText, { color: t.fg }]}>Edit</Text>
-                  </Pressable>
+                  <Text style={[styles.label, { color: t.inkSecondary, marginTop: 8 }]}>Note</Text>
+                  <TextInput
+                    value={noteDraft}
+                    onChangeText={setNoteDraft}
+                    placeholder="Optional note or trap reminder"
+                    placeholderTextColor={t.inkSecondary}
+                    multiline
+                    style={[
+                      styles.input,
+                      { color: t.inkPrimary, borderColor: t.borderHairline, backgroundColor: t.bgPaper },
+                    ]}
+                  />
+
+                  <View style={styles.rowBtns}>
+                    <Pressable
+                      onPress={() => setEditing(false)}
+                      accessibilityRole="button"
+                      style={[styles.secondaryBtn, { borderColor: t.borderHairline }]}
+                    >
+                      <Text style={[styles.secondaryBtnText, { color: t.inkPrimary }]}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        onSaveEdit(card, { mins: minsDraft, note: noteDraft.trim() || undefined });
+                        setEditing(false);
+                        onClose();
+                      }}
+                      accessibilityRole="button"
+                      style={[styles.primaryBtn, { backgroundColor: accent }]}
+                    >
+                      <Text style={[styles.primaryBtnText, { color: t.onFill }]}>Save</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.actions}>
                   <Pressable
                     onPress={() => {
-                      triggerHaptic('selection');
-                      onRemove(card);
+                      triggerHaptic(isDone ? 'selection' : 'success');
+                      onSetState(card, isDone ? 'PENDING' : 'DONE');
                       onClose();
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel="Remove card from today"
-                    style={[styles.smallBtn, { borderColor: t.nowFill }]}
+                    style={[styles.primaryBtn, { backgroundColor: isDone ? t.bgSubtle : accent }]}
                   >
-                    <Trash2 size={15} color={t.nowText} />
-                    <Text style={[styles.smallBtnText, { color: t.nowText }]}>Remove</Text>
+                    <Check size={17} color={isDone ? t.inkPrimary : t.onFill} strokeWidth={2.4} />
+                    <Text style={[styles.primaryBtnText, { color: isDone ? t.inkPrimary : t.onFill }]}>
+                      {isDone ? 'Mark Pending' : 'Mark Done'}
+                    </Text>
                   </Pressable>
+
+                  {onMoveToTomorrow ? (
+                    <Pressable
+                      onPress={() => {
+                        onMoveToTomorrow(card);
+                        onClose();
+                      }}
+                      accessibilityRole="button"
+                      style={[styles.actionRowBtn, { borderColor: t.borderHairline, backgroundColor: t.bgPaper }]}
+                    >
+                      <CalendarArrowUp size={17} color={t.inkPrimary} strokeWidth={1.8} />
+                      <Text style={[styles.actionRowText, { color: t.inkPrimary }]}>
+                        Move to tomorrow
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  <View style={styles.rowBtns}>
+                    <Pressable
+                      onPress={() => setEditing(true)}
+                      accessibilityRole="button"
+                      style={[styles.secondaryBtn, { borderColor: t.borderHairline }]}
+                    >
+                      <Pencil size={15} color={t.inkPrimary} strokeWidth={1.8} />
+                      <Text style={[styles.secondaryBtnText, { color: t.inkPrimary }]}>Edit</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        onRemove(card);
+                        onClose();
+                      }}
+                      accessibilityRole="button"
+                      style={[styles.secondaryBtn, { borderColor: t.borderHairline }]}
+                    >
+                      <Trash2 size={15} color={t.nowText} strokeWidth={1.8} />
+                      <Text style={[styles.secondaryBtnText, { color: t.nowText }]}>Delete card</Text>
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
-            )}
-          </ScrollView>
+              )}
+            </ScrollView>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
+  flex: { flex: 1 },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    borderTopWidth: GRID.ruleThick,
-    maxHeight: '80%',
+    borderTopLeftRadius: RADIUS.sheet,
+    borderTopRightRadius: RADIUS.sheet,
+    borderTopWidth: 1,
+    maxHeight: '82%',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: GRID.outerMargin,
     paddingVertical: 14,
-    borderBottomWidth: GRID.ruleHair,
+    borderBottomWidth: 1,
     gap: 10,
   },
-  headerText: { flex: 1, gap: 4 },
-  subject: { ...TYPE.label, fontSize: 11, letterSpacing: 0.9 },
-  title: { fontFamily: FONTS.bold, fontSize: 18, lineHeight: 23 },
-  note: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
+  headerText: { flex: 1, gap: 2 },
+  kicker: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  title: { fontFamily: FONTS.semibold, fontSize: 18, lineHeight: 24 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  body: { padding: 16, paddingBottom: 28 },
+  body: { padding: GRID.outerMargin, paddingBottom: 28, gap: 12 },
+  factsBox: {
+    padding: 12,
+    borderRadius: RADIUS.card,
+    gap: 4,
+  },
+  factsLabel: { fontFamily: FONTS.semibold, fontSize: 11 },
+  factsText: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
   actions: { gap: 10 },
-  primaryAction: {
+  primaryBtn: {
+    flex: 1,
     minHeight: 48,
-    borderRadius: RADIUS.control,
+    borderRadius: RADIUS.card,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  primaryActionText: { fontFamily: FONTS.bold, fontSize: 15 },
-  rowAction: {
+  primaryBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  actionRowBtn: {
     minHeight: 46,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  rowActionText: { fontFamily: FONTS.semibold, fontSize: 14 },
-  bottomRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  smallBtn: {
+  actionRowText: { fontFamily: FONTS.medium, fontSize: 14 },
+  rowBtns: { flexDirection: 'row', gap: 10 },
+  secondaryBtn: {
     flex: 1,
     minHeight: 44,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  smallBtnText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  secondaryBtnText: { fontFamily: FONTS.medium, fontSize: 14 },
   editWrap: { gap: 8 },
-  label: { ...TYPE.label, fontSize: 11, letterSpacing: 0.9 },
-  minsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  minPill: {
-    minHeight: 40,
-    minWidth: 52,
-    paddingHorizontal: 12,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+  label: { fontFamily: FONTS.medium, fontSize: 12 },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  pill: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  minText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  pillText: { fontFamily: FONTS.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
   input: {
-    minHeight: 72,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    padding: 10,
+    minHeight: 78,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
+    padding: 12,
     fontFamily: FONTS.regular,
-    fontSize: 13,
+    fontSize: 14,
     textAlignVertical: 'top',
   },
-  editBtns: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  secondaryBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryBtnText: { fontFamily: FONTS.semibold, fontSize: 14 },
-  primaryBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnText: { fontFamily: FONTS.bold, fontSize: 14 },
 });

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AlertCircle, Check, FileJson, X } from 'lucide-react-native';
+import { AlertCircle, Check, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
   parseWeeklyImportJson,
@@ -19,14 +21,14 @@ import {
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 function formatShortDate(dateIso: string): string {
   const [y, m, d] = dateIso.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
+  const dt = new Date(y, m - 1, d, 12, 0, 0);
   const day = dt.toLocaleDateString('en-US', { weekday: 'short' });
   const mon = dt.toLocaleDateString('en-US', { month: 'short' });
-  return `${day} ${d} ${mon}`;
+  return `${day}, ${d} ${mon}`;
 }
 
 export function WeeklyImportSheet({
@@ -85,154 +87,137 @@ export function WeeklyImportSheet({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
-        <View style={[styles.header, { borderBottomColor: t.fg }]}>
-          <View style={styles.headerLeft}>
-            <FileJson size={18} color={accent} />
-            <Text style={[styles.title, { color: t.fg }]}>IMPORT WEEK</Text>
-          </View>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close import week"
-            style={styles.closeBtn}
-          >
-            <X size={20} color={t.fg} strokeWidth={2.2} />
-          </Pressable>
-        </View>
-
-        <ScrollView
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+        <KeyboardAvoidingView
           style={styles.flex}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={styles.topRow}>
-            <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>
-              WEEKLY PLAN JSON
-            </Text>
+          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+            <Text style={[styles.title, { color: t.inkPrimary }]}>Import Week</Text>
             <Pressable
-              onPress={handleLoadSample}
+              onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Load sample week 1"
-              style={[
-                styles.sampleBtn,
-                { borderColor: t.controlOutline, backgroundColor: t.plane },
-              ]}
+              accessibilityLabel="Close import week"
+              style={styles.closeBtn}
             >
-              <Text style={[styles.sampleBtnText, { color: t.fg }]}>
-                Load Sample Week 1
-              </Text>
+              <X size={20} color={t.inkSecondary} strokeWidth={2} />
             </Pressable>
           </View>
 
-          <TextInput
-            value={rawText}
-            onChangeText={setRawText}
-            multiline
-            placeholder={'{\n  "weekStart": "2027-01-01",\n  "days": { ... }\n}'}
-            placeholderTextColor={t.inkMuted}
-            textAlignVertical="top"
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[
-              styles.textarea,
-              {
-                color: t.fg,
-                backgroundColor: t.plane,
-                borderColor: parsed && !parsed.ok ? t.nowFill : t.controlOutline,
-              },
-            ]}
-          />
-
-          {parsed && !parsed.ok ? (
-            <View
-              style={[
-                styles.errorBox,
-                { borderColor: t.nowFill, backgroundColor: t.plane },
-              ]}
-            >
-              <AlertCircle size={16} color={t.nowText} />
-              <Text style={[styles.errorText, { color: t.nowText }]}>
-                {parsed.error}
-              </Text>
-            </View>
-          ) : null}
-
-          <View
-            style={[
-              styles.toggleRow,
-              { borderColor: t.hairline, backgroundColor: t.plane },
-            ]}
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.toggleTextWrap}>
-              <Text style={[styles.toggleTitle, { color: t.fg }]}>
-                Keep already-Done cards
-              </Text>
-              <Text style={[styles.toggleSub, { color: t.inkMuted }]}>
-                Completed cards stay untouched on overlapping dates.
-              </Text>
+            <View style={styles.topRow}>
+              <Text style={[styles.label, { color: t.inkSecondary }]}>Weekly plan JSON</Text>
+              <Pressable
+                onPress={handleLoadSample}
+                accessibilityRole="button"
+                style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+              >
+                <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
+                  Load Sample Week 1
+                </Text>
+              </Pressable>
             </View>
-            <Switch
-              value={keepDone}
-              onValueChange={(v) => {
-                triggerHaptic('selection');
-                setKeepDone(v);
-              }}
-              trackColor={{ false: t.hairline, true: accent }}
-              thumbColor={t.onFill}
+
+            <TextInput
+              value={rawText}
+              onChangeText={setRawText}
+              multiline
+              placeholder={'{\n  "weekStart": "2027-01-01",\n  "days": { ... }\n}'}
+              placeholderTextColor={t.inkSecondary}
+              textAlignVertical="top"
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={[
+                styles.textarea,
+                {
+                  color: t.inkPrimary,
+                  backgroundColor: t.bgSurface,
+                  borderColor: parsed && !parsed.ok ? t.nowFill : t.borderHairline,
+                },
+              ]}
             />
-          </View>
 
-          {previewRows.length > 0 ? (
-            <View style={styles.previewWrap}>
-              <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>
-                PREVIEW · {parsed?.ok ? parsed.dayCount : 0} DAYS ·{' '}
-                {parsed?.ok ? parsed.cardCount : 0} CARDS
-              </Text>
-              <View style={[styles.previewBox, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-                {previewRows.map((row, idx) => (
-                  <View
-                    key={row.dateIso}
-                    style={[
-                      styles.previewRow,
-                      idx > 0 && { borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline },
-                    ]}
-                  >
-                    <Text style={[styles.previewDate, { color: t.fg }]}>{row.label}</Text>
-                    <Text style={[styles.previewMeta, { color: t.inkMuted }]}>
-                      {row.count} {row.count === 1 ? 'card' : 'cards'} · {row.mins}m
-                    </Text>
-                  </View>
-                ))}
+            {parsed && !parsed.ok ? (
+              <View style={[styles.errorBox, { backgroundColor: t.bgSurface, borderColor: t.nowFill }]}>
+                <AlertCircle size={16} color={t.nowText} />
+                <Text style={[styles.errorText, { color: t.nowText }]}>{parsed.error}</Text>
               </View>
-            </View>
-          ) : null}
-        </ScrollView>
+            ) : null}
 
-        <View style={[styles.footer, { borderTopColor: t.hairline, backgroundColor: t.bg }]}>
-          <Pressable
-            onPress={handleSave}
-            disabled={!parsed?.ok}
-            accessibilityRole="button"
-            accessibilityLabel="Save week"
-            style={[
-              styles.saveBtn,
-              {
-                backgroundColor: parsed?.ok ? accent : t.hairline,
-              },
-            ]}
-          >
-            <Check size={18} color={parsed?.ok ? t.onFill : t.inkMuted} strokeWidth={2.4} />
-            <Text
+            <View style={[styles.toggleCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <View style={styles.toggleTextCol}>
+                <Text style={[styles.toggleTitle, { color: t.inkPrimary }]}>
+                  Keep already-Done cards
+                </Text>
+                <Text style={[styles.toggleSub, { color: t.inkSecondary }]}>
+                  Completed cards stay untouched on overlapping dates.
+                </Text>
+              </View>
+              <Switch
+                value={keepDone}
+                onValueChange={(v) => {
+                  triggerHaptic('selection');
+                  setKeepDone(v);
+                }}
+                trackColor={{ false: t.borderHairline, true: accent }}
+                thumbColor={t.onFill}
+              />
+            </View>
+
+            {previewRows.length > 0 ? (
+              <View style={styles.previewWrap}>
+                <Text style={[styles.label, { color: t.inkSecondary }]}>
+                  Preview · {parsed?.ok ? parsed.dayCount : 0} days ·{' '}
+                  {parsed?.ok ? parsed.cardCount : 0} cards
+                </Text>
+                <View style={[styles.previewCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+                  {previewRows.map((row, idx) => (
+                    <View
+                      key={row.dateIso}
+                      style={[
+                        styles.previewRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
+                      ]}
+                    >
+                      <Text style={[styles.previewDate, { color: t.inkPrimary }]}>{row.label}</Text>
+                      <Text style={[styles.previewMeta, { color: t.inkSecondary }]}>
+                        {row.count} {row.count === 1 ? 'card' : 'cards'} · {row.mins}m
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </ScrollView>
+
+          {/* Fixed keyboard-safe footer outside ScrollView */}
+          <View style={[styles.footer, { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline }]}>
+            <Pressable
+              onPress={handleSave}
+              disabled={!parsed?.ok}
+              accessibilityRole="button"
+              accessibilityLabel="Import week"
               style={[
-                styles.saveBtnText,
-                { color: parsed?.ok ? t.onFill : t.inkMuted },
+                styles.saveBtn,
+                { backgroundColor: parsed?.ok ? accent : t.bgSubtle },
               ]}
             >
-              SAVE WEEK
-            </Text>
-          </Pressable>
-        </View>
+              <Check size={18} color={parsed?.ok ? t.onFill : t.inkSecondary} strokeWidth={2.4} />
+              <Text
+                style={[
+                  styles.saveBtnText,
+                  { color: parsed?.ok ? t.onFill : t.inkSecondary },
+                ]}
+              >
+                Import Week
+              </Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
@@ -245,35 +230,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    minHeight: 52,
-    borderBottomWidth: GRID.ruleThick,
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 56,
+    borderBottomWidth: 1,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.6 },
+  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, gap: 12, paddingBottom: 24 },
+  content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 24 },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  sectionLabel: { ...TYPE.label, fontSize: 11, letterSpacing: 0.9 },
-  sampleBtn: {
-    minHeight: 36,
+  label: { fontFamily: FONTS.semibold, fontSize: 12 },
+  samplePill: {
+    minHeight: 34,
     paddingHorizontal: 12,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sampleBtnText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  sampleText: { fontFamily: FONTS.medium, fontSize: 12 },
   textarea: {
-    minHeight: 200,
-    maxHeight: 280,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    minHeight: 180,
+    maxHeight: 240,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
     padding: 12,
     fontFamily: FONTS.mono,
     fontSize: 12,
@@ -284,48 +268,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
   },
   errorText: { flex: 1, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 17 },
-  toggleRow: {
+  toggleCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    padding: 12,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    padding: 14,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
   },
-  toggleTextWrap: { flex: 1, gap: 2 },
-  toggleTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
+  toggleTextCol: { flex: 1, gap: 2 },
+  toggleTitle: { fontFamily: FONTS.medium, fontSize: 14 },
   toggleSub: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16 },
-  previewWrap: { gap: 6 },
-  previewBox: {
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+  previewWrap: { gap: 8 },
+  previewCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
     overflow: 'hidden',
   },
   previewRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     minHeight: 42,
   },
-  previewDate: { fontFamily: FONTS.semibold, fontSize: 13 },
-  previewMeta: { fontFamily: FONTS.medium, fontSize: 12 },
+  previewDate: { fontFamily: FONTS.medium, fontSize: 13 },
+  previewMeta: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
   footer: {
-    padding: 16,
-    borderTopWidth: GRID.ruleHair,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderTopWidth: 1,
   },
   saveBtn: {
     minHeight: 48,
-    borderRadius: RADIUS.control,
+    borderRadius: RADIUS.card,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  saveBtnText: { fontFamily: FONTS.bold, fontSize: 14, letterSpacing: 0.8 },
+  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
 });

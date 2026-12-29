@@ -1,14 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, X } from 'lucide-react-native';
+import { Check, Search, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
   CURATED_REASONING_TOPICS,
@@ -16,7 +17,7 @@ import {
   type ReasoningPickerItem,
 } from '../../core/weekly/types';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 export { CURATED_REASONING_TOPICS, type ReasoningPickerItem };
 
@@ -34,6 +35,7 @@ export function ReasoningTopicPickerSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const [query, setQuery] = useState('');
 
   const doneMap = useMemo(() => {
     const map = new Map<string, CompletedReasoningTopic>();
@@ -41,82 +43,95 @@ export function ReasoningTopicPickerSheet({
     return map;
   }, [completedTopics]);
 
-  const groups: Array<'JKSSB CORE' | 'BANK ONLY'> = ['JKSSB CORE', 'BANK ONLY'];
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (['JKSSB CORE', 'BANK ONLY'] as const)
+      .map((grp) => ({
+        key: grp,
+        label: grp === 'JKSSB CORE' ? 'JKSSB core' : 'Bank only',
+        items: CURATED_REASONING_TOPICS.filter(
+          (i) => i.group === grp && (!q || i.title.toLowerCase().includes(q)),
+        ),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [query]);
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
-        <View style={[styles.header, { borderBottomColor: t.fg }]}>
-          <Text style={[styles.title, { color: t.fg }]}>PICK REASONING TOPIC</Text>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close reasoning topic picker"
-            style={styles.closeBtn}
-          >
-            <X size={20} color={t.fg} strokeWidth={2.2} />
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+        <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+          <Text style={[styles.title, { color: t.inkPrimary }]}>Reasoning topic</Text>
+          <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
+            <X size={20} color={t.inkSecondary} strokeWidth={2} />
           </Pressable>
         </View>
 
-        <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-          <Text style={[styles.subtitle, { color: t.inkMuted }]}>
-            Choose the Reasoning topic you are studying. Completed topics can still be picked for revision.
-          </Text>
+        <View style={styles.searchWrap}>
+          <View style={[styles.searchBox, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+            <Search size={16} color={t.inkSecondary} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search topic"
+              placeholderTextColor={t.inkSecondary}
+              style={[styles.searchInput, { color: t.inkPrimary }]}
+            />
+            {query ? (
+              <Pressable onPress={() => setQuery('')} accessibilityRole="button">
+                <X size={16} color={t.inkSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
 
-          {groups.map((grp) => {
-            const items = CURATED_REASONING_TOPICS.filter((i) => i.group === grp);
-            return (
-              <View key={grp} style={styles.groupWrap}>
-                <Text style={[styles.groupLabel, { color: t.inkMuted }]}>{grp}</Text>
-                <View style={[styles.listBox, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-                  {items.map((item, idx) => {
-                    const isActive = activeTopicId === item.id;
-                    const done = doneMap.get(item.id);
-                    return (
-                      <Pressable
-                        key={item.id}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          onSelect({ id: item.id, title: item.title });
-                          onClose();
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Pick ${item.title}`}
+        <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
+          {groups.map((grp) => (
+            <View key={grp.key} style={styles.groupWrap}>
+              <Text style={[styles.groupLabel, { color: t.inkSecondary }]}>{grp.label}</Text>
+              <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+                {grp.items.map((item, idx) => {
+                  const isActive = activeTopicId === item.id;
+                  const done = doneMap.get(item.id);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        onSelect({ id: item.id, title: item.title });
+                        setQuery('');
+                        onClose();
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.row,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
+                        isActive && { backgroundColor: t.accentSoft },
+                      ]}
+                    >
+                      <Text
                         style={[
-                          styles.row,
-                          idx > 0 && { borderTopWidth: GRID.ruleHair, borderTopColor: t.hairline },
-                          isActive && { backgroundColor: t.bg },
+                          styles.rowTitle,
+                          { color: isActive ? t.actionText : t.inkPrimary },
                         ]}
                       >
-                        <View style={styles.rowMain}>
-                          <Text style={[styles.rowTitle, { color: isActive ? t.actionText : t.fg }]}>
-                            {item.title}
+                        {item.title}
+                      </Text>
+                      {item.tag ? (
+                        <View style={[styles.tagPill, { backgroundColor: t.bgSubtle }]}>
+                          <Text style={[styles.tagText, { color: t.inkSecondary }]}>
+                            {item.tag}
                           </Text>
-                          {item.tag ? (
-                            <Text style={[styles.tag, { color: t.actionText, borderColor: t.actionFill }]}>
-                              {item.tag}
-                            </Text>
-                          ) : null}
                         </View>
-                        <View style={styles.rowRight}>
-                          {done ? (
-                            <View style={styles.doneBadge}>
-                              <Check size={14} color={t.actionText} strokeWidth={2.6} />
-                              <Text style={[styles.doneText, { color: t.actionText }]}>
-                                {done.classesDone}c
-                              </Text>
-                            </View>
-                          ) : isActive ? (
-                            <Text style={[styles.activeText, { color: t.actionText }]}>ACTIVE</Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                      ) : null}
+                      {done ? (
+                        <Check size={15} color={t.success} strokeWidth={2.4} />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
               </View>
-            );
-          })}
+            </View>
+          ))}
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -130,42 +145,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    minHeight: 52,
-    borderBottomWidth: GRID.ruleThick,
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 56,
+    borderBottomWidth: 1,
   },
-  title: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.6 },
+  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, gap: 14, paddingBottom: 32 },
-  subtitle: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
-  groupWrap: { gap: 6 },
-  groupLabel: { ...TYPE.label, fontSize: 11, letterSpacing: 1 },
-  listBox: {
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    overflow: 'hidden',
+  searchWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 4 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
   },
+  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 14 },
+  content: { padding: GRID.outerMargin, gap: 16, paddingBottom: 32 },
+  groupWrap: { gap: 8 },
+  groupLabel: { fontFamily: FONTS.semibold, fontSize: 12 },
+  paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 48,
+    minHeight: 50,
     gap: 8,
   },
-  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  rowTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
-  tag: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  rowRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  doneBadge: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  doneText: { fontFamily: FONTS.bold, fontSize: 11 },
-  activeText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
+  rowTitle: { flex: 1, fontFamily: FONTS.medium, fontSize: 15 },
+  tagPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
+  tagText: { fontFamily: FONTS.medium, fontSize: 11 },
 });
