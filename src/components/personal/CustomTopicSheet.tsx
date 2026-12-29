@@ -1,0 +1,439 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Trash2, X } from 'lucide-react-native';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { triggerHaptic } from '../../core/native/haptics';
+import type { TriExamId } from '../../core/onboarding/onboardingGuard';
+import {
+  cleanNursingUnitTitle,
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
+import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
+import { showKuonAlert } from '../../stores/useDialogStore';
+import { useExamStore } from '../../stores/useExamStore';
+import { useTokens } from '../../theme/ThemeProvider';
+import { FONTS, GRID } from '../../theme/tokens';
+
+const DURATION_OPTIONS = [30, 45, 60, 90] as const;
+const HIS_SUBJECTS = ['Computers', 'English', 'GA & J&K UT', 'Quant & Maths'] as const;
+const EXAM_TAGS: ReadonlyArray<{ id: TriExamId; label: string }> = [
+  { id: 'jkbank_ba', label: 'BA' },
+  { id: 'jkssb_ja', label: 'JA' },
+  { id: 'jkpsi', label: 'SI' },
+  { id: 'jkp_constable', label: 'CONST' },
+];
+
+export interface CustomTopicEditTarget {
+  id: string;
+  subject: string;
+  unitOrModuleLabel: string;
+  title: string;
+  note?: string;
+  mins: number;
+  courseGuidance?: string | null;
+}
+
+export function CustomTopicSheet({
+  visible,
+  isHer,
+  nursingSemester,
+  editTarget,
+  defaultSubject,
+  defaultUnit,
+  onClose,
+}: {
+  visible: boolean;
+  isHer: boolean;
+  nursingSemester: NursingSemesterNumber;
+  editTarget?: CustomTopicEditTarget | null;
+  defaultSubject?: string;
+  defaultUnit?: string;
+  onClose: () => void;
+}) {
+  const t = useTokens();
+  const saveInlineCustomTopic = useExamStore((s) => s.saveInlineCustomTopic);
+  const deleteInlineCustomTopic = useExamStore((s) => s.deleteInlineCustomTopic);
+
+  const accentFill = isHer ? t.nowFill : t.actionFill;
+  const accentText = isHer ? t.nowText : t.actionText;
+
+  const subjectOptions = useMemo(() => {
+    if (isHer) {
+      return getNursingSemesterSeed(nursingSemester).courses.map((c) => c.shortLabel);
+    }
+    return [...HIS_SUBJECTS];
+  }, [isHer, nursingSemester]);
+
+  const [subject, setSubject] = useState<string>(subjectOptions[0] ?? 'General');
+  const [unitLabel, setUnitLabel] = useState('');
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+  const [mins, setMins] = useState<number>(45);
+  const [examTags, setExamTags] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!visible) return;
+    if (editTarget) {
+      setSubject(editTarget.subject);
+      setUnitLabel(editTarget.unitOrModuleLabel);
+      setTitle(editTarget.title);
+      setNote(editTarget.note ?? '');
+      setMins(editTarget.mins || 45);
+      const map: Record<string, boolean> = {};
+      if (!isHer && editTarget.courseGuidance) {
+        for (const raw of editTarget.courseGuidance.split(',')) {
+          const id = raw.trim();
+          if (id) map[id] = true;
+        }
+      }
+      setExamTags(map);
+    } else {
+      setSubject(defaultSubject && subjectOptions.includes(defaultSubject) ? defaultSubject : subjectOptions[0] ?? 'General');
+      setUnitLabel(defaultUnit ?? '');
+      setTitle('');
+      setNote('');
+      setMins(45);
+      setExamTags({});
+    }
+  }, [visible, editTarget, defaultSubject, defaultUnit, subjectOptions, isHer]);
+
+  const quickUnits = useMemo(() => {
+    if (isHer) {
+      const semSeed = getNursingSemesterSeed(nursingSemester);
+      const course = semSeed.courses.find((c) => c.shortLabel === subject) ?? semSeed.courses[0];
+      if (!course) return [];
+      return course.units.map((u) => `Unit ${u.unitNumber} · ${cleanNursingUnitTitle(u.title)}`);
+    }
+    const set = new Set<string>();
+    for (const tp of TRI_EXAM_TOPICS) {
+      if (tp.subject === subject) set.add(tp.moduleLabel);
+    }
+    return [...set];
+  }, [isHer, nursingSemester, subject]);
+
+  const handleSave = () => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      showKuonAlert('Add a title', 'Enter a short topic name before saving.');
+      return;
+    }
+    const selectedExams = Object.entries(examTags)
+      .filter(([, on]) => on)
+      .map(([id]) => id);
+    const courseGuidance = isHer
+      ? `SEM ${nursingSemester}`
+      : selectedExams.length > 0
+        ? selectedExams.join(',')
+        : undefined;
+    saveInlineCustomTopic({
+      id: editTarget?.id,
+      subject,
+      unitOrModuleLabel: unitLabel.trim() || (quickUnits[0] ?? 'Custom'),
+      title: cleanTitle,
+      note: note.trim() || undefined,
+      mins,
+      courseGuidance,
+    });
+    triggerHaptic('success');
+    onClose();
+  };
+
+  const handleDelete = () => {
+    if (!editTarget) return;
+    showKuonAlert(
+      'Delete custom topic?',
+      `Remove "${editTarget.title}" and any uncompleted planned cards for it?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            deleteInlineCustomTopic(editTarget.id);
+            triggerHaptic('selection');
+            onClose();
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.header, { borderBottomColor: t.fg }]}>
+            <Text style={[styles.title, { color: t.fg }]}>
+              {editTarget ? 'EDIT CUSTOM TOPIC' : 'ADD CUSTOM TOPIC'}
+            </Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close custom topic sheet"
+              style={styles.closeBtn}
+            >
+              <X size={20} color={t.fg} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+          <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
+
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={[styles.label, { color: t.inkMuted }]}>SUBJECT</Text>
+            <View style={styles.chipRow}>
+              {subjectOptions.map((sub) => {
+                const sel = subject === sub;
+                return (
+                  <Pressable
+                    key={sub}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setSubject(sub);
+                      if (!editTarget) setUnitLabel('');
+                    }}
+                    accessibilityRole="button"
+                    style={[
+                      styles.chip,
+                      {
+                        borderColor: sel ? accentFill : t.hairline,
+                        backgroundColor: sel ? accentFill : t.plane,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>
+                      {sub.toUpperCase()}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.label, { color: t.inkMuted }]}>
+              {isHer ? 'UNIT' : 'MODULE'}
+            </Text>
+            <TextInput
+              value={unitLabel}
+              onChangeText={setUnitLabel}
+              placeholder={quickUnits[0] ?? (isHer ? 'e.g. Unit 3 · Shock & Pain' : 'e.g. Grammar')}
+              placeholderTextColor={t.inkMuted}
+              returnKeyType="next"
+              style={[styles.input, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
+            />
+            {quickUnits.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickUnitsRow}
+              >
+                {quickUnits.map((u) => {
+                  const sel = unitLabel === u;
+                  return (
+                    <Pressable
+                      key={u}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setUnitLabel(u);
+                      }}
+                      style={[
+                        styles.smallChip,
+                        {
+                          borderColor: sel ? accentFill : t.hairline,
+                          backgroundColor: sel ? t.accentSoft : 'transparent',
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.smallChipText, { color: sel ? accentText : t.inkMuted }]}>
+                        {u}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            <Text style={[styles.label, { color: t.inkMuted }]}>TOPIC TITLE</Text>
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              placeholder="e.g. Extra PYQ Trap or College Lecture"
+              placeholderTextColor={t.inkMuted}
+              returnKeyType="next"
+              style={[styles.input, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
+            />
+
+            <Text style={[styles.label, { color: t.inkMuted }]}>FOCUS / SUBTOPICS NOTE (OPTIONAL)</Text>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              multiline
+              placeholder="Short reminder shown under this card on Today & Plan"
+              placeholderTextColor={t.inkMuted}
+              textAlignVertical="top"
+              style={[
+                styles.input,
+                styles.multiInput,
+                { color: t.fg, borderColor: t.hairline, backgroundColor: t.plane },
+              ]}
+            />
+
+            <Text style={[styles.label, { color: t.inkMuted }]}>DURATION</Text>
+            <View style={styles.chipRow}>
+              {DURATION_OPTIONS.map((m) => {
+                const sel = mins === m;
+                return (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setMins(m);
+                    }}
+                    style={[
+                      styles.chip,
+                      {
+                        borderColor: sel ? accentFill : t.hairline,
+                        backgroundColor: sel ? accentFill : t.plane,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>{m}M</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {!isHer ? (
+              <>
+                <Text style={[styles.label, { color: t.inkMuted }]}>
+                  EXAM TAGS (OPTIONAL — BLANK = ALL 4)
+                </Text>
+                <View style={styles.chipRow}>
+                  {EXAM_TAGS.map((ex) => {
+                    const sel = Boolean(examTags[ex.id]);
+                    return (
+                      <Pressable
+                        key={ex.id}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setExamTags((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }));
+                        }}
+                        style={[
+                          styles.chip,
+                          {
+                            borderColor: sel ? accentFill : t.hairline,
+                            backgroundColor: sel ? accentFill : t.plane,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>
+                          {ex.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
+            ) : null}
+
+            {editTarget ? (
+              <Pressable
+                onPress={handleDelete}
+                accessibilityRole="button"
+                style={[styles.deleteBtn, { borderColor: t.nowFill }]}
+              >
+                <Trash2 size={16} color={t.nowText} strokeWidth={2} />
+                <Text style={[styles.deleteText, { color: t.nowText }]}>DELETE CUSTOM TOPIC</Text>
+              </Pressable>
+            ) : null}
+          </ScrollView>
+
+          <View style={[styles.footer, { borderTopColor: t.fg, backgroundColor: t.bg }]}>
+            <Pressable
+              onPress={handleSave}
+              accessibilityRole="button"
+              style={[styles.saveBtn, { backgroundColor: accentFill }]}
+            >
+              <Text style={[styles.saveText, { color: t.onFill }]}>
+                {editTarget ? 'SAVE CHANGES' : 'ADD TO SYLLABUS'}
+              </Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  flex: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 56,
+    borderBottomWidth: 2,
+  },
+  title: { fontFamily: FONTS.condensed, fontSize: 26, lineHeight: 30, letterSpacing: 0.6 },
+  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { padding: GRID.outerMargin, gap: 10, paddingBottom: 32 },
+  label: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6, marginTop: 4 },
+  input: {
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 46,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+  },
+  multiInput: { minHeight: 78 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    borderWidth: 1.5,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
+  quickUnitsRow: { gap: 6, paddingVertical: 2 },
+  smallChip: {
+    borderWidth: 1,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallChipText: { fontFamily: FONTS.semibold, fontSize: 11 },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 46,
+    borderWidth: 1.5,
+    marginTop: 12,
+  },
+  deleteText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.6 },
+  footer: { padding: GRID.outerMargin, borderTopWidth: 2 },
+  saveBtn: { minHeight: 50, alignItems: 'center', justifyContent: 'center' },
+  saveText: { fontFamily: FONTS.bold, fontSize: 13, letterSpacing: 0.8 },
+});

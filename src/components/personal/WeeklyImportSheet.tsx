@@ -22,30 +22,43 @@ import {
   JAN_2027_WEEK_PRESETS,
   parseWeeklyImportJson,
 } from '../../core/weekly/weeklyImport';
+import {
+  buildNursingAtomicTopicId,
+  cleanNursingTopicTitle,
+  cleanNursingUnitTitle,
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
 import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
-function buildNursingSampleWeek(weekMondayIso: string): WeeklyImportPayload {
-  return {
-    weekStart: weekMondayIso,
-    days: {
-      [weekMondayIso]: [
-        { subject: 'AHN-I', title: 'COPD & Asthma', mins: 45, topicId: 's3c_ahn_u3_copd' },
-        { subject: 'Micro & IC', title: 'WHO 5 Moments & Hand Hygiene', mins: 30, topicId: 's3c_micr_u7_hand' },
-      ],
-      [addDays(weekMondayIso as StudyDate, 1)]: [
-        { subject: 'Pharm-I', title: 'Antacids, PPIs & Antiemetics', mins: 45, topicId: 's3c_phar_u4_gi' },
-        { subject: 'Path-I', title: 'Cell Injury & Necrosis', mins: 45, topicId: 's3c_path_u1_cell' },
-      ],
-      [addDays(weekMondayIso as StudyDate, 2)]: [
-        { subject: 'AHN-I', title: 'Heart Failure & Pulmonary Oedema', mins: 45, topicId: 's3c_ahn_u5_hf' },
-        { subject: 'Micro & IC', title: 'BMW 2017 Rules & Laundry', mins: 45, topicId: 's3c_micr_u8_bmw' },
-      ],
-    },
-  };
+function buildNursingSampleWeek(
+  weekMondayIso: string,
+  semester: NursingSemesterNumber = 3,
+): WeeklyImportPayload {
+  const semSeed = getNursingSemesterSeed(semester);
+  const picks: Array<{ subject: string; title: string; mins: number; topicId: string; note: string }> = [];
+  for (const course of semSeed.courses) {
+    const unit = course.units[0];
+    if (!unit) continue;
+    const raw = unit.topics[0] ?? unit.title;
+    picks.push({
+      subject: course.shortLabel,
+      title: cleanNursingTopicTitle(raw.trim()),
+      mins: 45,
+      topicId: buildNursingAtomicTopicId(semester, course.courseCode, unit.unitNumber, 1),
+      note: `Unit ${unit.unitNumber} · ${cleanNursingUnitTitle(unit.title)}`,
+    });
+  }
+  const days: WeeklyImportPayload['days'] = {};
+  for (let i = 0; i < picks.length; i += 2) {
+    const dateIso = addDays(weekMondayIso as StudyDate, Math.floor(i / 2));
+    days[dateIso] = picks.slice(i, i + 2);
+  }
+  return { weekStart: weekMondayIso, days };
 }
 
 function shiftPayloadToMonday(
@@ -107,6 +120,7 @@ function formatShortDate(dateIso: string): string {
 export function WeeklyImportSheet({
   visible,
   isHer,
+  nursingSemester = 3,
   selectedWeekMondayIso,
   accent,
   onClose,
@@ -114,6 +128,7 @@ export function WeeklyImportSheet({
 }: {
   visible: boolean;
   isHer: boolean;
+  nursingSemester?: NursingSemesterNumber;
   selectedWeekMondayIso: string;
   accent: string;
   onClose: () => void;
@@ -168,7 +183,9 @@ export function WeeklyImportSheet({
   const handleLoadNursingSample = () => {
     triggerHaptic('selection');
     setMapToSelectedWeek(false);
-    setRawText(JSON.stringify(buildNursingSampleWeek(selectedWeekMondayIso), null, 2));
+    setRawText(
+      JSON.stringify(buildNursingSampleWeek(selectedWeekMondayIso, nursingSemester), null, 2),
+    );
   };
 
   const handleSave = () => {

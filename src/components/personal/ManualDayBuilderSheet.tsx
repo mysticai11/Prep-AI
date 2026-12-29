@@ -13,27 +13,37 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, Plus, Search, X } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
+import {
+  buildHerSemesterCatalog,
+  buildHisSelfStudyCatalog,
+} from '../../core/catalog/personalCatalog';
+import type { TriExamId } from '../../core/onboarding/onboardingGuard';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
-  SEM3_CLEAN_CHAPTERS,
-  SEM3_EXAM_STAKES,
-} from '../../seeds/nursing/sem3CleanChapters';
-import { isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
-import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
 import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 const DURATION_PILLS = [30, 45, 60, 90] as const;
-
-const HER_SUBJECTS = ['AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I', 'General'] as const;
-const HIS_SUBJECTS = ['Computers', 'English', 'GA & J&K UT', 'Revision', 'General'] as const;
+const HIS_SUBJECTS = ['Computers', 'English', 'GA & J&K UT', 'Quant & Maths', 'Revision', 'General'] as const;
+const HIS_EXAM_FILTERS: ReadonlyArray<{ id: 'ALL' | TriExamId; label: string }> = [
+  { id: 'ALL', label: 'ALL 4' },
+  { id: 'jkbank_ba', label: 'BA' },
+  { id: 'jkssb_ja', label: 'JA' },
+  { id: 'jkpsi', label: 'SI' },
+  { id: 'jkp_constable', label: 'CONST' },
+];
 
 export function ManualDayBuilderSheet({
   visible,
   dateIso,
   isHer,
+  nursingSemester = 3,
   accent,
   onClose,
   onAdded,
@@ -41,6 +51,7 @@ export function ManualDayBuilderSheet({
   visible: boolean;
   dateIso: string;
   isHer: boolean;
+  nursingSemester?: NursingSemesterNumber;
   accent: string;
   onClose: () => void;
   onAdded?: (count: number) => void;
@@ -51,11 +62,22 @@ export function ManualDayBuilderSheet({
 
   const [tab, setTab] = useState<'SYLLABUS' | 'CUSTOM'>('SYLLABUS');
   const [query, setQuery] = useState('');
+  const [hisExamFilter, setHisExamFilter] = useState<'ALL' | TriExamId>('ALL');
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [sylMins, setSylMins] = useState<number>(45);
 
+  const herSubjects = useMemo(
+    () =>
+      isHer
+        ? [...getNursingSemesterSeed(nursingSemester).courses.map((c) => c.shortLabel), 'General']
+        : [],
+    [isHer, nursingSemester],
+  );
+
   const [customTitle, setCustomTitle] = useState('');
-  const [customSubject, setCustomSubject] = useState<string>(isHer ? 'AHN-I' : 'GA & J&K UT');
+  const [customSubject, setCustomSubject] = useState<string>(
+    isHer ? (herSubjects[0] ?? 'General') : 'GA & J&K UT',
+  );
   const [customMins, setCustomMins] = useState<number>(45);
   const [customNote, setCustomNote] = useState('');
 
@@ -66,110 +88,98 @@ export function ManualDayBuilderSheet({
       setSelectedIds({});
       setCustomTitle('');
       setCustomNote('');
+      setHisExamFilter('ALL');
       return;
     }
     setCustomSubject((prev) => {
-      const allowed: readonly string[] = isHer ? HER_SUBJECTS : HIS_SUBJECTS;
-      return allowed.includes(prev) ? prev : isHer ? 'AHN-I' : 'GA & J&K UT';
+      const allowed: readonly string[] = isHer ? herSubjects : HIS_SUBJECTS;
+      return allowed.includes(prev) ? prev : isHer ? (herSubjects[0] ?? 'General') : 'GA & J&K UT';
     });
-  }, [visible, isHer]);
+  }, [visible, isHer, herSubjects]);
 
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
-    const doneIds = new Set<string>();
     for (const ct of canonicalTopics) {
-      const solid = ct.mastery_status === 'SOLID';
-      map.set(ct.id, solid);
-      if (solid) doneIds.add(ct.id);
-    }
-    for (const ch of SEM3_CLEAN_CHAPTERS) {
-      if (isCleanOrAtomicTopicDone(ch.id, doneIds)) map.set(ch.id, true);
+      map.set(ct.id, ct.mastery_status === 'SOLID');
     }
     return map;
   }, [canonicalTopics]);
 
-  // Full unfiltered catalog map so changing search never drops already-checked chapters.
+  const herCatalog = useMemo(
+    () => (isHer ? buildHerSemesterCatalog(nursingSemester, canonicalTopics) : []),
+    [isHer, nursingSemester, canonicalTopics],
+  );
+
+  const hisCatalogFull = useMemo(
+    () => (isHer ? [] : buildHisSelfStudyCatalog({ examFilter: 'ALL', canonicalTopics })),
+    [isHer, canonicalTopics],
+  );
+
+  // Full unfiltered catalog map so changing search/exam filter never drops already-checked items.
   const allCatalogMap = useMemo(() => {
     const map = new Map<
       string,
       { id: string; subject: string; title: string; note?: string }
     >();
     if (isHer) {
-      for (const ch of SEM3_CLEAN_CHAPTERS) {
-        map.set(ch.id, {
-          id: ch.id,
-          subject: ch.subjectShort,
-          title: ch.title,
-        });
+      for (const course of herCatalog) {
+        for (const unit of course.units) {
+          for (const item of unit.items) {
+            map.set(item.id, {
+              id: item.id,
+              subject: item.subject,
+              title: item.title,
+              note: item.note,
+            });
+          }
+        }
       }
     } else {
-      const allowed: readonly string[] = ['Computers', 'English', 'GA & J&K UT'];
-      for (const tp of TRI_EXAM_TOPICS) {
-        if (!allowed.includes(tp.subject)) continue;
-        map.set(tp.id, {
-          id: tp.id,
-          subject: tp.subject,
-          title: tp.title,
-          note: tp.beyondSyllabusNote,
-        });
+      for (const grp of hisCatalogFull) {
+        for (const item of grp.items) {
+          map.set(item.id, {
+            id: item.id,
+            subject: item.subject,
+            title: item.title,
+            note: item.note,
+          });
+        }
       }
     }
     return map;
-  }, [isHer]);
+  }, [isHer, herCatalog, hisCatalogFull]);
 
   const sections = useMemo(() => {
+    if (isHer) return [];
     const q = query.trim().toLowerCase();
-    if (isHer) {
-      return SEM3_EXAM_STAKES.map((stake) => {
-        const items = SEM3_CLEAN_CHAPTERS.filter((ch) => {
-          if (ch.subjectShort !== stake.shortName) return false;
-          if (!q) return true;
-          return (
-            ch.title.toLowerCase().includes(q) ||
-            ch.unitLabel.toLowerCase().includes(q) ||
-            ch.subjectShort.toLowerCase().includes(q)
-          );
-        }).map((ch) => ({
-          id: ch.id,
-          subject: ch.subjectShort,
-          title: ch.title,
-          meta: ch.unitLabel,
-          done: Boolean(doneById.get(ch.id)),
-          note: undefined as string | undefined,
-        }));
-        return {
-          key: stake.shortName,
-          title: stake.subjectName,
-          badge: stake.stakePill,
-          items,
-        };
-      }).filter((sec) => sec.items.length > 0);
-    }
-
-    // His Mode: strictly Computers, English, GA & J&K UT (never Maths/Reasoning)
-    const allowed: readonly string[] = ['Computers', 'English', 'GA & J&K UT'];
-    return allowed
-      .map((sub) => {
-        const items = TRI_EXAM_TOPICS.filter((tp) => {
-          if (tp.subject !== sub) return false;
-          if (!q) return true;
-          return (
-            tp.title.toLowerCase().includes(q) ||
-            tp.moduleLabel.toLowerCase().includes(q) ||
-            sub.toLowerCase().includes(q)
-          );
-        }).map((tp) => ({
-          id: tp.id,
-          subject: tp.subject,
-          title: tp.title,
-          meta: tp.moduleLabel,
-          done: Boolean(doneById.get(tp.id)),
-          note: tp.beyondSyllabusNote,
-        }));
-        return { key: sub, title: sub, badge: null as string | null, items };
+    const filteredGroups = buildHisSelfStudyCatalog({
+      examFilter: hisExamFilter,
+      canonicalTopics,
+    });
+    return filteredGroups
+      .map((grp) => {
+        const items = grp.items
+          .filter((item) => {
+            if (!q) return true;
+            return (
+              item.title.toLowerCase().includes(q) ||
+              item.meta.toLowerCase().includes(q) ||
+              item.subject.toLowerCase().includes(q) ||
+              (item.note ?? '').toLowerCase().includes(q)
+            );
+          })
+          .map((item) => ({
+            id: item.id,
+            subject: item.subject,
+            title: item.title,
+            meta: item.meta,
+            done: Boolean(doneById.get(item.id)),
+            note: item.note,
+          }));
+        return { key: grp.groupKey, title: grp.groupLabel, badge: null as string | null, items };
       })
       .filter((sec) => sec.items.length > 0);
-  }, [isHer, query, doneById]);
+  }, [isHer, hisExamFilter, canonicalTopics, query, doneById]);
 
   const selectedCount = useMemo(
     () => Object.values(selectedIds).filter(Boolean).length,
@@ -227,7 +237,7 @@ export function ManualDayBuilderSheet({
     resetAndClose();
   };
 
-  const subjectPills = isHer ? HER_SUBJECTS : HIS_SUBJECTS;
+  const subjectPills = isHer ? herSubjects : HIS_SUBJECTS;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={resetAndClose}>
@@ -316,10 +326,58 @@ export function ManualDayBuilderSheet({
                     );
                   })}
                 </View>
+
+                {!isHer ? (
+                  <View style={styles.pillRow}>
+                    {HIS_EXAM_FILTERS.map((f) => {
+                      const sel = hisExamFilter === f.id;
+                      return (
+                        <Pressable
+                          key={f.id}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setHisExamFilter(f.id);
+                          }}
+                          accessibilityRole="button"
+                          style={[
+                            styles.pill,
+                            {
+                              borderColor: sel ? accent : t.borderHairline,
+                              backgroundColor: sel ? accent : t.bgSurface,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.pillText, { color: sel ? t.onFill : t.inkPrimary }]}>
+                            {f.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
               </View>
 
               <ScrollView style={styles.flex} contentContainerStyle={styles.listContent}>
-                {sections.map((sec) => (
+                {isHer ? (
+                  <NursingUnitAccordionPicker
+                    catalog={herCatalog}
+                    doneById={doneById}
+                    selectedIds={selectedIds}
+                    searchQuery={query}
+                    accentFill={accent}
+                    accentText={t.isDark ? t.nowText : accent}
+                    onToggleTopic={(id) =>
+                      setSelectedIds((p) => ({ ...p, [id]: !p[id] }))
+                    }
+                    onToggleUnit={(ids, selectAll) =>
+                      setSelectedIds((p) => {
+                        const next = { ...p };
+                        for (const id of ids) next[id] = selectAll;
+                        return next;
+                      })
+                    }
+                  />
+                ) : sections.map((sec) => (
                   <View key={sec.key} style={styles.sectionBlock}>
                     <View style={styles.secHeader}>
                       <Text style={[styles.secTitle, { color: t.inkPrimary }]}>{sec.title}</Text>

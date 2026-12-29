@@ -39,6 +39,7 @@ export function PersonalLaunchScreen({
   const activatePersonalHerProfile = useExamStore((s) => s.activatePersonalHerProfile);
 
   const [role, setRole] = useState<'his_competitive' | 'her_nursing'>('his_competitive');
+  const [nursingSem, setNursingSem] = useState<1 | 2 | 3 | 4 | 5 | 6 | 7 | 8>(3);
   const [nameInput, setNameInput] = useState('');
 
   const accent = role === 'her_nursing' ? t.nowFill : t.actionFill;
@@ -61,7 +62,7 @@ export function PersonalLaunchScreen({
     } else {
       activatePersonalHerProfile({
         displayName: cleanName || (canDismiss ? undefined : 'Motu Panda'),
-        nursingSemester: 3,
+        nursingSemester: nursingSem,
         semesterExamDate: null,
       });
     }
@@ -162,10 +163,10 @@ export function PersonalLaunchScreen({
                 />
                 <View style={styles.modeBody}>
                   <Text style={[styles.modeTitle, { color: t.inkPrimary }]}>
-                    B.Sc. Nursing (Sem 3)
+                    B.Sc. Nursing (Sem {nursingSem})
                   </Text>
                   <Text style={[styles.modeSub, { color: t.inkSecondary }]}>
-                    Clean Sem 3 chapters · Manual day plan · Class tests
+                    INC official subtopics · Manual day plan · Class tests
                   </Text>
                 </View>
                 {role === 'her_nursing' ? (
@@ -174,6 +175,47 @@ export function PersonalLaunchScreen({
                   </View>
                 ) : null}
               </Pressable>
+
+              {role === 'her_nursing' ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingTop: 2 }}
+                >
+                  {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((sem) => {
+                    const sel = nursingSem === sem;
+                    return (
+                      <Pressable
+                        key={sem}
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setNursingSem(sem);
+                        }}
+                        accessibilityRole="button"
+                        style={{
+                          minHeight: 40,
+                          paddingHorizontal: 12,
+                          borderWidth: 1.5,
+                          borderColor: sel ? t.nowFill : t.borderHairline,
+                          backgroundColor: sel ? t.nowFill : t.bgSurface,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontFamily: FONTS.bold,
+                            fontSize: 12,
+                            color: sel ? t.onFill : t.inkPrimary,
+                          }}
+                        >
+                          SEM {sem}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
             </View>
 
             <View style={styles.fieldGroup}>

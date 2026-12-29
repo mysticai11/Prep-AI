@@ -23,15 +23,14 @@ import { triggerHaptic } from '../../core/native/haptics';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { addDays, diffDays } from '../../core/time/studyDate';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
+import { buildHerSemesterCatalog } from '../../core/catalog/personalCatalog';
 import {
   SimpleCalendarPicker,
   formatFriendlyDate,
 } from '../primitives/SimpleCalendarPicker';
-import {
-  SEM3_CLEAN_CHAPTERS,
-  SEM3_EXAM_STAKES,
-} from '../../seeds/nursing/sem3CleanChapters';
-import { isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
+import { findIncAtomicSeedById, isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
+import { Search } from 'lucide-react-native';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -100,6 +99,7 @@ export function ClassTestSheet({
   const [testDate, setTestDate] = useState<string>(() => addDays(todayIso as StudyDate, 7));
   const [showCal, setShowCal] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState('');
   const [planningItem, setPlanningItem] = useState<{
     id: string;
     title: string;
@@ -121,13 +121,27 @@ export function ClassTestSheet({
       setTestDate(addDays(todayIso as StudyDate, 7));
       setShowCal(false);
       setSelectedIds({});
+      setSearchQuery('');
     }
   }, [visible, activeMilestone, todayIso]);
 
-  const chapterById = useMemo(
-    () => new Map(SEM3_CLEAN_CHAPTERS.map((c) => [c.id, c])),
-    [],
+  const herCatalog = useMemo(
+    () => buildHerSemesterCatalog(nursingSemester, canonicalTopics),
+    [nursingSemester, canonicalTopics],
   );
+
+  const catalogItemById = useMemo(() => {
+    const map = new Map<string, { id: string; title: string; subject: string; mins: number; note?: string }>();
+    for (const course of herCatalog) {
+      for (const unit of course.units) {
+        for (const item of unit.items) {
+          map.set(item.id, item);
+        }
+      }
+    }
+    return map;
+  }, [herCatalog]);
+
   const doneIdsSet = useMemo(() => {
     const s = new Set<string>();
     for (const ct of canonicalTopics) {
@@ -139,11 +153,11 @@ export function ClassTestSheet({
   const topicDoneById = useMemo(() => {
     const map = new Map<string, boolean>();
     for (const ct of canonicalTopics) map.set(ct.id, ct.mastery_status === 'SOLID');
-    for (const ch of SEM3_CLEAN_CHAPTERS) {
-      if (isCleanOrAtomicTopicDone(ch.id, doneIdsSet)) map.set(ch.id, true);
+    for (const id of catalogItemById.keys()) {
+      if (isCleanOrAtomicTopicDone(id, doneIdsSet)) map.set(id, true);
     }
     return map;
-  }, [canonicalTopics, doneIdsSet]);
+  }, [canonicalTopics, catalogItemById, doneIdsSet]);
 
   const selectedCount = useMemo(
     () => Object.values(selectedIds).filter(Boolean).length,
@@ -274,20 +288,22 @@ export function ClassTestSheet({
       ids = [];
     }
     const items = ids.map((id) => {
-      const ch = chapterById.get(id);
+      const cat = catalogItemById.get(id);
+      const inc = findIncAtomicSeedById(id);
       const ct = canonicalTopics.find((x) => x.id === id);
       return {
         id,
-        title: ch?.title ?? ct?.title ?? id,
-        subject: ch?.subjectShort ?? ct?.subject ?? '',
-        mins: ch?.defaultMins ?? 45,
+        title: cat?.title ?? inc?.title ?? ct?.title ?? id,
+        subject: cat?.subject ?? inc?.subject ?? ct?.subject ?? '',
+        note: cat?.note ?? inc?.unitHeaderLabel ?? ct?.pyq_frequency_label ?? '',
+        mins: cat?.mins ?? 45,
         done: Boolean(topicDoneById.get(id)),
       };
     });
     const done = items.filter((i) => i.done).length;
     const daysLeft = diffDays(todayIso as StudyDate, activeMilestone.exam_date as StudyDate);
     return { items, done, total: items.length, daysLeft };
-  }, [activeMilestone, chapterById, canonicalTopics, topicDoneById, todayIso]);
+  }, [activeMilestone, catalogItemById, canonicalTopics, topicDoneById, todayIso]);
 
   const showForm = !activeMilestone || isEditingExisting;
   const roseIcon = t.isDark ? t.nowText : t.nowFill;
@@ -586,73 +602,49 @@ export function ClassTestSheet({
                 ) : null}
 
                 <Text style={[styles.label, { color: t.inkSecondary, marginTop: 8 }]}>
-                  Select chapters ({selectedCount})
+                  Select units or subtopics ({selectedCount})
                 </Text>
 
-                {SEM3_EXAM_STAKES.map((stake) => {
-                  const chapters = SEM3_CLEAN_CHAPTERS.filter(
-                    (c) => c.subjectShort === stake.shortName,
-                  );
-                  return (
-                    <View key={stake.shortName} style={styles.groupWrap}>
-                      <View style={styles.groupHeader}>
-                        <Text style={[styles.groupTitle, { color: t.inkPrimary }]}>
-                          {stake.subjectName}
-                        </Text>
-                        <Text style={[styles.groupBadge, { color: t.nowText }]}>
-                          {stake.stakePill}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.paperCard,
-                          { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
-                        ]}
-                      >
-                        {chapters.map((ch, idx) => {
-                          const checked = Boolean(selectedIds[ch.id]);
-                          return (
-                            <Pressable
-                              key={ch.id}
-                              onPress={() => {
-                                triggerHaptic('selection');
-                                setSelectedIds((p) => ({ ...p, [ch.id]: !p[ch.id] }));
-                              }}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked }}
-                              style={[
-                                styles.itemRow,
-                                idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
-                              ]}
-                            >
-                              <View
-                                style={[
-                                  styles.checkbox,
-                                  {
-                                    borderColor: checked ? t.nowFill : t.controlOutline,
-                                    backgroundColor: checked ? t.nowFill : 'transparent',
-                                  },
-                                ]}
-                              >
-                                {checked ? (
-                                  <Check size={13} color={t.onFill} strokeWidth={2.8} />
-                                ) : null}
-                              </View>
-                              <View style={styles.itemText}>
-                                <Text style={[styles.itemTitle, { color: t.inkPrimary }]}>
-                                  {ch.title}
-                                </Text>
-                                <Text style={[styles.itemMeta, { color: t.inkSecondary }]}>
-                                  {ch.unitLabel}
-                                </Text>
-                              </View>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  );
-                })}
+                <View
+                  style={[
+                    styles.dateRow,
+                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                  ]}
+                >
+                  <Search size={16} color={t.inkSecondary} />
+                  <TextInput
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    placeholder="Search unit or subtopic"
+                    placeholderTextColor={t.inkSecondary}
+                    returnKeyType="search"
+                    style={{ flex: 1, fontFamily: FONTS.regular, fontSize: 14, color: t.inkPrimary }}
+                  />
+                  {searchQuery ? (
+                    <Pressable onPress={() => setSearchQuery('')} accessibilityRole="button">
+                      <X size={16} color={t.inkSecondary} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <NursingUnitAccordionPicker
+                  catalog={herCatalog}
+                  doneById={topicDoneById}
+                  selectedIds={selectedIds}
+                  searchQuery={searchQuery}
+                  accentFill={t.nowFill}
+                  accentText={t.nowText}
+                  onToggleTopic={(id) =>
+                    setSelectedIds((p) => ({ ...p, [id]: !p[id] }))
+                  }
+                  onToggleUnit={(ids, selectAll) =>
+                    setSelectedIds((p) => {
+                      const next = { ...p };
+                      for (const id of ids) next[id] = selectAll;
+                      return next;
+                    })
+                  }
+                />
               </ScrollView>
 
               <View

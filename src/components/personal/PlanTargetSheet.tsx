@@ -13,6 +13,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar, Check, X } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
+import {
+  buildHerSemesterCatalog,
+  buildHisSelfStudyCatalog,
+  countExpandedSpreadBlocks,
+} from '../../core/catalog/personalCatalog';
+import type { TriExamId } from '../../core/onboarding/onboardingGuard';
 import {
   SimpleCalendarPicker,
   formatFriendlyDate,
@@ -24,15 +31,8 @@ import {
   buildSpreadDays,
   type SpreadTopicInput,
 } from '../../core/weekly/syllabusSpreader';
-import {
-  buildNursingAtomicTopicId,
-  cleanNursingTopicTitle,
-  cleanNursingUnitTitle,
-  getNursingSemesterSeed,
-  type NursingSemesterNumber,
-} from '../../seeds/nursing/incBscNursingCurriculum';
+import { type NursingSemesterNumber } from '../../seeds/nursing/incBscNursingCurriculum';
 import { expandCleanOrAtomicIdsToAtomic } from '../../seeds/nursing/nursingIdBridge';
-import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
@@ -42,7 +42,13 @@ import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 const DAY_PRESETS = [5, 7, 10, 14, 30] as const;
 const DAILY_PRESETS = [1, 2, 3, 4] as const;
-const HIS_SELF_STUDY_SUBJECTS = new Set(['Computers', 'English', 'GA & J&K UT']);
+const HIS_EXAM_FILTERS: ReadonlyArray<{ id: 'ALL' | TriExamId; label: string }> = [
+  { id: 'ALL', label: 'ALL 4' },
+  { id: 'jkbank_ba', label: 'BA' },
+  { id: 'jkssb_ja', label: 'JA' },
+  { id: 'jkpsi', label: 'SI' },
+  { id: 'jkp_constable', label: 'CONST' },
+];
 
 export function PlanTargetSheet({
   visible,
@@ -72,6 +78,7 @@ export function PlanTargetSheet({
   const saveManualWeek = useWeeklyStore((s) => s.saveManualWeek);
 
   const [mode, setMode] = useState<'FULL' | 'PICK'>('PICK');
+  const [hisExamFilter, setHisExamFilter] = useState<'ALL' | TriExamId>('ALL');
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [startDateIso, setStartDateIso] = useState<string>(todayIso);
   const [showCal, setShowCal] = useState(false);
@@ -89,59 +96,49 @@ export function PlanTargetSheet({
     return map;
   }, [canonicalTopics]);
 
-  // Catalog of selectable spread items (Her: ALL real INC unit topics; Him: self-study subjects only — never Maths/Reasoning!)
+  const herCatalog = useMemo(
+    () => (isHer ? buildHerSemesterCatalog(nursingSemester, canonicalTopics) : []),
+    [isHer, nursingSemester, canonicalTopics],
+  );
+
   const catalog = useMemo((): Array<{
     groupKey: string;
     groupLabel: string;
     items: SpreadTopicInput[];
   }> => {
     if (isHer) {
-      const semSeed = getNursingSemesterSeed(nursingSemester);
-      return semSeed.courses.map((course) => {
-        const items: SpreadTopicInput[] = [];
-        for (const unit of course.units) {
-          const rawTopics = unit.topics.length > 0 ? unit.topics : [unit.title];
-          for (let i = 0; i < rawTopics.length; i++) {
-            const id = buildNursingAtomicTopicId(
-              nursingSemester,
-              course.courseCode,
-              unit.unitNumber,
-              i + 1,
-            );
-            items.push({
-              id,
-              subject: course.shortLabel,
-              title: cleanNursingTopicTitle(rawTopics[i].trim()),
-              mins: 45,
-              blocks: 1,
-              note: `Unit ${unit.unitNumber} · ${cleanNursingUnitTitle(unit.title)}`,
-            });
-          }
-        }
-        return {
-          groupKey: course.courseCode,
-          groupLabel: `${course.shortLabel} · ${course.subjectName}`,
-          items,
-        };
-      });
+      return herCatalog.map((course) => ({
+        groupKey: course.courseCode,
+        groupLabel: `${course.subjectShort} · ${course.subjectName}`,
+        items: course.units.flatMap((u) =>
+          u.items.map((it) => ({
+            id: it.id,
+            subject: it.subject,
+            title: it.title,
+            mins: it.mins,
+            blocks: 1,
+            note: it.note,
+          })),
+        ),
+      }));
     }
 
-    const order: readonly string[] = ['Computers', 'English', 'GA & J&K UT'];
-    return order.map((sub) => ({
-      groupKey: sub,
-      groupLabel: sub,
-      items: TRI_EXAM_TOPICS.filter(
-        (tp) => tp.subject === sub && HIS_SELF_STUDY_SUBJECTS.has(tp.subject),
-      ).map((tp) => ({
-        id: tp.id,
-        subject: tp.subject,
-        title: tp.title,
-        mins: 45,
-        blocks: Math.max(1, Math.min(4, Math.round(tp.estHours / 0.75))),
-        note: tp.beyondSyllabusNote,
+    return buildHisSelfStudyCatalog({
+      examFilter: hisExamFilter,
+      canonicalTopics,
+    }).map((grp) => ({
+      groupKey: grp.groupKey,
+      groupLabel: grp.groupLabel,
+      items: grp.items.map((it) => ({
+        id: it.id,
+        subject: it.subject,
+        title: it.title,
+        mins: it.mins,
+        blocks: it.blocks,
+        note: it.note,
       })),
     }));
-  }, [isHer, nursingSemester]);
+  }, [isHer, herCatalog, hisExamFilter, canonicalTopics]);
 
   const flatAll = useMemo(() => catalog.flatMap((g) => g.items), [catalog]);
   const allUnfinished = useMemo(
@@ -180,8 +177,13 @@ export function PlanTargetSheet({
   const daysValid = Number.isFinite(parsedDays) && parsedDays >= 1;
   const totalDays = daysValid ? Math.min(180, parsedDays) : 1;
 
+  const expandedBlockCount = useMemo(
+    () => countExpandedSpreadBlocks(chosenItems),
+    [chosenItems],
+  );
+
   const spreadPreview = useMemo(() => {
-    const hasSunday = totalDays >= 7 && chosenItems.length >= 6;
+    const hasSunday = totalDays >= 7 && expandedBlockCount >= 6;
     let studyDays = 0;
     let existingPendingToReplace = 0;
     for (let i = 0; i < totalDays; i += 1) {
@@ -196,11 +198,19 @@ export function PlanTargetSheet({
     }
     const targetDays = Math.max(1, studyDays);
     const capacity = targetDays * dailyTasks;
-    const overflowCount = Math.max(0, chosenItems.length - capacity);
-    const requiredDaily = Math.ceil(chosenItems.length / targetDays);
-    const requiredDays = Math.ceil(chosenItems.length / dailyTasks) + (chosenItems.length >= 6 ? Math.floor(Math.ceil(chosenItems.length / dailyTasks) / 6) : 0);
-    return { capacity, overflowCount, requiredDaily, requiredDays, existingPendingToReplace };
-  }, [totalDays, chosenItems.length, startDateIso, dailyTasks, cardsByDate]);
+    const overflowCount = Math.max(0, expandedBlockCount - capacity);
+    const requiredDaily = Math.ceil(expandedBlockCount / targetDays);
+    const baseStudyDays = Math.ceil(expandedBlockCount / dailyTasks);
+    const requiredDays =
+      baseStudyDays + (expandedBlockCount >= 6 ? Math.floor(baseStudyDays / 6) : 0);
+    return {
+      capacity,
+      overflowCount,
+      requiredDaily,
+      requiredDays,
+      existingPendingToReplace,
+    };
+  }, [totalDays, expandedBlockCount, startDateIso, dailyTasks, cardsByDate]);
 
   const toggleGroup = (items: SpreadTopicInput[]) => {
     triggerHaptic('selection');
@@ -342,6 +352,35 @@ export function PlanTargetSheet({
               </Pressable>
             </View>
 
+            {!isHer ? (
+              <View style={styles.inlineBtnRow}>
+                {HIS_EXAM_FILTERS.map((f) => {
+                  const sel = hisExamFilter === f.id;
+                  return (
+                    <Pressable
+                      key={f.id}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setHisExamFilter(f.id);
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.rectBtn,
+                        {
+                          borderColor: sel ? accentFill : t.hairline,
+                          backgroundColor: sel ? accentFill : t.bg,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.rectText, { color: sel ? t.onFill : t.fg }]}>
+                        {f.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
             {/* 2. Days & Pace */}
             <Text style={[styles.secLabel, { color: t.inkMuted }]}>2. START &amp; DAYS</Text>
             <View style={[styles.box, { backgroundColor: t.plane, borderColor: t.hairline }]}>
@@ -470,7 +509,25 @@ export function PlanTargetSheet({
                 <Text style={[styles.secLabel, { color: t.inkMuted }]}>
                   3. CHECK TOPICS TO INCLUDE
                 </Text>
-                {catalog.map((group) => (
+                {isHer ? (
+                  <NursingUnitAccordionPicker
+                    catalog={herCatalog}
+                    doneById={doneById}
+                    selectedIds={selectedIds}
+                    accentFill={accentFill}
+                    accentText={accentText}
+                    onToggleTopic={(id) =>
+                      setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }))
+                    }
+                    onToggleUnit={(ids, selectAll) =>
+                      setSelectedIds((prev) => {
+                        const next = { ...prev };
+                        for (const id of ids) next[id] = selectAll;
+                        return next;
+                      })
+                    }
+                  />
+                ) : catalog.map((group) => (
                   <View
                     key={group.groupKey}
                     style={[styles.groupBox, { borderColor: t.fg, backgroundColor: t.bg }]}
@@ -581,7 +638,7 @@ export function PlanTargetSheet({
               </View>
             ) : null}
             <Text style={[styles.summaryText, { color: t.inkMuted }]}>
-              {chosenItems.length} {chosenItems.length === 1 ? 'TOPIC' : 'TOPICS'} · {dailyTasks}
+              {chosenItems.length} {chosenItems.length === 1 ? 'TOPIC' : 'TOPICS'} ({expandedBlockCount} BLOCKS) · {dailyTasks}
               /DAY · {daysValid ? `${totalDays}D` : 'INVALID DAYS'} FROM {formatFriendlyDate(startDateIso).toUpperCase()}
             </Text>
             <Pressable

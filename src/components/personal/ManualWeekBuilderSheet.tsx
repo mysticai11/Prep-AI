@@ -13,15 +13,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, Plus, Search, X } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
+import {
+  buildHerSemesterCatalog,
+  buildHisSelfStudyCatalog,
+} from '../../core/catalog/personalCatalog';
+import type { TriExamId } from '../../core/onboarding/onboardingGuard';
 import { triggerHaptic } from '../../core/native/haptics';
 import { addDays } from '../../core/time/studyDate';
 import type { WeeklyCard } from '../../core/weekly/types';
 import {
-  getSem3ExamStakeBySubject,
-  SEM3_CLEAN_CHAPTERS,
-} from '../../seeds/nursing/sem3CleanChapters';
-import { isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
-import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
@@ -30,11 +34,15 @@ import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
-const HIS_FILTERS = ['All', 'Computers', 'English', 'GA & J&K UT'] as const;
-const HER_FILTERS = ['All', 'AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I'] as const;
+const HIS_FILTERS = ['All', 'Computers', 'English', 'GA & J&K UT', 'Quant & Maths'] as const;
+const HIS_EXAM_FILTERS: ReadonlyArray<{ id: 'ALL' | TriExamId; label: string }> = [
+  { id: 'ALL', label: 'ALL 4' },
+  { id: 'jkbank_ba', label: 'BA' },
+  { id: 'jkssb_ja', label: 'JA' },
+  { id: 'jkpsi', label: 'SI' },
+  { id: 'jkp_constable', label: 'CONST' },
+];
 const DURATION_CYCLE = [30, 45, 60, 90] as const;
-
-const ALLOWED_HIS_SUBJECTS = new Set(['Computers', 'English', 'GA & J&K UT']);
 
 function nextDuration(mins: number): number {
   const idx = DURATION_CYCLE.indexOf(mins as (typeof DURATION_CYCLE)[number]);
@@ -75,6 +83,7 @@ export function ManualWeekBuilderSheet({
   visible,
   weekStartIso,
   isHer,
+  nursingSemester = 3,
   accent,
   onClose,
   onSaved,
@@ -82,6 +91,7 @@ export function ManualWeekBuilderSheet({
   visible: boolean;
   weekStartIso: string;
   isHer?: boolean;
+  nursingSemester?: NursingSemesterNumber;
   accent: string;
   onClose: () => void;
   onSaved?: (summary: { dayCount: number; cardCount: number }) => void;
@@ -101,6 +111,7 @@ export function ManualWeekBuilderSheet({
   const [draftDays, setDraftDays] = useState<Record<string, WeeklyCard[]>>({});
   const [isDirty, setIsDirty] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>('All');
+  const [hisExamFilter, setHisExamFilter] = useState<'ALL' | TriExamId>('ALL');
   const [remainingOnly, setRemainingOnly] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -129,17 +140,27 @@ export function ManualWeekBuilderSheet({
 
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
-    const doneIds = new Set<string>();
     for (const ct of canonicalTopics) {
-      const solid = ct.mastery_status === 'SOLID';
-      map.set(ct.id, solid);
-      if (solid) doneIds.add(ct.id);
-    }
-    for (const ch of SEM3_CLEAN_CHAPTERS) {
-      if (isCleanOrAtomicTopicDone(ch.id, doneIds)) map.set(ch.id, true);
+      map.set(ct.id, ct.mastery_status === 'SOLID');
     }
     return map;
   }, [canonicalTopics]);
+
+  const herFilters = useMemo(
+    () =>
+      isHer
+        ? ['All', ...getNursingSemesterSeed(nursingSemester).courses.map((c) => c.shortLabel)]
+        : [],
+    [isHer, nursingSemester],
+  );
+
+  const herCatalog = useMemo(() => {
+    if (!isHer) return [];
+    const full = buildHerSemesterCatalog(nursingSemester, canonicalTopics);
+    return subjectFilter === 'All'
+      ? full
+      : full.filter((c) => c.subjectShort === subjectFilter);
+  }, [isHer, nursingSemester, canonicalTopics, subjectFilter]);
 
   const scheduledCountByTopicId = useMemo(() => {
     const counts = new Map<string, number>();
@@ -154,25 +175,19 @@ export function ManualWeekBuilderSheet({
   }, [draftDays]);
 
   const allPickerItems: PickerTopicItem[] = useMemo(() => {
-    if (isHer) {
-      return SEM3_CLEAN_CHAPTERS.map((ch) => ({
-        id: ch.id,
-        subject: ch.subjectShort,
-        title: ch.title,
-        meta: ch.unitLabel,
-        defaultMins: ch.defaultMins,
-        stakePill: getSem3ExamStakeBySubject(ch.subjectShort)?.stakePill,
-      }));
-    }
-    return TRI_EXAM_TOPICS.filter((tp) => ALLOWED_HIS_SUBJECTS.has(tp.subject)).map((tp) => ({
-      id: tp.id,
-      subject: tp.subject,
-      title: tp.title,
-      meta: tp.moduleLabel,
-      defaultMins: 45,
-      note: tp.beyondSyllabusNote,
-    }));
-  }, [isHer]);
+    if (isHer) return [];
+    return buildHisSelfStudyCatalog({ examFilter: hisExamFilter, canonicalTopics }).flatMap(
+      (grp) =>
+        grp.items.map((it) => ({
+          id: it.id,
+          subject: it.subject,
+          title: it.title,
+          meta: it.meta,
+          defaultMins: it.mins,
+          note: it.note,
+        })),
+    );
+  }, [isHer, hisExamFilter, canonicalTopics]);
 
   const filteredTopics = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -291,7 +306,7 @@ export function ManualWeekBuilderSheet({
   };
 
   const accentIcon = t.isDark ? (isHer ? t.nowText : t.actionText) : accent;
-  const subjectFilters = isHer ? HER_FILTERS : HIS_FILTERS;
+  const subjectFilters = isHer ? herFilters : HIS_FILTERS;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={handleRequestClose}>
@@ -612,28 +627,82 @@ export function ManualWeekBuilderSheet({
                 </Pressable>
               </View>
 
-              <View
-                style={[
-                  styles.searchBox,
-                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
-                ]}
-              >
-                <Search size={16} color={t.inkSecondary} />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Search topic or unit"
-                  placeholderTextColor={t.inkSecondary}
-                  returnKeyType="search"
-                  style={[styles.searchInput, { color: t.inkPrimary }]}
-                />
-                {query ? (
-                  <Pressable onPress={() => setQuery('')} accessibilityRole="button">
-                    <X size={16} color={t.inkSecondary} />
-                  </Pressable>
+                {!isHer ? (
+                  <View style={styles.filterRow}>
+                    {HIS_EXAM_FILTERS.map((f) => {
+                      const sel = hisExamFilter === f.id;
+                      return (
+                        <Pressable
+                          key={f.id}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setHisExamFilter(f.id);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: sel }}
+                          style={[
+                            styles.filterPill,
+                            {
+                              backgroundColor: sel ? accent : t.bgSurface,
+                              borderColor: sel ? accent : t.borderHairline,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.filterText, { color: sel ? t.onFill : t.inkPrimary }]}>
+                            {f.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 ) : null}
-              </View>
 
+                <View
+                  style={[
+                    styles.searchBox,
+                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                  ]}
+                >
+                  <Search size={16} color={t.inkSecondary} />
+                  <TextInput
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder="Search topic or unit"
+                    placeholderTextColor={t.inkSecondary}
+                    returnKeyType="search"
+                    style={[styles.searchInput, { color: t.inkPrimary }]}
+                  />
+                  {query ? (
+                    <Pressable onPress={() => setQuery('')} accessibilityRole="button">
+                      <X size={16} color={t.inkSecondary} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+              {isHer ? (
+                <NursingUnitAccordionPicker
+                  catalog={herCatalog}
+                  doneById={doneById}
+                  selectedIds={{}}
+                  mode="ADD"
+                  searchQuery={query}
+                  remainingOnly={remainingOnly}
+                  scheduledCountByTopicId={scheduledCountByTopicId}
+                  accentFill={accent}
+                  accentText={accentIcon}
+                  onToggleTopic={() => undefined}
+                  onToggleUnit={() => undefined}
+                  onTapItem={(_unit, item) =>
+                    addDraftCard({
+                      subject: item.subject,
+                      title: item.title,
+                      mins: item.mins,
+                      topicId: item.id,
+                      note: item.note,
+                    })
+                  }
+                />
+              ) : (
               <View
                 style={[
                   styles.paperCard,
@@ -707,6 +776,7 @@ export function ManualWeekBuilderSheet({
                   })
                 )}
               </View>
+              )}
             </View>
           </ScrollView>
 

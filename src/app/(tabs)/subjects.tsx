@@ -22,10 +22,13 @@ import { triggerHaptic } from '../../core/native/haptics';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import {
   buildNursingAtomicTopicId,
+  cleanNursingTopicTitle,
+  cleanNursingUnitTitle,
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../../seeds/nursing/incBscNursingCurriculum';
 import { TRI_EXAM_TOPICS, type TriExamSubject } from '../../seeds/triExam/triExamSeed';
+import { CustomTopicSheet, type CustomTopicEditTarget } from '../../components/personal/CustomTopicSheet';
 import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -87,6 +90,8 @@ export default function SyllabusScreen() {
   const [planVisible, setPlanVisible] = useState(false);
   const [planPreselectedIds, setPlanPreselectedIds] = useState<string[] | undefined>(undefined);
   const [planTitle, setPlanTitle] = useState<string | undefined>(undefined);
+  const [customSheetVisible, setCustomSheetVisible] = useState(false);
+  const [customEditTarget, setCustomEditTarget] = useState<CustomTopicEditTarget | null>(null);
 
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
@@ -153,21 +158,46 @@ export default function SyllabusScreen() {
                 idx + 1,
               );
               const done = Boolean(doneById.get(id));
-              return { id, text: text.trim(), done };
+              return { id, text: cleanNursingTopicTitle(text.trim()), done, isCustom: false, ct: undefined as typeof canonicalTopics[number] | undefined };
             });
+            // Merge custom topics belonging to this course + unit inline
+            const customForUnit = canonicalTopics.filter((ct) => {
+              if ((ct.is_custom ?? 0) !== 1) return false;
+              const matchesCourse =
+                ct.subject === course.shortLabel ||
+                (ct.course_guidance && ct.course_guidance.includes(course.courseCode));
+              if (!matchesCourse) return false;
+              const matchesSem =
+                ct.id.startsWith(`cust_her_s${nursingSemester}_`) ||
+                (!/^cust_her_s\d+_/.test(ct.id) &&
+                  (!ct.course_guidance || !/^SEM\s*\d+/i.test(ct.course_guidance) || new RegExp(`^SEM\\s*${nursingSemester}\\b`, 'i').test(ct.course_guidance)));
+              if (!matchesSem) return false;
+              const mUnit = /Unit\s+(\d+)/i.exec(ct.pyq_frequency_label ?? '');
+              return mUnit ? Number(mUnit[1]) === unit.unitNumber : false;
+            });
+            for (const ct of customForUnit) {
+              items.push({
+                id: ct.id,
+                text: ct.title,
+                done: Boolean(doneById.get(ct.id)),
+                isCustom: true,
+                ct,
+              });
+            }
             const unitDone = items.filter((i) => i.done).length;
             totalPoints += items.length;
             totalDone += unitDone;
 
+            const cleanUTitle = cleanNursingUnitTitle(unit.title);
             const q = searchQuery.trim().toLowerCase();
             const visibleItems = items.filter((i) => {
               if (herFilter === 'LEFT' && i.done) return false;
-              if (q && !i.text.toLowerCase().includes(q) && !unit.title.toLowerCase().includes(q)) return false;
+              if (q && !i.text.toLowerCase().includes(q) && !cleanUTitle.toLowerCase().includes(q)) return false;
               return true;
             });
             return {
               unitNumber: unit.unitNumber,
-              title: unit.title,
+              title: cleanUTitle,
               hours: unit.hours,
               done: unitDone,
               total: items.length,
@@ -302,19 +332,32 @@ export default function SyllabusScreen() {
                 : `${hisData?.totalDone ?? 0} / ${hisData?.totalCount ?? 0} TOPICS DONE · 4 EXAMS`}
             </Text>
           </View>
-          <Pressable
-            onPress={() => {
-              triggerHaptic('selection');
-              setPlanPreselectedIds(undefined);
-              setPlanTitle('MAKE A PLAN');
-              setPlanVisible(true);
-            }}
-            accessibilityRole="button"
-            style={[styles.makePlanBtn, { backgroundColor: accentFill }]}
-          >
-            <CalendarPlus size={14} color={t.onFill} strokeWidth={2.2} />
-            <Text style={[styles.makePlanText, { color: t.onFill }]}>MAKE PLAN</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setCustomEditTarget(null);
+                setCustomSheetVisible(true);
+              }}
+              accessibilityRole="button"
+              style={[styles.makePlanBtn, { backgroundColor: t.plane, borderWidth: 1.5, borderColor: t.fg }]}
+            >
+              <Text style={[styles.makePlanText, { color: t.fg }]}>+ TOPIC</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setPlanPreselectedIds(undefined);
+                setPlanTitle('MAKE A PLAN');
+                setPlanVisible(true);
+              }}
+              accessibilityRole="button"
+              style={[styles.makePlanBtn, { backgroundColor: accentFill }]}
+            >
+              <CalendarPlus size={14} color={t.onFill} strokeWidth={2.2} />
+              <Text style={[styles.makePlanText, { color: t.onFill }]}>MAKE PLAN</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
       <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
@@ -543,7 +586,22 @@ export default function SyllabusScreen() {
                           onPress={() => handleToggle(item.id, item.done)}
                         />
                         <Pressable
-                          onPress={() => handleToggle(item.id, item.done)}
+                          onPress={() => {
+                            if (item.isCustom && item.ct) {
+                              setCustomEditTarget({
+                                id: item.ct.id,
+                                subject: item.ct.subject,
+                                unitOrModuleLabel: item.ct.pyq_frequency_label ?? `Unit ${unit.unitNumber} · ${unit.title}`,
+                                title: item.ct.title,
+                                note: item.ct.trap_2026_note ?? undefined,
+                                mins: Math.round((item.ct.est_hours || 0.75) * 60),
+                                courseGuidance: item.ct.course_guidance,
+                              });
+                              setCustomSheetVisible(true);
+                              return;
+                            }
+                            handleToggle(item.id, item.done);
+                          }}
                           style={styles.pointBody}
                         >
                           <Text
@@ -556,6 +614,25 @@ export default function SyllabusScreen() {
                             ]}
                           >
                             {item.text}
+                          </Text>
+                          {item.isCustom ? (
+                            <Text style={[styles.unitMeta, { color: accentText }]}>
+                              CUSTOM · TAP TO EDIT
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            openPlanFor(
+                              [item.id],
+                              item.done ? `REVISE: ${item.text}` : `PLAN: ${item.text}`,
+                            )
+                          }
+                          accessibilityRole="button"
+                          style={[styles.planUnitBtn, { borderColor: t.hairline, marginRight: 6 }]}
+                        >
+                          <Text style={[styles.planUnitText, { color: accentText }]}>
+                            {item.done ? '+ REV' : '+ PLAN'}
                           </Text>
                         </Pressable>
                         <LocalInkSlash
@@ -676,7 +753,7 @@ export default function SyllabusScreen() {
                               {tp.beyondSyllabusNote}
                             </Text>
                           </View>
-                          {sub.canPlan ? (
+                          {sub.canPlan || tp.mathsHeroStatus === 'BEYOND_MH' ? (
                             <Pressable
                               onPress={() =>
                                 openPlanFor(
@@ -714,6 +791,17 @@ export default function SyllabusScreen() {
         onClose={() => setPlanVisible(false)}
         onBuilt={({ dayCount, cardCount }) => {
           showToastWithUndo(`Plan built: ${cardCount} tasks across ${dayCount} days`);
+        }}
+      />
+
+      <CustomTopicSheet
+        visible={customSheetVisible}
+        isHer={isHer}
+        nursingSemester={nursingSemester}
+        editTarget={customEditTarget}
+        onClose={() => {
+          setCustomSheetVisible(false);
+          setCustomEditTarget(null);
         }}
       />
     </SafeAreaView>

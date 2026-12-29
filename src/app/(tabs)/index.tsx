@@ -30,6 +30,8 @@ import { ManualDayBuilderSheet } from '../../components/personal/ManualDayBuilde
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
 import { PlanTargetSheet } from '../../components/personal/PlanTargetSheet';
 import { ReasoningTopicPickerSheet } from '../../components/personal/ReasoningTopicPickerSheet';
+import { MathsHeroTopicSheet } from '../../components/personal/MathsHeroTopicSheet';
+import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -107,6 +109,7 @@ export default function TodayScreen() {
   const [planVisible, setPlanVisible] = useState(false);
   const [actionCard, setActionCard] = useState<WeeklyCard | null>(null);
   const [mathsEditVisible, setMathsEditVisible] = useState(false);
+  const [mathsTopicsVisible, setMathsTopicsVisible] = useState(false);
   const [mathsClassDraft, setMathsClassDraft] = useState('');
   const [carryDismissedDate, setCarryDismissedDate] = useState<string | null>(null);
 
@@ -215,7 +218,23 @@ export default function TodayScreen() {
     });
   }, [todayIso, mathsHero.history, reasoning.history, cardsByDate, studyBlocks, activeWorkspaceId]);
 
-  // Her upcoming active Class Test countdown pill (skips past tests so older tests never hide newer ones)
+  const nursingSemester = (profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
+  const mathsCoveredProgress = useMemo(() => {
+    if (isHer) return { done: 0, total: 0 };
+    const covered = TRI_EXAM_TOPICS.filter(
+      (tp) => tp.subject === 'Quant & Maths' && tp.mathsHeroStatus === 'COVERED',
+    );
+    const doneIds = new Set(
+      canonicalTopics.filter((ct) => ct.mastery_status === 'SOLID').map((ct) => ct.id),
+    );
+    return {
+      done: covered.filter((tp) => doneIds.has(tp.id)).length,
+      total: covered.length,
+    };
+  }, [isHer, canonicalTopics]);
+
+  // Her upcoming active Class Test countdown pill (filtered by active semester)
   const nextMilestone = useMemo(() => {
     if (!isHer) return null;
     const upcoming = examMilestones
@@ -223,6 +242,7 @@ export default function TodayScreen() {
         (m) =>
           m.workspace_id === activeWorkspaceId &&
           m.status === 'ACTIVE' &&
+          (m.semester ?? 3) === nursingSemester &&
           m.exam_date >= todayIso,
       )
       .sort((a, b) => a.exam_date.localeCompare(b.exam_date));
@@ -720,20 +740,35 @@ export default function TodayScreen() {
                       >
                         Maths Hero
                       </Text>
-                      <Pressable
-                        onPress={() => {
-                          setMathsClassDraft(String(mathsHero.classesDone));
-                          setMathsEditVisible(true);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel="Set Maths Hero class number"
-                        hitSlop={6}
-                      >
-                        <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
-                          Class {mathsHero.classesDone}
-                          {mathsLoggedTodayCount > 1 ? ` · ${mathsLoggedTodayCount} today` : ''} · Edit
-                        </Text>
-                      </Pressable>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <Pressable
+                          onPress={() => {
+                            setMathsClassDraft(String(mathsHero.classesDone));
+                            setMathsEditVisible(true);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Set Maths Hero class number"
+                          hitSlop={6}
+                        >
+                          <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
+                            Class {mathsHero.classesDone}
+                            {mathsLoggedTodayCount > 1 ? ` · ${mathsLoggedTodayCount} today` : ''} · Edit
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setMathsTopicsVisible(true);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Open Maths Hero covered chapters checklist"
+                          hitSlop={6}
+                        >
+                          <Text style={[styles.rowMeta, { color: accentText }]}>
+                            Topics ({mathsCoveredProgress.done}/{mathsCoveredProgress.total})
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
                     {mathsLoggedTodayCount > 0 ? (
                       <Pressable
@@ -872,6 +907,11 @@ export default function TodayScreen() {
                         {card.subject} · {card.mins}m
                         {isSkipped ? ' · Skipped' : ''}
                       </Text>
+                      {card.note?.trim() ? (
+                        <Text style={[styles.cardNoteLine, { color: t.inkMuted }]}>
+                          {card.note.trim()}
+                        </Text>
+                      ) : null}
                     </Pressable>
                     <ChevronRight size={16} color={t.inkSecondary} strokeWidth={1.6} />
                     <LocalInkSlash
@@ -974,6 +1014,7 @@ export default function TodayScreen() {
         card={actionCard}
         accent={accentFill}
         isHer={isHer}
+        nursingSemester={nursingSemester}
         onSetState={handleCardSetState}
         onSaveEdit={(card, patch) => {
           updateCard(todayIso, card.id, patch);
@@ -1016,6 +1057,7 @@ export default function TodayScreen() {
         visible={addVisible}
         dateIso={todayIso}
         isHer={isHer}
+        nursingSemester={nursingSemester}
         accent={accentFill}
         onClose={() => setAddVisible(false)}
       />
@@ -1045,6 +1087,13 @@ export default function TodayScreen() {
           onClose={() => setPickerVisible(false)}
         />
       )}
+
+      {!isHer ? (
+        <MathsHeroTopicSheet
+          visible={mathsTopicsVisible}
+          onClose={() => setMathsTopicsVisible(false)}
+        />
+      ) : null}
 
       {/* Maths Hero direct class-number setter */}
       <Modal
@@ -1313,6 +1362,7 @@ const styles = StyleSheet.create({
   },
   rowBody: { flex: 1, gap: 2 },
   rowTitle: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 },
+  cardNoteLine: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16, marginTop: 2 },
   rowMeta: {
     fontFamily: FONTS.medium,
     fontSize: 12,

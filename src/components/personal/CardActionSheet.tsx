@@ -25,10 +25,11 @@ import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import type { WeeklyCard, WeeklyCardState } from '../../core/weekly/types';
+import { getNursingCourseStake } from '../../seeds/nursing/nursingIdBridge';
 import {
-  getSem3ExamStakeBySubject,
-} from '../../seeds/nursing/sem3CleanChapters';
-import { findCleanChapterForAtomicId } from '../../seeds/nursing/nursingIdBridge';
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
@@ -36,8 +37,7 @@ import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 const MIN_PRESETS = [30, 45, 60, 90] as const;
-const HIS_SUBJECT_CHIPS = ['Computers', 'English', 'GA & J&K UT', 'Revision', 'General'] as const;
-const HER_SUBJECT_CHIPS = ['AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I', 'General'] as const;
+const HIS_SUBJECT_CHIPS = ['Computers', 'English', 'GA & J&K UT', 'Quant & Maths', 'Revision', 'General'] as const;
 
 const TRI_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
 
@@ -45,6 +45,7 @@ export function CardActionSheet({
   card,
   accent,
   isHer,
+  nursingSemester = 3,
   onSetState,
   onSaveEdit,
   onRemove,
@@ -55,6 +56,7 @@ export function CardActionSheet({
   card: WeeklyCard | null;
   accent: string;
   isHer?: boolean;
+  nursingSemester?: NursingSemesterNumber;
   onSetState: (card: WeeklyCard, state: WeeklyCardState) => void;
   onSaveEdit: (
     card: WeeklyCard,
@@ -91,10 +93,9 @@ export function CardActionSheet({
   const contextInfo = useMemo(() => {
     if (!card) return { label: '', text: '', stakePill: null as string | null };
     if (isHer) {
-      const ch = card.topicId ? findCleanChapterForAtomicId(card.topicId) : null;
-      const stake = getSem3ExamStakeBySubject(ch?.subjectShort ?? card.subject);
+      const stake = getNursingCourseStake(nursingSemester, card.subject);
       return {
-        label: ch ? ch.unitLabel : stake ? stake.subjectName : 'Notes',
+        label: stake ? stake.subjectName : 'Unit / Focus',
         text: card.note?.trim() || stake?.stakeDetail || '',
         stakePill: stake?.stakePill ?? null,
       };
@@ -105,13 +106,21 @@ export function CardActionSheet({
       text: card.note?.trim() || seed?.beyondSyllabusNote || '',
       stakePill: null,
     };
-  }, [card, isHer]);
+  }, [card, isHer, nursingSemester]);
+
+  const herSubjectChips = useMemo(
+    () =>
+      isHer
+        ? [...getNursingSemesterSeed(nursingSemester).courses.map((c) => c.shortLabel), 'General']
+        : [],
+    [isHer, nursingSemester],
+  );
 
   if (!card) return null;
   const isDone = card.state === 'DONE';
   const isStudied = card.state === 'STUDIED';
   const isSkipped = card.state === 'SKIPPED';
-  const subjectChips = isHer ? HER_SUBJECT_CHIPS : HIS_SUBJECT_CHIPS;
+  const subjectChips = isHer ? herSubjectChips : HIS_SUBJECT_CHIPS;
   const accentTextColor = t.isDark ? (isHer ? t.nowText : t.actionText) : accent;
 
   const isEditDirty =

@@ -210,13 +210,19 @@ export default function PlanScreen() {
 
   const [showArchivedTests, setShowArchivedTests] = useState(false);
 
+  const nursingSemester = (profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
   const allHerTests = useMemo(() => {
     if (!isHer) return [];
     const doneIds = new Set(
       canonicalTopics.filter((ct) => ct.mastery_status === 'SOLID').map((ct) => ct.id),
     );
     return examMilestones
-      .filter((m) => m.workspace_id === activeWorkspaceId)
+      .filter(
+        (m) =>
+          m.workspace_id === activeWorkspaceId &&
+          (m.semester ?? 3) === nursingSemester,
+      )
       .sort((a, b) => a.exam_date.localeCompare(b.exam_date))
       .map((m) => {
         let ids: string[] = [];
@@ -566,7 +572,7 @@ export default function PlanScreen() {
               </Text>
               <Text style={[styles.emptySub, { color: t.inkSecondary }]}>
                 {isHer
-                  ? 'Add chapters from Sem 3 Syllabus or create a custom task.'
+                  ? `Add subtopics from Sem ${nursingSemester} Syllabus or create a custom task.`
                   : 'Add self-study cards or import a weekly JSON plan.'}
               </Text>
             </View>
@@ -603,6 +609,11 @@ export default function PlanScreen() {
                     >
                       {card.title}
                     </Text>
+                    {card.note?.trim() ? (
+                      <Text style={{ fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16, color: t.inkMuted, marginTop: 2 }}>
+                        {card.note.trim()}
+                      </Text>
+                    ) : null}
                     <View style={styles.metaLine}>
                       <View style={[styles.subjectPill, { backgroundColor: t.bgSubtle }]}>
                         <Text style={[styles.subjectPillText, { color: t.inkSecondary }]}>
@@ -782,6 +793,7 @@ export default function PlanScreen() {
         card={actionCard}
         accent={accentFill}
         isHer={isHer}
+        nursingSemester={nursingSemester}
         onSetState={handleCardSetState}
         onSaveEdit={(card, patch) => {
           updateCard(selectedDateIso, card.id, patch);
@@ -835,6 +847,7 @@ export default function PlanScreen() {
         visible={builderVisible}
         dateIso={selectedDateIso}
         isHer={isHer}
+        nursingSemester={nursingSemester}
         accent={accentFill}
         onClose={() => setBuilderVisible(false)}
         onAdded={(count) =>
@@ -846,6 +859,7 @@ export default function PlanScreen() {
         visible={weekBuilderVisible}
         weekStartIso={weekStartIso}
         isHer={isHer}
+        nursingSemester={nursingSemester}
         accent={accentFill}
         onClose={() => setWeekBuilderVisible(false)}
         onSaved={({ dayCount, cardCount }) => {
@@ -874,6 +888,7 @@ export default function PlanScreen() {
       <WeeklyImportSheet
         visible={importVisible}
         isHer={isHer}
+        nursingSemester={nursingSemester}
         selectedWeekMondayIso={weekStartIso}
         accent={accentFill}
         onClose={() => setImportVisible(false)}

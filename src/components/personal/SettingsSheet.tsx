@@ -329,6 +329,42 @@ export function SettingsSheet({
             <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
               {isHer ? (
                 <View style={styles.dateItemWrap}>
+                  <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+                    <Text style={[styles.inputLabel, { color: t.inkSecondary, marginBottom: 6 }]}>
+                      B.Sc. Nursing semester
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ flexDirection: 'row', gap: 6 }}
+                    >
+                      {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((sem) => {
+                        const sel = (profile?.nursingSemester ?? 3) === sem;
+                        return (
+                          <Pressable
+                            key={sem}
+                            onPress={() => {
+                              triggerHaptic('selection');
+                              updatePersonalScheduleConfig({ nursingSemester: sem });
+                            }}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: sel }}
+                            style={[
+                              styles.themePill,
+                              {
+                                borderColor: sel ? accent : t.borderHairline,
+                                backgroundColor: sel ? accent : t.bgPaper,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.themeText, { color: sel ? t.onFill : t.inkPrimary }]}>
+                              Sem {sem}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
                   <Pressable
                     onPress={() =>
                       setEditingDateId(editingDateId === 'sem_exam' ? null : 'sem_exam')
@@ -337,7 +373,9 @@ export function SettingsSheet({
                     style={styles.groupRow}
                   >
                     <Calendar size={18} color={t.inkSecondary} strokeWidth={1.8} />
-                    <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Sem 3 exam date</Text>
+                    <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>
+                      Sem {profile?.nursingSemester ?? 3} exam date
+                    </Text>
                     <Text style={[styles.rowRightMeta, { color: accentText }]}>
                       {profile?.semesterExamDate
                         ? formatFriendlyDate(profile.semesterExamDate)
