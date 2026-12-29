@@ -10,11 +10,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, Mail, Plus, Search, Trash2, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
-import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
+import { MangaFrame, MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
 import {
   isNursingWorkspaceProfile,
@@ -39,8 +39,18 @@ function extractTag(appliedSummary: string | null | undefined): string | null {
   return null;
 }
 
+function formatDateCell(iso: string): { day: string; mon: string } {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d, 12, 0, 0);
+  return {
+    day: String(d),
+    mon: dt.toLocaleDateString('en-US', { month: 'short' }).toUpperCase(),
+  };
+}
+
 export default function NotesScreen() {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const dailyNotes = useExamStore((s) => s.dailyNotes);
@@ -182,9 +192,14 @@ export default function NotesScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
       <View style={[styles.header, { borderBottomColor: t.fg }]}>
-        <Text style={[styles.pageTitle, { color: t.fg }]}>NOTES</Text>
+        <View style={styles.flex}>
+          <Text style={[styles.pageTitle, { color: t.fg }]}>NOTES</Text>
+          <Text style={[styles.headerSub, { color: t.inkMuted }]}>
+            {wsNotes.length} {wsNotes.length === 1 ? 'ENTRY' : 'ENTRIES'} · OFFLINE JOURNAL
+          </Text>
+        </View>
         <Pressable
           onPress={openNewNote}
           accessibilityRole="button"
@@ -195,54 +210,59 @@ export default function NotesScreen() {
           <Text style={[styles.newBtnText, { color: t.onFill }]}>NEW NOTE</Text>
         </Pressable>
       </View>
-      <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.16} />
+      <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
         {isHer ? (
-          <Pressable
-            onPress={() => {
-              triggerHaptic('selection');
-              setEnvelopeOpen(true);
-            }}
-            accessibilityRole="button"
-            style={[
-              styles.envelopeCard,
-              { backgroundColor: t.accentSoft, borderColor: t.borderHairline },
-            ]}
-          >
-            <Mail size={20} color={accentText} strokeWidth={1.8} />
-            <View style={styles.envelopeBody}>
-              <Text style={[styles.envelopeTitle, { color: t.inkPrimary }]}>
-                A note for you
-              </Text>
-              <Text style={[styles.envelopeSub, { color: t.inkSecondary }]}>
-                Open today&apos;s note slip anytime
-              </Text>
-            </View>
-            <MangaHankoStamp size={22} color={t.isDark ? t.nowText : t.nowFill} />
-            <ChevronRight size={16} color={accentText} />
-          </Pressable>
+          <MangaFrame borderColor={t.nowFill} tickColor={t.nowFill} style={{ backgroundColor: t.accentSoft }}>
+            <MangaHalftoneBand color={t.nowFill} height={6} rows={2} opacity={0.2} />
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setEnvelopeOpen(true);
+              }}
+              accessibilityRole="button"
+              style={styles.envelopeCard}
+            >
+              <Mail size={20} color={accentText} strokeWidth={2} />
+              <View style={styles.envelopeBody}>
+                <Text style={[styles.envelopeTitle, { color: t.fg }]}>
+                  A NOTE FOR YOU
+                </Text>
+                <Text style={[styles.envelopeSub, { color: t.inkMuted }]}>
+                  Open today&apos;s note slip anytime
+                </Text>
+              </View>
+              <MangaHankoStamp size={24} color={t.isDark ? t.nowText : t.nowFill} />
+              <ChevronRight size={18} color={accentText} strokeWidth={2.2} />
+            </Pressable>
+          </MangaFrame>
         ) : null}
 
-        {/* Compact Search */}
+        {/* Crisp 1.5dp Search Bar matching Syllabus */}
         <View
           style={[
             styles.searchBox,
-            { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+            { backgroundColor: t.bg, borderColor: t.fg },
           ]}
         >
-          <Search size={15} color={t.inkSecondary} />
+          <Search size={16} color={t.inkMuted} strokeWidth={2} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search notes or subject"
-            placeholderTextColor={t.inkSecondary}
+            placeholder="Search notes or subject..."
+            placeholderTextColor={t.inkMuted}
             returnKeyType="search"
-            style={[styles.searchInput, { color: t.inkPrimary }]}
+            style={[styles.searchInput, { color: t.fg }]}
           />
           {query ? (
-            <Pressable onPress={() => setQuery('')} accessibilityRole="button">
-              <X size={15} color={t.inkSecondary} />
+            <Pressable
+              onPress={() => setQuery('')}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              style={styles.clearBtn}
+            >
+              <X size={16} color={t.fg} strokeWidth={2} />
             </Pressable>
           ) : null}
         </View>
@@ -251,13 +271,13 @@ export default function NotesScreen() {
           <View
             style={[
               styles.emptyCard,
-              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+              { backgroundColor: t.plane, borderColor: t.fg },
             ]}
           >
-            <Text style={[styles.emptyTitle, { color: t.inkPrimary }]}>
-              {query.trim() ? 'No matching notes' : 'No notes yet'}
+            <Text style={[styles.emptyTitle, { color: t.fg }]}>
+              {query.trim() ? 'NO MATCHING NOTES' : 'NO NOTES YET'}
             </Text>
-            <Text style={[styles.emptySub, { color: t.inkSecondary }]}>
+            <Text style={[styles.emptySub, { color: t.inkMuted }]}>
               {query.trim()
                 ? 'Try a different search word.'
                 : 'Keep quick study notes, weak areas, or revision reminders here.'}
@@ -267,7 +287,7 @@ export default function NotesScreen() {
           <View
             style={[
               styles.listCard,
-              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+              { backgroundColor: t.bg, borderColor: t.fg },
             ]}
           >
             {wsNotes.map((note, idx) => {
@@ -278,6 +298,7 @@ export default function NotesScreen() {
               const titleLine = lines[0] ?? 'Untitled note';
               const preview = lines.slice(1).join(' ');
               const tag = extractTag(note.applied_summary);
+              const dc = formatDateCell(note.date_iso);
               return (
                 <Pressable
                   key={note.id}
@@ -285,37 +306,33 @@ export default function NotesScreen() {
                   accessibilityRole="button"
                   style={[
                     styles.noteRow,
-                    idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
+                    idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
                   ]}
                 >
+                  <View style={[styles.dateCol, { borderRightColor: t.hairline }]}>
+                    <Text style={[styles.dateColDay, { color: t.fg }]}>{dc.day}</Text>
+                    <Text style={[styles.dateColMon, { color: t.inkMuted }]}>{dc.mon}</Text>
+                  </View>
                   <View style={styles.noteTextCol}>
-                    <Text style={[styles.noteTitle, { color: t.inkPrimary }]} numberOfLines={1}>
+                    <Text style={[styles.noteTitle, { color: t.fg }]}>
                       {titleLine}
                     </Text>
                     {preview ? (
-                      <Text style={[styles.notePreview, { color: t.inkSecondary }]} numberOfLines={2}>
+                      <Text style={[styles.notePreview, { color: t.inkMuted }]} numberOfLines={2}>
                         {preview}
                       </Text>
                     ) : null}
-                    <View style={styles.noteMetaRow}>
-                      <Text style={[styles.noteDate, { color: t.inkSecondary }]}>
-                        {formatCalendarDayLabel(note.date_iso)}
-                      </Text>
-                      {tag ? (
-                        <View style={[styles.tagPill, { backgroundColor: t.bgSubtle }]}>
-                          <Text style={[styles.tagPillText, { color: accentText }]}>{tag}</Text>
+                    {tag ? (
+                      <View style={styles.noteMetaRow}>
+                        <View style={[styles.tagStamp, { borderColor: t.hairline }]}>
+                          <Text style={[styles.tagStampText, { color: accentText }]}>
+                            {tag.toUpperCase()}
+                          </Text>
                         </View>
-                      ) : null}
-                    </View>
+                      </View>
+                    ) : null}
                   </View>
-                  <Pressable
-                    onPress={() => handleDelete(note.id)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Delete note"
-                    style={styles.delBtn}
-                  >
-                    <Trash2 size={16} color={t.inkSecondary} strokeWidth={1.8} />
-                  </Pressable>
+                  <ChevronRight size={16} color={t.inkMuted} strokeWidth={1.8} />
                 </Pressable>
               );
             })}
@@ -323,29 +340,61 @@ export default function NotesScreen() {
         )}
       </ScrollView>
 
-      {/* Calm Paper Note Editor Modal */}
+      {/* Swiss-Manga Note Editor Modal (top-right SAVE + Delete, keyboard-safe) */}
       <Modal
         visible={editorVisible}
         animationType="slide"
         onRequestClose={handleCloseEditor}
       >
-        <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+        <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
           <KeyboardAvoidingView
             style={styles.flex}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
-            <View style={[styles.modalHeader, { borderBottomColor: t.borderHairline }]}>
-              <Text style={[styles.modalTitle, { color: t.inkPrimary }]}>
-                {editingNoteId ? 'Edit note' : 'New note'}
-              </Text>
+            <View style={[styles.modalHeader, { borderBottomColor: t.fg }]}>
               <Pressable
                 onPress={handleCloseEditor}
                 accessibilityRole="button"
+                accessibilityLabel="Close note editor"
                 style={styles.closeBtn}
               >
-                <X size={20} color={t.inkSecondary} strokeWidth={2} />
+                <X size={22} color={t.fg} strokeWidth={2.2} />
               </Pressable>
+              <Text style={[styles.modalTitle, { color: t.fg }]}>
+                {editingNoteId ? 'EDIT NOTE' : 'NEW NOTE'}
+              </Text>
+              <View style={styles.modalHeaderRight}>
+                {editingNoteId ? (
+                  <Pressable
+                    onPress={() => handleDelete(editingNoteId)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete note"
+                    style={styles.closeBtn}
+                  >
+                    <Trash2 size={20} color={t.nowText} strokeWidth={2} />
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={handleSave}
+                  disabled={!noteBody.trim()}
+                  accessibilityRole="button"
+                  style={[
+                    styles.headerSaveBtn,
+                    { backgroundColor: noteBody.trim() ? accentFill : t.bgSubtle },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.headerSaveText,
+                      { color: noteBody.trim() ? t.onFill : t.inkMuted },
+                    ]}
+                  >
+                    SAVE
+                  </Text>
+                </Pressable>
+              </View>
             </View>
+            <MangaHalftoneBand color={accentFill} height={6} rows={2} opacity={0.16} />
 
             <View style={styles.tagBarWrap}>
               <ScrollView
@@ -367,18 +416,18 @@ export default function NotesScreen() {
                       style={[
                         styles.editorTagPill,
                         {
-                          backgroundColor: sel ? accentFill : t.bgSurface,
-                          borderColor: sel ? accentFill : t.borderHairline,
+                          backgroundColor: sel ? accentFill : t.plane,
+                          borderColor: sel ? accentFill : t.fg,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.editorTagText,
-                          { color: sel ? t.onFill : t.inkPrimary },
+                          { color: sel ? t.onFill : t.fg },
                         ]}
                       >
-                        {tagName}
+                        {tagName.toUpperCase()}
                       </Text>
                     </Pressable>
                   );
@@ -386,44 +435,24 @@ export default function NotesScreen() {
               </ScrollView>
             </View>
 
-            <View style={styles.editorWrap}>
+            <View style={[styles.editorWrap, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <TextInput
                 value={noteBody}
                 onChangeText={setNoteBody}
                 multiline
                 autoFocus
                 placeholder="Write a note..."
-                placeholderTextColor={t.inkSecondary}
+                placeholderTextColor={t.inkMuted}
                 textAlignVertical="top"
                 style={[
                   styles.editorInput,
                   {
-                    backgroundColor: t.bgSurface,
-                    borderColor: t.borderHairline,
-                    color: t.inkPrimary,
+                    backgroundColor: t.plane,
+                    borderColor: t.fg,
+                    color: t.fg,
                   },
                 ]}
               />
-            </View>
-            <View style={[styles.footer, { borderTopColor: t.borderHairline }]}>
-              <Pressable
-                onPress={handleSave}
-                disabled={!noteBody.trim()}
-                accessibilityRole="button"
-                style={[
-                  styles.saveBtn,
-                  { backgroundColor: noteBody.trim() ? accentFill : t.bgSubtle },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.saveBtnText,
-                    { color: noteBody.trim() ? t.onFill : t.inkSecondary },
-                  ]}
-                >
-                  Save note
-                </Text>
-              </Pressable>
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>
@@ -453,7 +482,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 2,
     gap: 10,
   },
-  pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 34, letterSpacing: 0.6 },
+  pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 33, letterSpacing: 0.6 },
+  headerSub: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 0.6,
+    fontVariant: ['tabular-nums'],
+    marginTop: 1,
+  },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -462,94 +498,114 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   newBtnText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
-  content: { paddingHorizontal: GRID.outerMargin, paddingTop: 4, paddingBottom: 32, gap: 12 },
+  content: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 32, gap: 14 },
   envelopeCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
   },
   envelopeBody: { flex: 1, gap: 2 },
-  envelopeTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
+  envelopeTitle: { fontFamily: FONTS.condensed, fontSize: 19, letterSpacing: 0.6 },
   envelopeSub: { fontFamily: FONTS.regular, fontSize: 12 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 44,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
-  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 14 },
+  searchInput: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
+  clearBtn: { width: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   emptyCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     padding: 20,
     gap: 4,
   },
-  emptyTitle: { fontFamily: FONTS.medium, fontSize: 15 },
+  emptyTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.5 },
   emptySub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
   listCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
   noteRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingRight: 12,
     paddingVertical: 12,
-    gap: 8,
+    gap: 10,
+    minHeight: 64,
+  },
+  dateCol: {
+    width: 56,
+    paddingRight: 8,
+    paddingLeft: 4,
+    borderRightWidth: 1.5,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+    gap: 1,
+  },
+  dateColDay: {
+    fontFamily: FONTS.condensed,
+    fontSize: 22,
+    lineHeight: 24,
+    fontVariant: ['tabular-nums'],
+  },
+  dateColMon: {
+    fontFamily: FONTS.bold,
+    fontSize: 9,
+    letterSpacing: 0.6,
   },
   noteTextCol: { flex: 1, gap: 3 },
-  noteTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
+  noteTitle: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 },
   notePreview: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
-  noteMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
-  noteDate: { fontFamily: FONTS.regular, fontSize: 11, fontVariant: ['tabular-nums'] },
-  tagPill: { borderRadius: RADIUS.pill, paddingHorizontal: 8, paddingVertical: 1 },
-  tagPillText: { fontFamily: FONTS.semibold, fontSize: 10 },
-  delBtn: { width: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  noteMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  tagStamp: { borderWidth: 1, borderRadius: RADIUS.none, paddingHorizontal: 6, paddingVertical: 1 },
+  tagStampText: { fontFamily: FONTS.bold, fontSize: 9, letterSpacing: 0.5 },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: GRID.outerMargin,
+    paddingHorizontal: 10,
     minHeight: 56,
-    borderBottomWidth: 1,
+    borderBottomWidth: 2,
+    gap: 8,
   },
-  modalTitle: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
-  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  tagBarWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12 },
-  tagRow: { flexDirection: 'row', gap: 6 },
-  editorTagPill: {
-    minHeight: 32,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+  modalTitle: { flex: 1, fontFamily: FONTS.condensed, fontSize: 24, letterSpacing: 0.6 },
+  modalHeaderRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  closeBtn: { width: GRID.touchMin, minHeight: GRID.touchMin, alignItems: 'center', justifyContent: 'center' },
+  headerSaveBtn: {
+    minHeight: 40,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editorTagText: { fontFamily: FONTS.medium, fontSize: 12 },
+  headerSaveText: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.8 },
+  tagBarWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12 },
+  tagRow: { flexDirection: 'row', gap: 6 },
+  editorTagPill: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.control,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorTagText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
   editorWrap: { flex: 1, padding: GRID.outerMargin },
   editorInput: {
     flex: 1,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     padding: 14,
     fontFamily: FONTS.regular,
     fontSize: 16,
     lineHeight: 24,
   },
-  footer: { paddingHorizontal: GRID.outerMargin, paddingVertical: 12, borderTopWidth: 1 },
-  saveBtn: {
-    minHeight: 48,
-    borderRadius: RADIUS.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
 });

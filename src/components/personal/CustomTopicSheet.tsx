@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Trash2, X } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
@@ -63,6 +63,7 @@ export function CustomTopicSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const saveInlineCustomTopic = useExamStore((s) => s.saveInlineCustomTopic);
   const deleteInlineCustomTopic = useExamStore((s) => s.deleteInlineCustomTopic);
 
@@ -82,6 +83,7 @@ export function CustomTopicSheet({
   const [note, setNote] = useState('');
   const [mins, setMins] = useState<number>(45);
   const [examTags, setExamTags] = useState<Record<string, boolean>>({});
+  const [customUnitOpen, setCustomUnitOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -106,6 +108,7 @@ export function CustomTopicSheet({
       setNote('');
       setMins(45);
       setExamTags({});
+      setCustomUnitOpen(false);
     }
   }, [visible, editTarget, defaultSubject, defaultUnit, subjectOptions, isHer]);
 
@@ -170,8 +173,26 @@ export function CustomTopicSheet({
     );
   };
 
+  const isDirty = editTarget
+    ? title.trim() !== editTarget.title ||
+      note.trim() !== (editTarget.note ?? '').trim() ||
+      unitLabel.trim() !== editTarget.unitOrModuleLabel ||
+      mins !== (editTarget.mins || 45)
+    : title.trim().length > 0 || note.trim().length > 0;
+
+  const handleRequestClose = () => {
+    if (isDirty) {
+      showKuonAlert('Discard topic?', 'Unsaved changes will be lost.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onClose },
+      ]);
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={handleRequestClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
         <KeyboardAvoidingView
           style={styles.flex}
@@ -182,12 +203,12 @@ export function CustomTopicSheet({
               {editTarget ? 'EDIT CUSTOM TOPIC' : 'ADD CUSTOM TOPIC'}
             </Text>
             <Pressable
-              onPress={onClose}
+              onPress={handleRequestClose}
               accessibilityRole="button"
               accessibilityLabel="Close custom topic sheet"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.fg} strokeWidth={2.2} />
+              <X size={22} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
           <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
@@ -197,7 +218,18 @@ export function CustomTopicSheet({
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={[styles.label, { color: t.inkMuted }]}>SUBJECT</Text>
+            <Text style={[styles.label, { color: t.inkMuted }]}>1. TOPIC TITLE</Text>
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              autoFocus={!editTarget}
+              placeholder="e.g. Extra PYQ Trap or College Lecture"
+              placeholderTextColor={t.inkMuted}
+              returnKeyType="next"
+              style={[styles.input, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
+            />
+
+            <Text style={[styles.label, { color: t.inkMuted }]}>2. SUBJECT</Text>
             <View style={styles.chipRow}>
               {subjectOptions.map((sub) => {
                 const sel = subject === sub;
@@ -227,74 +259,57 @@ export function CustomTopicSheet({
             </View>
 
             <Text style={[styles.label, { color: t.inkMuted }]}>
-              {isHer ? 'UNIT' : 'MODULE'}
+              3. {isHer ? 'UNIT' : 'MODULE'}
             </Text>
-            <TextInput
-              value={unitLabel}
-              onChangeText={setUnitLabel}
-              placeholder={quickUnits[0] ?? (isHer ? 'e.g. Unit 3 · Shock & Pain' : 'e.g. Grammar')}
-              placeholderTextColor={t.inkMuted}
-              returnKeyType="next"
-              style={[styles.input, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
-            />
-            {quickUnits.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.quickUnitsRow}
+            <View style={styles.chipRow}>
+              {quickUnits.map((u) => {
+                const sel = unitLabel === u;
+                return (
+                  <Pressable
+                    key={u}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setUnitLabel(u);
+                      setCustomUnitOpen(false);
+                    }}
+                    style={[
+                      styles.smallChip,
+                      {
+                        borderColor: sel ? accentFill : t.hairline,
+                        backgroundColor: sel ? t.accentSoft : t.plane,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.smallChipText, { color: sel ? accentText : t.fg }]}>
+                      {u}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <Pressable
+                onPress={() => setCustomUnitOpen((v) => !v)}
+                style={[
+                  styles.smallChip,
+                  { borderColor: t.fg, backgroundColor: customUnitOpen ? t.accentSoft : t.plane },
+                ]}
               >
-                {quickUnits.map((u) => {
-                  const sel = unitLabel === u;
-                  return (
-                    <Pressable
-                      key={u}
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        setUnitLabel(u);
-                      }}
-                      style={[
-                        styles.smallChip,
-                        {
-                          borderColor: sel ? accentFill : t.hairline,
-                          backgroundColor: sel ? t.accentSoft : 'transparent',
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.smallChipText, { color: sel ? accentText : t.inkMuted }]}>
-                        {u}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+                <Text style={[styles.smallChipText, { color: t.fg }]}>
+                  {customUnitOpen ? 'HIDE CUSTOM' : '+ CUSTOM UNIT...'}
+                </Text>
+              </Pressable>
+            </View>
+            {customUnitOpen || (unitLabel && !quickUnits.includes(unitLabel)) ? (
+              <TextInput
+                value={unitLabel}
+                onChangeText={setUnitLabel}
+                placeholder={isHer ? 'e.g. Unit 3 · Shock & Pain' : 'e.g. Grammar'}
+                placeholderTextColor={t.inkMuted}
+                returnKeyType="next"
+                style={[styles.input, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
+              />
             ) : null}
 
-            <Text style={[styles.label, { color: t.inkMuted }]}>TOPIC TITLE</Text>
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g. Extra PYQ Trap or College Lecture"
-              placeholderTextColor={t.inkMuted}
-              returnKeyType="next"
-              style={[styles.input, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
-            />
-
-            <Text style={[styles.label, { color: t.inkMuted }]}>FOCUS / SUBTOPICS NOTE (OPTIONAL)</Text>
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              multiline
-              placeholder="Short reminder shown under this card on Today & Plan"
-              placeholderTextColor={t.inkMuted}
-              textAlignVertical="top"
-              style={[
-                styles.input,
-                styles.multiInput,
-                { color: t.fg, borderColor: t.hairline, backgroundColor: t.plane },
-              ]}
-            />
-
-            <Text style={[styles.label, { color: t.inkMuted }]}>DURATION</Text>
+            <Text style={[styles.label, { color: t.inkMuted }]}>4. DURATION</Text>
             <View style={styles.chipRow}>
               {DURATION_OPTIONS.map((m) => {
                 const sel = mins === m;
@@ -318,6 +333,21 @@ export function CustomTopicSheet({
                 );
               })}
             </View>
+
+            <Text style={[styles.label, { color: t.inkMuted }]}>FOCUS / NOTE (OPTIONAL)</Text>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              multiline
+              placeholder="Short reminder shown under this card on Today & Plan"
+              placeholderTextColor={t.inkMuted}
+              textAlignVertical="top"
+              style={[
+                styles.input,
+                styles.multiInput,
+                { color: t.fg, borderColor: t.hairline, backgroundColor: t.plane },
+              ]}
+            />
 
             {!isHer ? (
               <>
@@ -364,13 +394,31 @@ export function CustomTopicSheet({
             ) : null}
           </ScrollView>
 
-          <View style={[styles.footer, { borderTopColor: t.fg, backgroundColor: t.bg }]}>
+          <View
+            style={[
+              styles.footer,
+              {
+                borderTopColor: t.fg,
+                backgroundColor: t.bg,
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
+            ]}
+          >
             <Pressable
               onPress={handleSave}
+              disabled={!title.trim()}
               accessibilityRole="button"
-              style={[styles.saveBtn, { backgroundColor: accentFill }]}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: title.trim() ? accentFill : t.bgSubtle },
+              ]}
             >
-              <Text style={[styles.saveText, { color: t.onFill }]}>
+              <Text
+                style={[
+                  styles.saveText,
+                  { color: title.trim() ? t.onFill : t.inkMuted },
+                ]}
+              >
                 {editTarget ? 'SAVE CHANGES' : 'ADD TO SYLLABUS'}
               </Text>
             </Pressable>
@@ -417,23 +465,23 @@ const styles = StyleSheet.create({
   quickUnitsRow: { gap: 6, paddingVertical: 2 },
   smallChip: {
     borderWidth: 1,
-    minHeight: 34,
+    minHeight: 40,
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallChipText: { fontFamily: FONTS.semibold, fontSize: 11 },
+  smallChipText: { fontFamily: FONTS.semibold, fontSize: 12 },
   deleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 46,
+    minHeight: 48,
     borderWidth: 1.5,
     marginTop: 12,
   },
   deleteText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.6 },
-  footer: { padding: GRID.outerMargin, borderTopWidth: 2 },
-  saveBtn: { minHeight: 50, alignItems: 'center', justifyContent: 'center' },
-  saveText: { fontFamily: FONTS.bold, fontSize: 13, letterSpacing: 0.8 },
+  footer: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, borderTopWidth: 2 },
+  saveBtn: { minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+  saveText: { fontFamily: FONTS.condensed, fontSize: 20, letterSpacing: 1.0 },
 });
