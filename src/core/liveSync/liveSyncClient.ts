@@ -2,6 +2,7 @@
 import { getPref, setPref } from '../../db/repository';
 import {
   isNewerSemver,
+  LIVE_SYNC_PREF_KEYS,
   parsePrivateNotesPackJson,
   parsePublicLivePackJson,
   type KuonPrivateNotesPack,
@@ -9,18 +10,11 @@ import {
   type LivePersonalNote,
 } from './liveSyncEngine';
 
+export { LIVE_SYNC_PREF_KEYS };
+
 export const APP_VERSION = '1.1.0';
 export const DEFAULT_PUBLIC_LIVE_PACK_URL =
   'https://raw.githubusercontent.com/mysticai11/Prep-AI/main/live/kuon-live-pack.json';
-
-export const LIVE_SYNC_PREF_KEYS = {
-  packJson: 'live_sync_pack_json',
-  notesJson: 'live_sync_notes_json',
-  publicUrl: 'live_sync_public_url',
-  privateNotesUrl: 'live_sync_private_notes_url',
-  lastAt: 'live_sync_last_at',
-  seenNoteIdsJson: 'live_sync_seen_note_ids_json',
-} as const;
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 

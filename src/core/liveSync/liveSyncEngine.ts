@@ -254,4 +254,13 @@ export function resolveHerNotesWithLivePack(
   };
 }
 
+export const LIVE_SYNC_PREF_KEYS = {
+  packJson: 'live_sync_pack_json',
+  notesJson: 'live_sync_notes_json',
+  publicUrl: 'live_sync_public_url',
+  privateNotesUrl: 'live_sync_private_notes_url',
+  lastAt: 'live_sync_last_at',
+  seenNoteIdsJson: 'live_sync_seen_note_ids_json',
+} as const;
+
 export type LivePresetList = WeeklyImportPreset[];
