@@ -116,6 +116,11 @@ export default function TodayScreen() {
   const tickTone: 'action' | 'now' = isHer ? 'now' : 'action';
 
   const pausedForTravel = Boolean(isHer && profile?.vacationPaused);
+  const classTestPausedMain = Boolean(
+    isHer &&
+      profile?.activeClassTestMode &&
+      (profile.activeClassTestMode.mainPlanBehavior ?? 'PAUSE') === 'PAUSE',
+  );
   const herName = isHer ? (profile?.displayName?.trim() ?? '') : '';
   const herGreeting = getGreetingForHour(hour, herName);
   const personTitle = isHer
@@ -566,7 +571,7 @@ export default function TodayScreen() {
         ) : null}
 
         {/* Frozen Today List (strictly ordered by position ASC) */}
-        {!pausedForTravel ? (
+        {!pausedForTravel && !classTestPausedMain ? (
           <View style={styles.sectionBlock}>
             <Text style={[styles.sectionEyebrow, { color: t.inkMuted }]}>
               {isHer ? "TODAY'S PLAN" : 'SELF-STUDY CARDS'}

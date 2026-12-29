@@ -547,6 +547,28 @@ export default function SyllabusScreen() {
 
                             {rowOpen ? (
                               <View style={[styles.inlineCtrl, { borderTopColor: t.hairline, backgroundColor: t.plane }]}>
+                                {(() => {
+                                  const noteText =
+                                    ct.trap_2026_note?.trim() ||
+                                    meta?.beyondSyllabusNote?.trim() ||
+                                    '';
+                                  if (!noteText) return null;
+                                  return (
+                                    <View
+                                      style={[
+                                        styles.trapNoteBox,
+                                        { borderLeftColor: accentFill, backgroundColor: t.bg },
+                                      ]}
+                                    >
+                                      <Text style={[styles.trapNoteLabel, { color: accentText }]}>
+                                        KEY FACTS &amp; TRAPS
+                                      </Text>
+                                      <Text style={[styles.trapNoteText, { color: t.fg }]}>
+                                        {noteText}
+                                      </Text>
+                                    </View>
+                                  );
+                                })()}
                                 <View style={styles.sizeRow}>
                                   {SIZE_TIERS.map((tier) => {
                                     const active = st.sizeTier === tier;
@@ -791,6 +813,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
+  trapNoteBox: {
+    borderLeftWidth: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  trapNoteLabel: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.7 },
+  trapNoteText: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },
   sizeRow: { flexDirection: 'row', gap: 6 },
   sizePill: {
     flex: 1,

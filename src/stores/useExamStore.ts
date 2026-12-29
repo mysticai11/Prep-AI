@@ -119,6 +119,7 @@ import {
   syncReferenceCatalogV4,
   trimPendingCourseClassesAbove,
   unlinkSubjectTopicsFromWorkspace,
+  unlinkWorkspaceTopic,
   updateBlackbookItemRow,
   updateCanonicalTopicDetails,
   updateCanonicalTopicDiagnosticBand,
@@ -1090,6 +1091,90 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       setPref('v72_inc_verbatim_synced', '1');
     }
 
+    // One-time v16 Master Syllabus (100 curated topics) in-place sync for existing competitive installs.
+    // Preserves SOLID mastery via direct ID, LEGACY_TRI_TOPIC_MAP, and normalized title match; keeps all study_blocks.
+    if (getPref('v16_master_syllabus_sync_v1', '0') !== '1') {
+      const preSnapV16 = loadFullSnapshot();
+      const curatedIds = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
+      const curatedByNormTitle = new Map(
+        TRI_EXAM_TOPICS.map((tp) => [tp.title.trim().toLowerCase(), tp.id]),
+      );
+      const topicById = new Map(preSnapV16.canonicalTopics.map((ct) => [ct.id, ct]));
+
+      for (const ws of preSnapV16.workspaces) {
+        const prof = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+        if (prof.personalRole !== 'his_competitive' && ws.id !== 'tri_exam_hybrid') {
+          continue;
+        }
+        const wsLinks = preSnapV16.workspaceTopics.filter((wt) => wt.workspace_id === ws.id);
+        const carriedSolidIds = new Set<string>();
+        for (const wt of wsLinks) {
+          const ct = topicById.get(wt.topic_id);
+          if (!ct || ct.mastery_status !== 'SOLID') continue;
+          if (curatedIds.has(ct.id)) {
+            carriedSolidIds.add(ct.id);
+          }
+          const mapped = LEGACY_TRI_TOPIC_MAP[ct.id];
+          if (mapped) {
+            for (const mId of mapped) carriedSolidIds.add(mId);
+          }
+          const byTitle = curatedByNormTitle.get(ct.title.trim().toLowerCase());
+          if (byTitle) carriedSolidIds.add(byTitle);
+        }
+
+        let order = 1;
+        for (const tp of TRI_EXAM_TOPICS) {
+          const existing = topicById.get(tp.id);
+          if (!existing) {
+            const carriedDone = carriedSolidIds.has(tp.id);
+            const row: DbCanonicalTopicRow = {
+              id: tp.id,
+              title: tp.title,
+              subject: tp.subject,
+              yield_marks: tp.yieldMarks,
+              est_hours: tp.estHours,
+              mastery_status: carriedDone ? 'SOLID' : 'TODO',
+              skipped: 0,
+              pdf_uri: null,
+              pdf_page: null,
+              subtopics_json: JSON.stringify(tp.subtopics),
+              subtopics_done_json: carriedDone ? JSON.stringify(tp.subtopics) : '[]',
+              pyq_frequency_label: tp.moduleLabel,
+              trap_2026_note: tp.beyondSyllabusNote,
+              course_guidance: tp.sourceLabel,
+              is_custom: 0,
+              is_customized: 0,
+              is_high_yield: tp.tier === 1 ? 1 : 0,
+              priority_order: order,
+            };
+            upsertCustomCanonicalTopic(row, ws.id, 0, tp.tier === 1 ? 2 : 1);
+            topicById.set(row.id, row);
+          } else {
+            if (existing.is_customized !== 1) {
+              updateCanonicalTopicDetails({
+                ...existing,
+                title: tp.title,
+                pyq_frequency_label: tp.moduleLabel,
+                trap_2026_note: tp.beyondSyllabusNote,
+              });
+            }
+            linkTopicToWorkspace(ws.id, tp.id, 0, tp.tier === 1 ? 2 : 1);
+          }
+          order += 1;
+        }
+
+        for (const wt of wsLinks) {
+          if (wt.topic_id.startsWith('tri_') && !curatedIds.has(wt.topic_id)) {
+            const ct = topicById.get(wt.topic_id);
+            if (ct?.is_custom !== 1) {
+              unlinkWorkspaceTopic(ws.id, wt.topic_id);
+            }
+          }
+        }
+      }
+      setPref('v16_master_syllabus_sync_v1', '1');
+    }
+
     const snap = loadFullSnapshot();
 
     const theme = getThemePref();
@@ -1652,7 +1737,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           pdf_page: null,
           subtopics_json: JSON.stringify(tp.subtopics),
           subtopics_done_json: carriedDone ? JSON.stringify(tp.subtopics) : '[]',
-          pyq_frequency_label: `Tier ${tp.tier}`,
+          pyq_frequency_label: tp.moduleLabel,
           trap_2026_note: tp.beyondSyllabusNote,
           course_guidance: tp.sourceLabel,
           is_custom: 0,

@@ -1391,6 +1391,14 @@ export function updateWorkspaceTopicDelta(
   );
 }
 
+export function unlinkWorkspaceTopic(workspaceId: string, topicId: string): void {
+  const db = getDatabase();
+  db.runSync(
+    `DELETE FROM workspace_topics WHERE workspace_id = ? AND topic_id = ?;`,
+    [workspaceId, topicId],
+  );
+}
+
 export function updateTopicsPriorityOrderBatch(updates: Array<{ id: string; priority_order: number }>): void {
   if (updates.length === 0) return;
   const db = getDatabase();
