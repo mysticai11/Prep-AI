@@ -121,7 +121,7 @@ export const JKSSB_SECTIONS: SubjectSection[] = [
     floorDailyMinutes: 60,
     peakDailyMinutes: 90,
     weeklyTargetMinutes: 420,
-    primaryResource: 'Maths Hero (Aashish Arora) + Sachin Modi (PW)',
+    primaryResource: 'Maths Hero + Reasoning Course',
     order: 2,
   },
   {
@@ -402,7 +402,7 @@ const JKSSB_TOPIC_ROWS: TopicSeedRow[] = [
     estimatedMinutes: 60,
     pyqQ: 5,
     pyqPapers: 3,
-    resTitle: 'Sachin Modi PW + Testbook',
+    resTitle: 'Reasoning Course + Testbook',
     resUrl: 'https://testbook.com',
   },
   {
@@ -417,7 +417,7 @@ const JKSSB_TOPIC_ROWS: TopicSeedRow[] = [
     estimatedMinutes: 50,
     pyqQ: 5,
     pyqPapers: 3,
-    resTitle: 'Sachin Modi PW Notes',
+    resTitle: 'Reasoning Course Notes',
     resUrl: 'https://testbook.com',
   },
   {
@@ -447,7 +447,7 @@ const JKSSB_TOPIC_ROWS: TopicSeedRow[] = [
     estimatedMinutes: 60,
     pyqQ: 4,
     pyqPapers: 2,
-    resTitle: 'Sachin Modi Syllogisms',
+    resTitle: 'Reasoning Syllogisms',
     resUrl: 'https://testbook.com',
   },
   {
@@ -848,7 +848,7 @@ const PRE_AND_MONTH_1_SPECS: DayPlanSpec[] = [
     kind: 'PRE_START',
     target: 180,
     tasks: [
-      { kind: 'PC_COMBO_BLOCK', title: 'Setup syllabus, OMR sheets & wired USB keyboard', detail: 'Download JKSSB PDF, print 5 blank 80-bubble OMR sheets, bookmark Keep chapters in Maths Hero & Sachin Modi PW.', mins: 90, resLabel: 'jkssb.nic.in', resUrl: 'https://jkssb.nic.in' },
+      { kind: 'PC_COMBO_BLOCK', title: 'Setup syllabus, OMR sheets & wired USB keyboard', detail: 'Download JKSSB PDF, print 5 blank 80-bubble OMR sheets, bookmark Keep chapters in Maths Hero & Reasoning Course.', mins: 90, resLabel: 'jkssb.nic.in', resUrl: 'https://jkssb.nic.in' },
       { kind: 'VOCAB_IDIOM', title: 'Start 4-tab Mistake Notebook & accounts', detail: 'Create Testbook, Adda247, PracticeMock & Anno accounts.', mins: 45 },
       { sec: 'sec_jkssb_comp', kind: 'TYPING_DRILL', title: 'Check wired USB keyboard desk setup', detail: '15m comfortable home-row warm-up on wired USB keyboard.', mins: 20, resLabel: 'Monkeytype (10m)', resUrl: 'https://monkeytype.com' },
     ],

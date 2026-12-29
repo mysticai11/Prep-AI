@@ -773,7 +773,7 @@ function buildHisSchedule(input: PersonalScheduleInput): PersonalScheduleResult 
       ? input.lectureSubjects
       : ['Maths', 'Reasoning'];
   const mathsHeroLabel = input.mathsHeroLabel ?? 'Maths Hero';
-  const reasoningCourseLabel = input.reasoningCourseLabel ?? 'Reasoning — Sachin Sir';
+  const reasoningCourseLabel = input.reasoningCourseLabel ?? 'Reasoning';
   const completedHistory = input.completedHistory ?? [];
   const lockedSet = new Set(lockedExamIds);
   const manualOverrides = input.manualDayOverrides ?? {};

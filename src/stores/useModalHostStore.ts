@@ -10,9 +10,8 @@ export interface SimpleTopicEditorParams {
 interface ModalHostState {
   typingLogVisible: boolean;
   settingsVisible: boolean;
-  editScheduleVisible: boolean;
-  batchPlannerVisible: boolean;
   classTestVisible: boolean;
+  classTestMilestoneId: string | null;
   topicEditorVisible: boolean;
   topicEditorParams: SimpleTopicEditorParams;
 
@@ -20,11 +19,7 @@ interface ModalHostState {
   closeTypingLog: () => void;
   openSettings: () => void;
   closeSettings: () => void;
-  openEditSchedule: () => void;
-  closeEditSchedule: () => void;
-  openBatchPlanner: () => void;
-  closeBatchPlanner: () => void;
-  openClassTest: () => void;
+  openClassTest: (milestoneId?: string | null) => void;
   closeClassTest: () => void;
   openTopicEditor: (params?: SimpleTopicEditorParams) => void;
   closeTopicEditor: () => void;
@@ -35,9 +30,8 @@ const EMPTY_TOPIC_EDITOR: SimpleTopicEditorParams = {};
 export const useModalHostStore = create<ModalHostState>((set) => ({
   typingLogVisible: false,
   settingsVisible: false,
-  editScheduleVisible: false,
-  batchPlannerVisible: false,
   classTestVisible: false,
+  classTestMilestoneId: null,
   topicEditorVisible: false,
   topicEditorParams: EMPTY_TOPIC_EDITOR,
 
@@ -45,12 +39,9 @@ export const useModalHostStore = create<ModalHostState>((set) => ({
   closeTypingLog: () => set({ typingLogVisible: false }),
   openSettings: () => set({ settingsVisible: true }),
   closeSettings: () => set({ settingsVisible: false }),
-  openEditSchedule: () => set({ editScheduleVisible: true }),
-  closeEditSchedule: () => set({ editScheduleVisible: false }),
-  openBatchPlanner: () => set({ batchPlannerVisible: true }),
-  closeBatchPlanner: () => set({ batchPlannerVisible: false }),
-  openClassTest: () => set({ classTestVisible: true }),
-  closeClassTest: () => set({ classTestVisible: false }),
+  openClassTest: (milestoneId = null) =>
+    set({ classTestVisible: true, classTestMilestoneId: milestoneId ?? null }),
+  closeClassTest: () => set({ classTestVisible: false, classTestMilestoneId: null }),
   openTopicEditor: (params = EMPTY_TOPIC_EDITOR) =>
     set({ topicEditorVisible: true, topicEditorParams: params }),
   closeTopicEditor: () =>

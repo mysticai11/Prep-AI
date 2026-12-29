@@ -40,7 +40,7 @@ const HIS_EXAMS = [
 
 const HIS_TIMETABLE_SUBJECTS = [
   { key: 'Maths', label: 'Maths Hero' },
-  { key: 'Reasoning', label: 'Reasoning — Sachin Sir' },
+  { key: 'Reasoning', label: 'Reasoning' },
   { key: 'English', label: 'English' },
   { key: 'GA & J&K UT', label: 'GA & J&K UT' },
   { key: 'Computers', label: 'Computers' },

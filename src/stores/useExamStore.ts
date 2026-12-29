@@ -1975,7 +1975,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       manualExamOrder: lockedExamIds,
       lectureSubjects: ['Maths', 'Reasoning'],
       mathsHeroLabel: 'Maths Hero',
-      reasoningCourseLabel: 'Reasoning — Sachin Sir',
+      reasoningCourseLabel: 'Reasoning',
       mathsHeroEnabled: true,
       mathsHeroWeekdays: payload.subjectWeekdays.Maths ?? [1, 2, 4, 5],
       subjectWeekdays: payload.subjectWeekdays,

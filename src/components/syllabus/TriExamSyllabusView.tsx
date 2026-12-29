@@ -63,7 +63,7 @@ export function TriExamSyllabusView({
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const courseClasses = useExamStore((s) => s.courseClasses);
   const toggleTopicSubtopicDone = useExamStore((s) => s.toggleTopicSubtopicDone);
-  const openBatchPlanner = useModalHostStore((s) => s.openBatchPlanner);
+  const openSettings = useModalHostStore((s) => s.openSettings);
 
   const lockedExams: readonly TriExamId[] =
     profile.lockedExamIds && profile.lockedExamIds.length > 0
@@ -175,7 +175,7 @@ export function TriExamSyllabusView({
 
   const handlePlanSingleTopic = (_topicId: string) => {
     triggerHaptic('selection');
-    openBatchPlanner();
+    openSettings();
   };
 
   // Guardrail #3: Multi-topic "Do First" batch across subjects straight into Add study Step 3
@@ -196,7 +196,7 @@ export function TriExamSyllabusView({
     }
     if (items.length === 0) return;
     triggerHaptic('light');
-    openBatchPlanner();
+    openSettings();
     setSelectedIds([]);
   };
 

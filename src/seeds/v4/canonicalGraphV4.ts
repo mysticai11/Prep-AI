@@ -540,7 +540,7 @@ const TOPIC_BLUEPRINTS: TopicBlueprint[] = [
     subtopics: ['Forward/backward shifts (+k / −k)', 'EJOTY & reverse pair (27 − pos)', 'Consonant/vowel distinct rules', 'Common-word elimination (Chinese coding)', 'Conditional table coding (Banking)'],
     pyq_frequency_label: 'Unverified',
     trap_2026_note: 'Test reverse-order letters before assuming complex alternating shifts.',
-    course_guidance: 'KEEP — Sachin Modi core',
+    course_guidance: 'KEEP — Reasoning core',
     workspaces: ALL_7,
   },
   {
@@ -552,7 +552,7 @@ const TOPIC_BLUEPRINTS: TopicBlueprint[] = [
     subtopics: ['45°/90°/135°/180° net rotation sum', 'Pythagoras shortest displacement', 'Sunrise (shadow West) / Sunset (East)', 'Coded direction clues (A#B)', 'Grid/relative starting point'],
     pyq_frequency_label: '5 Qs · 3/3 papers',
     trap_2026_note: 'Cancel CW & ACW degrees FIRST instead of sketching every single turn.',
-    course_guidance: 'KEEP — Sachin Modi core',
+    course_guidance: 'KEEP — Reasoning core',
     workspaces: ALL_7,
   },
   {
@@ -564,7 +564,7 @@ const TOPIC_BLUEPRINTS: TopicBlueprint[] = [
     subtopics: ['Standard symbol notation (+/−, =, |)', 'Back-translation for pointing Qs', 'Generation-gap elimination', 'Coded relations (A×B = mother)', 'Unstated gender traps'],
     pyq_frequency_label: '5 Qs · 3/3 papers',
     trap_2026_note: 'NEVER assume gender from a person’s name in Indian competitive exams.',
-    course_guidance: 'KEEP — Sachin Modi core',
+    course_guidance: 'KEEP — Reasoning core',
     workspaces: ALL_7,
   },
   {
@@ -576,7 +576,7 @@ const TOPIC_BLUEPRINTS: TopicBlueprint[] = [
     subtopics: ['Minimum-overlap Venn diagrams', '"Only a few A are B" = Some + Some NOT', '"Only A are B" = All B are A (exclusive)', 'Complementary Either-Or 3 conditions', 'Possibility vs Definite distinction'],
     pyq_frequency_label: '4 Qs · 2/3 papers',
     trap_2026_note: 'If a conclusion is DEFINITELY true, its "possibility" is FALSE.',
-    course_guidance: 'KEEP — Sachin Modi core',
+    course_guidance: 'KEEP — Reasoning core',
     workspaces: ALL_7,
   },
   {

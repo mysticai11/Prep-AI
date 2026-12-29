@@ -79,7 +79,7 @@ describe('buildPersonalSchedule — His Mode', () => {
       topics: HIS_TOPICS,
       lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi', 'jkp_constable'],
       mathsHeroLabel: 'Maths Hero',
-      reasoningCourseLabel: 'Reasoning — Sachin Sir',
+      reasoningCourseLabel: 'Reasoning',
       subjectWeekdays: {
         Maths: [1, 2, 4, 5],
         Reasoning: [1, 2, 4, 5],
@@ -92,7 +92,7 @@ describe('buildPersonalSchedule — His Mode', () => {
 
     const mon = res.days[0];
     expect(mon.cards.some((c) => c.kind === 'LECTURE' && c.title === 'Maths Hero')).toBe(true);
-    expect(mon.cards.some((c) => c.kind === 'LECTURE' && c.title === 'Reasoning — Sachin Sir')).toBe(true);
+    expect(mon.cards.some((c) => c.kind === 'LECTURE' && c.title === 'Reasoning')).toBe(true);
     expect(mon.cards.filter((c) => c.subject === 'English' && c.kind === 'SELF_STUDY')).toHaveLength(1);
 
     for (const day of res.days) {

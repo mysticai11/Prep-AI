@@ -69,6 +69,7 @@ export default function TodayScreen() {
   const showToastWithUndo = useExamStore((s) => s.showToastWithUndo);
 
   const openSettings = useModalHostStore((s) => s.openSettings);
+  const openClassTest = useModalHostStore((s) => s.openClassTest);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
 
   const { todayIso, hour } = useLiveCalendarDate();
@@ -457,7 +458,7 @@ export default function TodayScreen() {
               </Text>
             </View>
             <Pressable
-              onPress={() => router.push('/class-test' as never)}
+              onPress={() => openClassTest()}
               accessibilityRole="button"
               accessibilityLabel="Open class test screen"
               style={[styles.bannerBtn, { backgroundColor: t.nowFill }]}
@@ -502,7 +503,7 @@ export default function TodayScreen() {
               <View style={styles.classCardTop}>
                 <View style={styles.classCardText}>
                   <Text style={[styles.classTitle, { color: t.fg }]}>
-                    Reasoning — Sachin Sir
+                    Reasoning
                   </Text>
                   <Text style={[styles.classSub, { color: t.inkMuted }]}>
                     {reasoning.activeTopicTitle
@@ -720,7 +721,7 @@ export default function TodayScreen() {
               <Pressable
                 onPress={() => {
                   triggerHaptic('selection');
-                  router.push('/class-test' as never);
+                  openClassTest();
                 }}
                 accessibilityRole="button"
                 style={[styles.quickBtn, { borderColor: t.controlOutline, backgroundColor: t.plane }]}

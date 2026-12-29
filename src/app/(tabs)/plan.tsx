@@ -72,7 +72,7 @@ export default function PlanScreen() {
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const showToastWithUndo = useExamStore((s) => s.showToastWithUndo);
-  const openEditSchedule = useModalHostStore((s) => s.openEditSchedule);
+  const openSettings = useModalHostStore((s) => s.openSettings);
 
   const { todayIso } = useLiveCalendarDate();
   const [weekOffset, setWeekOffset] = useState(0);
@@ -210,7 +210,7 @@ export default function PlanScreen() {
             <Text style={[styles.headBtnText, { color: t.fg }]}>IMPORT</Text>
           </Pressable>
           <Pressable
-            onPress={openEditSchedule}
+            onPress={openSettings}
             accessibilityRole="button"
             accessibilityLabel={isHer ? 'Edit semester and exam date' : 'Edit week and exam dates'}
             style={[styles.headBtn, { borderColor: t.controlOutline, backgroundColor: t.plane }]}

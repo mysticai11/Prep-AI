@@ -60,7 +60,7 @@ export function ReasoningTopicPickerSheet({
 
         <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
           <Text style={[styles.subtitle, { color: t.inkMuted }]}>
-            Choose the topic you are watching with Sachin Sir. Completed topics can still be picked for revision.
+            Choose the Reasoning topic you are studying. Completed topics can still be picked for revision.
           </Text>
 
           {groups.map((grp) => {
