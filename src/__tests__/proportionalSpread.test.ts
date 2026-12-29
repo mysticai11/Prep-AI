@@ -4,7 +4,7 @@ import { TRI_EXAM_TOPICS } from '../seeds/triExam/triExamSeed';
 
 describe('70/20/10 proportional full-horizon stretching', () => {
   it('stretches 2 Reasoning + 2 Quant chapters cleanly across all 20 days with zero dead trailing days', () => {
-    const slice = ['tri_r_syllogism', 'tri_r_coding', 'tri_q_pct', 'tri_q_pl'];
+    const slice = ['rs_syllogism', 'rs_coding', 'tri_q_pct', 'tri_q_pl'];
     const res = compileHybridTriExamPlan({
       workspaceId: 'tri_exam_hybrid',
       lockedExamIds: ['jkbank_ba', 'jkssb_ja'],
@@ -30,8 +30,8 @@ describe('70/20/10 proportional full-horizon stretching', () => {
     }
 
     // Reasoning topics are stretched across multiple parts (NOT dumped in Day 1–2!)
-    const sylBlocks = res.blocks.filter((b) => b.topic_id === 'tri_r_syllogism' && b.block_kind === 'STUDY');
-    const codBlocks = res.blocks.filter((b) => b.topic_id === 'tri_r_coding' && b.block_kind === 'STUDY');
+    const sylBlocks = res.blocks.filter((b) => b.topic_id === 'rs_syllogism' && b.block_kind === 'STUDY');
+    const codBlocks = res.blocks.filter((b) => b.topic_id === 'rs_coding' && b.block_kind === 'STUDY');
     expect(sylBlocks.length).toBeGreaterThanOrEqual(4);
     expect(codBlocks.length).toBeGreaterThanOrEqual(4);
     expect(sylBlocks[0].title).toContain('Part 1/');
@@ -52,7 +52,7 @@ describe('70/20/10 proportional full-horizon stretching', () => {
   });
 
   it('respects lockedDays and paused subjects during proportional stretching', () => {
-    const slice = ['tri_r_syllogism', 'tri_r_coding', 'tri_c_word'];
+    const slice = ['rs_syllogism', 'rs_coding', 'tri_c_word_access'];
     const res = compileHybridTriExamPlan({
       workspaceId: 'tri_exam_hybrid',
       lockedExamIds: ['jkssb_ja'],
@@ -75,7 +75,7 @@ describe('70/20/10 proportional full-horizon stretching', () => {
 
     expect(res.blocks.filter((b) => b.day_index === 3)).toHaveLength(0);
     expect(res.blocks.some((b) => b.subject === 'Computers' && b.block_kind === 'STUDY')).toBe(false);
-    expect(res.blocks.some((b) => b.topic_id === 'tri_r_syllogism')).toBe(true);
+    expect(res.blocks.some((b) => b.topic_id === 'rs_syllogism')).toBe(true);
   });
 
   it('supports short manual horizons like 5 days cleanly without forcing 7 days', () => {
@@ -85,7 +85,7 @@ describe('70/20/10 proportional full-horizon stretching', () => {
       todayIso: '2026-12-28',
       startDateIso: '2026-12-28',
       topics: TRI_EXAM_TOPICS,
-      selectedTopicIds: ['tri_r_syllogism', 'tri_r_coding'],
+      selectedTopicIds: ['rs_syllogism', 'rs_coding'],
       totalDays: 5,
       dailyMinutes: 120,
       mathsHeroEnabled: false,
@@ -106,8 +106,8 @@ describe('70/20/10 proportional full-horizon stretching', () => {
       todayIso: '2026-12-28',
       startDateIso: '2026-12-28',
       topics: TRI_EXAM_TOPICS,
-      totalDays: 90,
-      dailyMinutes: 300,
+      totalDays: 150,
+      dailyMinutes: 420,
       mathsHeroEnabled: true,
     });
 

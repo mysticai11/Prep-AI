@@ -157,12 +157,15 @@ export function computeHybridExamWeights(params: {
 
 export const JKP_SI_ADV_MATHS_DELTA_IDS: ReadonlySet<string> = new Set([
   'tri_si_adv_algebra_surds',
+  'tri_si_adv_linear_lines',
+  'tri_si_adv_ineq_edge',
   'tri_si_adv_geom_triangles',
   'tri_si_adv_geom_circles',
   'tri_si_adv_mensuration_2d',
   'tri_si_adv_mensuration_3d',
   'tri_si_adv_trig_heights',
   'tri_si_adv_stats_sd',
+  'tri_si_adv_pnc_prob',
 ]);
 
 export function isJkpSiAdvMathsDelta(topicId: string): boolean {

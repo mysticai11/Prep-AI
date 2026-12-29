@@ -21,8 +21,8 @@ describe('End-to-end pure core + SQLite v14 study loop', () => {
       examDates: { jkbank_ba: '2027-02-15', jkssb_ja: '2027-04-01' },
       todayIso: '2026-12-27',
       topics: TRI_EXAM_TOPICS,
-      totalDays: 90,
-      dailyMinutes: 240,
+      totalDays: 120,
+      dailyMinutes: 360,
       mathsHeroEnabled: true,
     });
     expect(plan.trustReport.isZeroDrop).toBe(true);

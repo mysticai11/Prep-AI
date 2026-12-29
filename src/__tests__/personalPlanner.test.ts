@@ -112,7 +112,7 @@ describe('buildPersonalSchedule — His Mode', () => {
   });
 
   it('uses activeBatchTopicIds strictly and reports batchComplete when all batch topics are done', () => {
-    const batch = ['tri_e_articles', 'tri_c_cloud'];
+    const batch = ['tri_e_art_pro_mod', 'tri_c_net_l2'];
     const activeRes = buildPersonalSchedule({
       role: 'his_competitive',
       todayIso: '2026-12-28', // Monday
@@ -274,7 +274,7 @@ describe('Living Planner Engine (4-stage, roadmap, overrides, even class-test sp
       false,
     );
     const large = resolveTopicLivingState(
-      { id: 'h1', title: 'Ancient & Medieval History', subject: 'GA & J&K UT', recommendedMins: 45, isDone: false },
+      { id: 'h1', title: 'Ancient & Medieval J&K', subject: 'GA & J&K UT', recommendedMins: 45, isDone: false },
       undefined,
       false,
     );

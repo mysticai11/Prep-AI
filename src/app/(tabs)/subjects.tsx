@@ -25,6 +25,7 @@ import {
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
+import { getSem3ExamStakeBySubject } from '../../seeds/nursing/sem3CleanChapters';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
@@ -407,9 +408,20 @@ export default function SyllabusScreen() {
                     style={styles.subjectCardHead}
                   >
                     <View style={styles.subjectHeadText}>
-                      <Text style={[styles.sectionTitle, { color: t.fg }]}>
-                        {section.subject.toUpperCase()}
-                      </Text>
+                      <View style={styles.subjectTitleRow}>
+                        <Text style={[styles.sectionTitle, { color: t.fg }]}>
+                          {section.subject.toUpperCase()}
+                        </Text>
+                        {isHer ? (() => {
+                          const stake = getSem3ExamStakeBySubject(section.subject);
+                          if (!stake) return null;
+                          return (
+                            <Text style={[styles.stakeBadge, { color: accentText, borderColor: accentFill }]}>
+                              {stake.stakePill}
+                            </Text>
+                          );
+                        })() : null}
+                      </View>
                       <Text style={[styles.subjectStats, { color: t.inkMuted }]}>
                         {section.learned} / {section.chapters} learned · {secPct}% · {formatHoursShort(section.remMins)} left
                       </Text>
@@ -733,6 +745,15 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   subjectHeadText: { flex: 1, gap: 2 },
+  subjectTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  stakeBadge: {
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    borderWidth: GRID.ruleHair,
+    borderRadius: RADIUS.control,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
   sectionTitle: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 0.5 },
   subjectStats: { fontFamily: FONTS.medium, fontSize: 12 },
   subBarTrack: { height: 3, width: '100%' },

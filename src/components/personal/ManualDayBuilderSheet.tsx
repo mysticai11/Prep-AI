@@ -11,6 +11,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
+import {
+  formatCleanNursingTitle,
+  getSem3ExamStakeBySubject,
+} from '../../seeds/nursing/sem3CleanChapters';
 import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
@@ -36,21 +40,11 @@ const HIS_CUSTOM_SUBJECTS = [
 ] as const;
 
 function getHerExamStake(subject: string): string | null {
-  const s = subject.toLowerCase();
-  if (s.includes('ahn') || s.includes('adult')) return '75M Univ';
-  if (s.includes('micro')) return '75M Univ';
-  if (s.includes('pharm')) return 'Sem 3 Internal';
-  if (s.includes('path')) return 'Sem 3 Internal';
-  return null;
+  return getSem3ExamStakeBySubject(subject)?.stakePill ?? null;
 }
 
 function cleanNursingChapterTitle(raw: string): string {
-  return raw
-    .replace(/^Unit\s+\d+\s*[·\-–:]\s*/i, '')
-    .replace(/^Sec\s+[AB]\s*[·\-–:]\s*/i, '')
-    .replace(/\(\+?\s*BCLS\s+Module\)/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return formatCleanNursingTitle(raw);
 }
 
 export function ManualDayBuilderSheet({

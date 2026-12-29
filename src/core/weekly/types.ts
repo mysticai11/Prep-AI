@@ -144,3 +144,34 @@ export function weeklyCardToRow(card: WeeklyCard): WeeklyDayCardRow {
     updated_at: card.updatedAt,
   };
 }
+
+export interface ReasoningPickerItem {
+  id: string;
+  title: string;
+  group: 'JKSSB CORE' | 'BANK ONLY';
+  tag?: string;
+}
+
+export const CURATED_REASONING_TOPICS: ReadonlyArray<ReasoningPickerItem> = [
+  // JKSSB Core (16)
+  { id: 'rs_syllogism', title: 'Syllogism', group: 'JKSSB CORE' },
+  { id: 'rs_inequalities', title: 'Inequalities', group: 'JKSSB CORE' },
+  { id: 'rs_coded_ineq', title: 'Coded Inequalities', group: 'JKSSB CORE', tag: '2026' },
+  { id: 'rs_statements', title: 'Statements & Conclusions', group: 'JKSSB CORE' },
+  { id: 'rs_critical', title: 'Critical Thinking', group: 'JKSSB CORE' },
+  { id: 'rs_series', title: 'Alphanumeric & Number Series', group: 'JKSSB CORE' },
+  { id: 'rs_coding', title: 'Coding–Decoding', group: 'JKSSB CORE' },
+  { id: 'rs_blood', title: 'Blood Relations', group: 'JKSSB CORE' },
+  { id: 'rs_direction', title: 'Direction & Distance', group: 'JKSSB CORE' },
+  { id: 'rs_order', title: 'Order & Ranking', group: 'JKSSB CORE' },
+  { id: 'rs_venn', title: 'Venn Diagrams', group: 'JKSSB CORE' },
+  { id: 'rs_basic_seating', title: 'Basic Seating (Linear/Circular)', group: 'JKSSB CORE' },
+  { id: 'rs_paper_fold', title: 'Paper Folding & Punching', group: 'JKSSB CORE', tag: '2026' },
+  { id: 'rs_mirror', title: 'Mirror & Water Images', group: 'JKSSB CORE', tag: '2026' },
+  { id: 'rs_embedded', title: 'Embedded Figures', group: 'JKSSB CORE', tag: '2026' },
+  { id: 'rs_dice', title: 'Dice & Cubes', group: 'JKSSB CORE', tag: '2026' },
+  // Bank Only (3)
+  { id: 'rs_floor_flat', title: 'Floor & Flat Puzzles', group: 'BANK ONLY' },
+  { id: 'rs_box_sched', title: 'Box & Scheduling Puzzles', group: 'BANK ONLY' },
+  { id: 'rs_complex_seat', title: 'Complex Parallel/Square Seating', group: 'BANK ONLY' },
+];
