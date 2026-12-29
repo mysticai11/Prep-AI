@@ -144,19 +144,19 @@ export function TypingLabModal({
           <View style={[styles.header, { borderBottomColor: t.rule }]}>
             <View style={styles.flex1}>
               <Text style={[TYPE.screenTitle, { color: t.text }]}>Typing Score Log</Text>
-              <Text style={[TYPE.meta, { color: t.soft }]}>
+              <Text style={[TYPE.meta, { color: t.inkSecondary }]}>
                 Save scores or screenshots from Monkeytype or any typing site
               </Text>
             </View>
             <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-              <Text style={[styles.btnText, { color: t.soft }]}>Close</Text>
+              <Text style={[styles.btnText, { color: t.inkSecondary }]}>Close</Text>
             </Pressable>
           </View>
 
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {/* Source Website Selector */}
             <View style={styles.section}>
-              <Text style={[TYPE.meta, { color: t.soft }]}>Website / Source</Text>
+              <Text style={[TYPE.meta, { color: t.inkSecondary }]}>Website / Source</Text>
               <View style={styles.pillRow}>
                 {SOURCE_PRESETS.map((src) => {
                   const active = sourcePick === src;
@@ -189,7 +189,7 @@ export function TypingLabModal({
                   value={customSource}
                   onChangeText={setCustomSource}
                   placeholder="Site name (e.g. TypingMaster, Keybr)"
-                  placeholderTextColor={t.soft}
+                  placeholderTextColor={t.inkSecondary}
                   style={[
                     styles.input,
                     { borderColor: t.rule, color: t.text, backgroundColor: t.wash },
@@ -200,7 +200,7 @@ export function TypingLabModal({
 
             {/* Duration Toggle */}
             <View style={styles.section}>
-              <Text style={[TYPE.meta, { color: t.soft }]}>Test Length</Text>
+              <Text style={[TYPE.meta, { color: t.inkSecondary }]}>Test Length</Text>
               <View style={styles.pillRow}>
                 {(
                   [
@@ -238,12 +238,12 @@ export function TypingLabModal({
             {/* Manual Numeric Inputs (Zero Fake Defaults) */}
             <View style={styles.row}>
               <View style={[styles.section, styles.flex1]}>
-                <Text style={[TYPE.meta, { color: t.soft }]}>Net WPM</Text>
+                <Text style={[TYPE.meta, { color: t.inkSecondary }]}>Net WPM</Text>
                 <TextInput
                   value={wpmText}
                   onChangeText={setWpmText}
                   placeholder="e.g. 48"
-                  placeholderTextColor={t.soft}
+                  placeholderTextColor={t.inkSecondary}
                   keyboardType="decimal-pad"
                   style={[
                     styles.numInput,
@@ -252,12 +252,12 @@ export function TypingLabModal({
                 />
               </View>
               <View style={[styles.section, styles.flex1]}>
-                <Text style={[TYPE.meta, { color: t.soft }]}>Accuracy (%)</Text>
+                <Text style={[TYPE.meta, { color: t.inkSecondary }]}>Accuracy (%)</Text>
                 <TextInput
                   value={accText}
                   onChangeText={setAccText}
                   placeholder="e.g. 96.5"
-                  placeholderTextColor={t.soft}
+                  placeholderTextColor={t.inkSecondary}
                   keyboardType="decimal-pad"
                   style={[
                     styles.numInput,
@@ -269,12 +269,12 @@ export function TypingLabModal({
 
             {/* Optional Note */}
             <View style={styles.section}>
-              <Text style={[TYPE.meta, { color: t.soft }]}>Note (optional)</Text>
+              <Text style={[TYPE.meta, { color: t.inkSecondary }]}>Note (optional)</Text>
               <TextInput
                 value={noteText}
                 onChangeText={setNoteText}
                 placeholder="e.g. Wired USB keyboard, English 1k"
-                placeholderTextColor={t.soft}
+                placeholderTextColor={t.inkSecondary}
                 style={[
                   styles.input,
                   { borderColor: t.rule, color: t.text, backgroundColor: t.wash },
@@ -287,7 +287,7 @@ export function TypingLabModal({
               <View style={styles.shotHeader}>
                 <View style={styles.flex1}>
                   <Text style={[TYPE.meta, { color: t.text }]}>Result Screenshot</Text>
-                  <Text style={[TYPE.meta, { color: t.soft }]}>
+                  <Text style={[TYPE.meta, { color: t.inkSecondary }]}>
                     {screenshotUri
                       ? 'Saved inside app storage'
                       : 'Optional — you can also save screenshot only'}
@@ -342,13 +342,13 @@ export function TypingLabModal({
 
             {/* History List */}
             <View style={[styles.historyHeader, { borderTopColor: t.rule }]}>
-              <Text style={[TYPE.label, { color: t.soft }]}>
+              <Text style={[TYPE.label, { color: t.inkSecondary }]}>
                 SAVED TYPING LOGS ({sortedHistory.length})
               </Text>
             </View>
 
             {sortedHistory.length === 0 ? (
-              <Text style={[TYPE.body, { color: t.soft }]}>
+              <Text style={[TYPE.body, { color: t.inkSecondary }]}>
                 No typing scores saved yet. Log your latest result or attach a screenshot above.
               </Text>
             ) : (
@@ -365,7 +365,7 @@ export function TypingLabModal({
                           ? 'Screenshot saved'
                           : `${row.net_wpm} WPM · ${row.accuracy}%`}
                       </Text>
-                      <Text style={[TYPE.meta, { color: t.soft, marginTop: 2 }]}>
+                      <Text style={[TYPE.meta, { color: t.inkSecondary, marginTop: 2 }]}>
                         {(row.source_site || 'Manual log')} · {row.mode} · {formatLogDate(row.taken_at)}
                       </Text>
                       {row.note ? (

@@ -7,8 +7,8 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, X } from 'lucide-react-native';
-import { triggerHaptic } from '../../core/native/haptics';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
@@ -38,6 +38,7 @@ export function TopicDetailSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   if (!topic) return null;
 
   return (
@@ -57,7 +58,12 @@ export function TopicDetailSheet({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.body}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.body,
+              { paddingBottom: Math.max(insets.bottom, 16) + 16 },
+            ]}
+          >
             {topic.badges.length > 0 ? (
               <View style={styles.badgesRow}>
                 {topic.badges.map((b) => (
@@ -107,7 +113,6 @@ export function TopicDetailSheet({
 
             <Pressable
               onPress={() => {
-                triggerHaptic(topic.isLearned ? 'selection' : 'success');
                 onToggleLearned(topic.id);
               }}
               accessibilityRole="button"

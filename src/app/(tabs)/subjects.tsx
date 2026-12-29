@@ -303,7 +303,7 @@ export default function SyllabusScreen() {
               ]}
             >
               {item.isLearned ? (
-                <Check size={13} color={t.onFill} strokeWidth={2.8} />
+                <Check size={13} color={t.onSuccess} strokeWidth={2.8} />
               ) : null}
             </Pressable>
 

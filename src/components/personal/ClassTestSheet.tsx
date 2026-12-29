@@ -13,7 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Calendar, Check, Trash2, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
-import { addDays, diffDays, getLogicalStudyDate } from '../../core/time/studyDate';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
+import { addDays, diffDays } from '../../core/time/studyDate';
 import {
   SimpleCalendarPicker,
   formatFriendlyDate,
@@ -49,7 +50,7 @@ export function ClassTestSheet({
   const toggleTopicLearned = useExamStore((s) => s.toggleTopicLearned);
   const milestoneId = useModalHostStore((s) => s.classTestMilestoneId);
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
+  const { todayIso } = useLiveCalendarDate();
   const activeMilestone = useMemo(
     () =>
       milestoneId
@@ -205,7 +206,7 @@ export function ClassTestSheet({
                         },
                       ]}
                     >
-                      {item.done ? <Check size={13} color={t.onFill} strokeWidth={2.8} /> : null}
+                      {item.done ? <Check size={13} color={t.onSuccess} strokeWidth={2.8} /> : null}
                     </View>
                     <View style={styles.itemText}>
                       <Text

@@ -35,6 +35,17 @@ describe('Kuon Flagship v6 — WCAG 2.1 Contrast Guarantee', () => {
       expect(getContrastRatio(p.rose, p.paper)).toBeGreaterThanOrEqual(4.5);
       expect(getContrastRatio(p.ctaFg, p.ctaBg)).toBeGreaterThanOrEqual(4.5);
       expect(getContrastRatio(p.onDone, p.donebg)).toBeGreaterThanOrEqual(4.5);
+
+      // Calm Paper Editorial & dark-surface icon/success pairs
+      expect(getContrastRatio(p.inkPrimary, p.bgPaper)).toBeGreaterThanOrEqual(4.5);
+      expect(getContrastRatio(p.inkPrimary, p.bgSurface)).toBeGreaterThanOrEqual(4.5);
+      expect(getContrastRatio(p.inkSecondary, p.bgPaper)).toBeGreaterThanOrEqual(4.5);
+      expect(getContrastRatio(p.inkSecondary, p.bgSurface)).toBeGreaterThanOrEqual(4.5);
+      expect(getContrastRatio(p.onSuccess, p.success)).toBeGreaterThanOrEqual(4.5);
+      if (p.isDark) {
+        expect(getContrastRatio(p.actionText, p.bgSurface)).toBeGreaterThanOrEqual(3.0);
+        expect(getContrastRatio(p.nowText, p.bgSurface)).toBeGreaterThanOrEqual(3.0);
+      }
     });
   }
 

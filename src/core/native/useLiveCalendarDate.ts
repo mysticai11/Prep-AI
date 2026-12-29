@@ -46,10 +46,12 @@ export function useLiveCalendarDate(): { todayIso: string; hour: number } {
         scheduleNextMidnight();
       }, delayMs);
     };
+    const intervalId = setInterval(syncNow, 60_000);
     scheduleNextMidnight();
 
     return () => {
       sub.remove();
+      clearInterval(intervalId);
       if (timerId !== null) clearTimeout(timerId);
     };
   }, []);

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowDown,
   ArrowUp,
@@ -69,6 +69,7 @@ function formatRangeLabel(startIso: string, endIso: string): string {
 
 export default function PlanScreen() {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
@@ -79,8 +80,19 @@ export default function PlanScreen() {
   const openClassTest = useModalHostStore((s) => s.openClassTest);
 
   const { todayIso } = useLiveCalendarDate();
+  const prevTodayRef = useRef(todayIso);
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDateIso, setSelectedDateIso] = useState<string>(todayIso);
+
+  // Auto-advance selected day across midnight when user was viewing yesterday-as-today
+  useEffect(() => {
+    if (prevTodayRef.current !== todayIso) {
+      if (selectedDateIso === prevTodayRef.current && weekOffset === 0) {
+        setSelectedDateIso(todayIso);
+      }
+      prevTodayRef.current = todayIso;
+    }
+  }, [todayIso, selectedDateIso, weekOffset]);
   const [builderVisible, setBuilderVisible] = useState(false);
   const [weekBuilderVisible, setWeekBuilderVisible] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
@@ -398,7 +410,7 @@ export default function PlanScreen() {
               {formatDayHeading(selectedDateIso)}
             </Text>
             {isHer && selectedDayDone ? (
-              <MangaHankoStamp size={20} color={t.nowFill} />
+              <MangaHankoStamp size={20} color={t.isDark ? t.nowText : t.nowFill} />
             ) : null}
           </View>
           {selectedCards.length > 0 ? (
@@ -443,6 +455,7 @@ export default function PlanScreen() {
           ) : (
             selectedCards.map((card, idx) => {
               const isDone = card.state === 'DONE' || card.state === 'STUDIED';
+              const isSkipped = card.state === 'SKIPPED';
               return (
                 <View
                   key={card.id}
@@ -450,6 +463,7 @@ export default function PlanScreen() {
                     styles.cardRow,
                     idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
                     isDone && { backgroundColor: t.successSoft },
+                    isSkipped && { opacity: 0.62 },
                   ]}
                 >
                   <Pressable
@@ -464,7 +478,7 @@ export default function PlanScreen() {
                       style={[
                         styles.cardTitle,
                         {
-                          color: isDone ? t.inkSecondary : t.inkPrimary,
+                          color: isDone || isSkipped ? t.inkSecondary : t.inkPrimary,
                           textDecorationLine: card.state === 'DONE' ? 'line-through' : 'none',
                         },
                       ]}
@@ -480,6 +494,19 @@ export default function PlanScreen() {
                       <Text style={[styles.durText, { color: t.inkSecondary }]}>
                         {card.mins}m
                       </Text>
+                      {isSkipped ? (
+                        <View style={[styles.subjectPill, { backgroundColor: t.bgSubtle }]}>
+                          <Text style={[styles.subjectPillText, { color: t.inkSecondary }]}>
+                            Skipped
+                          </Text>
+                        </View>
+                      ) : card.state === 'STUDIED' ? (
+                        <View style={[styles.subjectPill, { backgroundColor: t.successSoft }]}>
+                          <Text style={[styles.subjectPillText, { color: t.inkSecondary }]}>
+                            Part studied
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   </Pressable>
                   <View style={styles.reorderCol}>
@@ -592,11 +619,13 @@ export default function PlanScreen() {
       <CardActionSheet
         card={actionCard}
         accent={accentFill}
+        isHer={isHer}
         onSetState={handleCardSetState}
         onSaveEdit={(card, patch) => updateCard(selectedDateIso, card.id, patch)}
         onRemove={(card) => {
           const { removedBlockIds } = removeCard(selectedDateIso, card.id);
           for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          showToastWithUndo(`Removed: ${card.title}`);
         }}
         onMoveToTomorrow={(card) => {
           const nextDate = addDays(selectedDateIso as StudyDate, 1);
@@ -605,6 +634,14 @@ export default function PlanScreen() {
           if (moved) {
             triggerHaptic('selection');
             showToastWithUndo(`Moved to ${formatDayHeading(nextDate)}`);
+          }
+        }}
+        onMoveToDate={(card, toDateIso) => {
+          const { moved, removedBlockIds } = moveCardToDate(selectedDateIso, card.id, toDateIso);
+          for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          if (moved) {
+            triggerHaptic('selection');
+            showToastWithUndo(`Moved to ${formatDayHeading(toDateIso)}`);
           }
         }}
         onClose={() => setActionCard(null)}
@@ -703,10 +740,31 @@ export default function PlanScreen() {
             </View>
             <Pressable
               onPress={handleConfirmCopy}
+              disabled={!Object.values(copyTargets).some(Boolean)}
               accessibilityRole="button"
-              style={[styles.addBtn, { backgroundColor: accentFill, margin: 16 }]}
+              style={[
+                styles.addBtn,
+                {
+                  backgroundColor: Object.values(copyTargets).some(Boolean)
+                    ? accentFill
+                    : t.bgSubtle,
+                  margin: 16,
+                  marginBottom: Math.max(insets.bottom, 16),
+                },
+              ]}
             >
-              <Text style={[styles.addBtnText, { color: t.onFill }]}>Copy cards</Text>
+              <Text
+                style={[
+                  styles.addBtnText,
+                  {
+                    color: Object.values(copyTargets).some(Boolean)
+                      ? t.onFill
+                      : t.inkSecondary,
+                  },
+                ]}
+              >
+                Copy tasks
+              </Text>
             </Pressable>
           </Pressable>
         </Pressable>

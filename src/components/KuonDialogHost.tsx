@@ -186,8 +186,8 @@ const styles = StyleSheet.create({
   panel: {
     width: '100%',
     maxWidth: 420,
-    borderRadius: RADIUS.none,
-    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.card + 2,
+    borderWidth: 1,
     overflow: 'hidden',
   },
   topRule: {

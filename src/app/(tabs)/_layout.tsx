@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -18,7 +18,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { ClassTestSheet } from '../../components/personal/ClassTestSheet';
 import { SettingsSheet } from '../../components/personal/SettingsSheet';
-import { SimpleTopicEditorSheet } from '../../components/personal/SimpleTopicEditorSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -39,7 +38,7 @@ function KuonGlidingTabBar({
   state,
   isHer,
 }: KuonTabBarProps & { isHer: boolean }) {
-  const { router: navRouter } = require('expo-router') as typeof import('expo-router');
+  const navRouter = useRouter();
   const t = useTokens();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -79,6 +78,7 @@ function KuonGlidingTabBar({
 
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
+  const glideColor = t.isDark ? accentText : accentFill;
 
   return (
     <View
@@ -93,7 +93,7 @@ function KuonGlidingTabBar({
     >
       <Animated.View
         pointerEvents="none"
-        style={[styles.glideBar, { backgroundColor: accentFill }, barStyle]}
+        style={[styles.glideBar, { backgroundColor: glideColor }, barStyle]}
       />
       {visibleRoutes.map((route) => {
         const focused = route.name === activeRouteName;
@@ -173,7 +173,6 @@ export default function TabsLayout() {
     if (nextIdx !== -1 && nextIdx !== prevIdx.current) {
       const dir: 1 | -1 = nextIdx > prevIdx.current ? 1 : -1;
       prevIdx.current = nextIdx;
-      triggerHaptic('selection');
       trigger({ kind: 'TAB_WIPE', nonce: Date.now(), direction: dir });
     }
   };
@@ -213,7 +212,6 @@ export default function TabsLayout() {
       {/* Single root host for Personal Edition sheets (+ Typing Lab tucked inside His Settings) */}
       <SettingsSheet visible={settingsVisible} onClose={closeSettings} />
       <ClassTestSheet visible={classTestVisible} onClose={closeClassTest} />
-      <SimpleTopicEditorSheet />
       <TypingLabModal visible={typingLogVisible} onClose={closeTypingLog} />
     </View>
   );

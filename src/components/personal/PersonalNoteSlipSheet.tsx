@@ -59,7 +59,7 @@ export function PersonalNoteSlipSheet({
                 <Text style={[styles.noteCount, { color: t.inkSecondary }]}>
                   {(noteIdx % total) + 1} / {total}
                 </Text>
-                <MangaHankoStamp size={26} color={t.nowFill} accessibilityLabel="Rose seal" />
+                <MangaHankoStamp size={26} color={t.isDark ? t.nowText : t.nowFill} accessibilityLabel="Rose seal" />
               </View>
             </View>
 

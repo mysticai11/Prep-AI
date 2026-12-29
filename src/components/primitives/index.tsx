@@ -532,14 +532,16 @@ export interface ToastProps {
 
 export function Toast({ message, actionLabel, onAction, onDismiss }: ToastProps) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   if (!message) return null;
   return (
     <View
       style={[
         styles.toast,
         {
+          bottom: Math.max(insets.bottom, 12) + 74,
           backgroundColor: t.fg,
-          borderColor: t.fg,
+          borderColor: t.borderHairline,
         },
       ]}
     >
@@ -800,11 +802,10 @@ const styles = StyleSheet.create({
   },
   toast: {
     position: 'absolute',
-    bottom: 80,
     left: GRID.outerMargin,
     right: GRID.outerMargin,
-    borderWidth: GRID.ruleThick,
-    borderRadius: RADIUS.none,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
     paddingHorizontal: 14,
     paddingVertical: 12,
     flexDirection: 'row',

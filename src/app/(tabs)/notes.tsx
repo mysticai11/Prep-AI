@@ -150,13 +150,13 @@ export default function NotesScreen() {
             <Mail size={20} color={accentText} strokeWidth={1.8} />
             <View style={styles.envelopeBody}>
               <Text style={[styles.envelopeTitle, { color: t.inkPrimary }]}>
-                Notes from you
+                A note for you
               </Text>
               <Text style={[styles.envelopeSub, { color: t.inkSecondary }]}>
                 Open today&apos;s note slip anytime
               </Text>
             </View>
-            <MangaHankoStamp size={22} color={t.nowFill} />
+            <MangaHankoStamp size={22} color={t.isDark ? t.nowText : t.nowFill} />
             <ChevronRight size={16} color={accentText} />
           </Pressable>
         ) : null}

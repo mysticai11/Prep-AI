@@ -33,6 +33,7 @@ import { triggerHaptic } from '../../core/native/haptics';
 import type { WeeklyCard, WeeklyCardState } from '../../core/weekly/types';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
+import { getPref, setPref } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
@@ -94,7 +95,6 @@ export default function TodayScreen() {
   const [addVisible, setAddVisible] = useState(false);
   const [actionCard, setActionCard] = useState<WeeklyCard | null>(null);
 
-  const prevCompleteRef = useRef(false);
   const dayClearedFiredForDateRef = useRef<string | null>(null);
 
   const activeWs = useMemo(
@@ -208,24 +208,33 @@ export default function TodayScreen() {
     };
   }, [isHer, examMilestones, activeWorkspaceId, canonicalTopics, todayIso]);
 
-  // Single-fire DAY_CLEARED per day when day transitions incomplete -> complete
+  // Single-fire DAY_CLEARED once per workspace+date when transitioning incomplete -> complete
+  const prevCompleteRef = useRef<boolean | null>(null);
   useEffect(() => {
-    if (
-      isDayComplete &&
-      !prevCompleteRef.current &&
-      hasAnyActivityToday &&
-      dayClearedFiredForDateRef.current !== todayIso
-    ) {
-      dayClearedFiredForDateRef.current = todayIso;
+    const firedKey = `day_cleared_fired_${activeWorkspaceId}`;
+    const alreadyFiredToday =
+      dayClearedFiredForDateRef.current === `${activeWorkspaceId}:${todayIso}` ||
+      getPref(firedKey, '') === todayIso;
+    if (prevCompleteRef.current === null) {
+      prevCompleteRef.current = isDayComplete;
+      if (isDayComplete && !alreadyFiredToday) {
+        dayClearedFiredForDateRef.current = `${activeWorkspaceId}:${todayIso}`;
+      }
+      return;
+    }
+    if (isDayComplete && !prevCompleteRef.current && hasAnyActivityToday && !alreadyFiredToday) {
+      dayClearedFiredForDateRef.current = `${activeWorkspaceId}:${todayIso}`;
+      setPref(firedKey, todayIso);
       triggerSakuga({
         kind: 'DAY_CLEARED',
         nonce: Date.now(),
         dayNumber: 1,
+        label: 'DAY CLEARED',
         variant: isHer ? 'SAKURA' : 'SHONEN',
       });
     }
     prevCompleteRef.current = isDayComplete;
-  }, [isDayComplete, hasAnyActivityToday, todayIso, isHer, triggerSakuga]);
+  }, [isDayComplete, hasAnyActivityToday, activeWorkspaceId, todayIso, isHer, triggerSakuga]);
 
   const fireDoneEffects = (key: string) => {
     triggerHaptic('success');
@@ -592,7 +601,7 @@ export default function TodayScreen() {
                       ]}
                     >
                       {mathsLoggedTodayCount > 0 ? (
-                        <Check size={14} color={t.onFill} strokeWidth={2.8} />
+                        <Check size={14} color={t.onSuccess} strokeWidth={2.8} />
                       ) : null}
                     </Pressable>
                     <View style={styles.rowBody}>
@@ -649,7 +658,7 @@ export default function TodayScreen() {
                       ]}
                     >
                       {reasoningLoggedTodayCount > 0 ? (
-                        <Check size={14} color={t.onFill} strokeWidth={2.8} />
+                        <Check size={14} color={t.onSuccess} strokeWidth={2.8} />
                       ) : null}
                     </Pressable>
                     <Pressable
@@ -741,7 +750,7 @@ export default function TodayScreen() {
                       ]}
                     >
                       {isDone ? (
-                        <Check size={14} color={t.onFill} strokeWidth={2.8} />
+                        <Check size={14} color={t.onSuccess} strokeWidth={2.8} />
                       ) : null}
                     </Pressable>
                     <Pressable
@@ -835,7 +844,7 @@ export default function TodayScreen() {
                 </View>
                 <MangaHankoStamp
                   size={34}
-                  color={isHer ? t.nowFill : t.success}
+                  color={isHer ? (t.isDark ? t.nowText : t.nowFill) : t.success}
                   accessibilityLabel="Day complete stamp"
                 />
               </View>
@@ -847,6 +856,7 @@ export default function TodayScreen() {
       <CardActionSheet
         card={actionCard}
         accent={accentFill}
+        isHer={isHer}
         onSetState={handleCardSetState}
         onSaveEdit={(card, patch) => updateCard(todayIso, card.id, patch)}
         onRemove={(card) => {
@@ -855,8 +865,17 @@ export default function TodayScreen() {
           if (card.topicId) {
             reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
           }
+          showToastWithUndo(`Removed: ${card.title}`);
         }}
         onMoveToTomorrow={handleMoveToTomorrow}
+        onMoveToDate={(card, toDateIso) => {
+          const { moved, removedBlockIds } = moveCardToDate(todayIso, card.id, toDateIso);
+          for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          if (moved) {
+            triggerHaptic('selection');
+            showToastWithUndo(`Moved to ${formatCalendarDayLabel(toDateIso)}`);
+          }
+        }}
         onClose={() => setActionCard(null)}
       />
 

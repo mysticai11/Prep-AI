@@ -135,9 +135,10 @@ function RootShell() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const id = setTimeout(clearToast, 1800);
+    const ms = toastUndo ? 4200 : 2400;
+    const id = setTimeout(clearToast, ms);
     return () => clearTimeout(id);
-  }, [toastMessage, clearToast]);
+  }, [toastMessage, toastUndo, clearToast]);
 
   return (
     <View style={[styles.flex, { backgroundColor: t.bg }]}>
@@ -183,7 +184,6 @@ export default function RootLayout() {
   useEffect(() => {
     hydrate();
     hydrateSakuga();
-    useLearningStore.getState().hydrate();
   }, [hydrate, hydrateSakuga]);
 
   useEffect(() => {

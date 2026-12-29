@@ -88,9 +88,7 @@ export function SakugaOverlay() {
       lastEvent.kind === 'DAY_CLEARED'
         ? lastEvent.label
           ? lastEvent.label
-          : variant === 'SAKURA'
-            ? 'DAY CLEARED'
-            : `DAY ${lastEvent.dayNumber} CLEARED`
+          : 'DAY CLEARED'
         : 'MOCK LOGGED';
     const color =
       variant === 'SAKURA'

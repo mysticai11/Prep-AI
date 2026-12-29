@@ -13,6 +13,7 @@ export interface SwissTokens {
   accent: string;
   accentSoft: string;
   successSoft: string;
+  onSuccess: string;
 
   // Core palette (shared across screens & primitives)
   bg: string;
@@ -67,6 +68,7 @@ export const LIGHT_SWISS: SwissTokens = {
   accent: '#2B3FCB',
   accentSoft: '#EEF0FC',
   successSoft: '#EBF7F0',
+  onSuccess: '#FFFFFF',
 
   bg: '#FAFAF8',
   plane: '#FFFFFF',
@@ -119,6 +121,7 @@ export const MIDNIGHT_SWISS: SwissTokens = {
   accent: '#8FA3FD',
   accentSoft: '#1D2547',
   successSoft: '#132A1E',
+  onSuccess: '#0B1210',
 
   bg: '#111420',
   plane: '#181C2C',
@@ -171,6 +174,7 @@ export const AMOLED_SWISS: SwissTokens = {
   accent: '#8FA3FD',
   accentSoft: '#161C38',
   successSoft: '#0E2419',
+  onSuccess: '#0B1210',
 
   bg: '#000000',
   plane: '#0C0D12',
@@ -223,6 +227,7 @@ export const SAKURA_SWISS: SwissTokens = {
   accent: '#B4265A',
   accentSoft: '#FCE8F0',
   successSoft: '#EBF7F0',
+  onSuccess: '#FFFFFF',
 
   bg: '#FFF9FA',
   plane: '#FFFFFF',
