@@ -4,6 +4,14 @@ import {
   loadLearningSubtopics,
   loadPracticeRecords,
 } from './learningRepository';
+import {
+  loadAllClassLogStateRows,
+  loadAllWeeklyDayCardRows,
+} from './weeklyPlannerRepository';
+import type {
+  ClassLogStateRow,
+  WeeklyDayCardRow,
+} from '../core/weekly/types';
 import type {
   DbLearningConceptRow,
   DbLearningSubtopicRow,
@@ -391,6 +399,8 @@ export interface FullSqliteSnapshot {
   learningSubtopics?: DbLearningSubtopicRow[];
   learningConcepts?: DbLearningConceptRow[];
   practiceRecords?: DbPracticeRecordRow[];
+  weeklyDayCards?: WeeklyDayCardRow[];
+  classLogStates?: ClassLogStateRow[];
 }
 
 export function isDatabaseSeeded(): boolean {
@@ -675,6 +685,8 @@ export function loadFullSnapshot(): FullSqliteSnapshot {
     learningSubtopics: loadLearningSubtopics(db),
     learningConcepts: loadLearningConcepts(db),
     practiceRecords: loadPracticeRecords(db),
+    weeklyDayCards: loadAllWeeklyDayCardRows(db),
+    classLogStates: loadAllClassLogStateRows(db),
   };
 }
 
@@ -1510,6 +1522,8 @@ export function loadFullBackupData() {
     learningSubtopics: snap.learningSubtopics ?? [],
     learningConcepts: snap.learningConcepts ?? [],
     practiceRecords: snap.practiceRecords ?? [],
+    weeklyDayCards: snap.weeklyDayCards ?? [],
+    classLogStates: snap.classLogStates ?? [],
     pyqPacks: snap.pyqPacks ?? [],
     pyqPassages: snap.pyqPassages ?? [],
     pyqQuestions: (snap.pyqQuestions ?? []).map((q) => ({

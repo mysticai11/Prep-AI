@@ -23,6 +23,7 @@ import { Toast } from '../components/primitives';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
 import { useLearningStore } from '../stores/useLearningStore';
+import { useWeeklyStore } from '../stores/useWeeklyStore';
 import { ThemeProvider, useTokens } from '../theme/ThemeProvider';
 import { FONTS, GRID, MIDNIGHT_SWISS, MOTION, RADIUS } from '../theme/tokens';
 
@@ -177,6 +178,7 @@ export default function RootLayout() {
 
   const theme = useExamStore((s) => s.theme);
   const hydrated = useExamStore((s) => s.hydrated);
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const hydrate = useExamStore((s) => s.hydrate);
   const hydrateSakuga = useSakugaStore((s) => s.hydratePrefs);
 
@@ -185,6 +187,11 @@ export default function RootLayout() {
     hydrateSakuga();
     useLearningStore.getState().hydrate();
   }, [hydrate, hydrateSakuga]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    useWeeklyStore.getState().hydrateForWorkspace(activeWorkspaceId);
+  }, [hydrated, activeWorkspaceId]);
 
   useEffect(() => {
     if (fontsLoaded && hydrated) {

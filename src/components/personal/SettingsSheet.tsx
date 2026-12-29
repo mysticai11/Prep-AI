@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { ChevronRight, Download, FolderOpen, Keyboard, Trash2, Upload, Users, X } from 'lucide-react-native';
+import { ChevronRight, Download, FolderOpen, Keyboard, RotateCcw, Trash2, Upload, Users, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
   isNursingWorkspaceProfile,
@@ -53,6 +53,7 @@ export function SettingsSheet({
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
   const eraseAllUserData = useExamStore((s) => s.eraseAllUserData);
+  const resetWorkspaceProgress = useExamStore((s) => s.resetWorkspaceProgress);
   const updatePersonalScheduleConfig = useExamStore((s) => s.updatePersonalScheduleConfig);
   const switchPersonalUser = useExamStore((s) => s.switchPersonalUser);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
@@ -154,6 +155,24 @@ export function SettingsSheet({
     } catch {
       showKuonAlert('Restore failed', 'Could not read that file. Export a fresh JSON backup and try again.');
     }
+  };
+
+  const handleResetWorkspace = () => {
+    showKuonAlert(
+      'Reset workspace progress?',
+      'Clears completed topics, weekly cards, class logs, and study history for this workspace. Your name, theme, role, and exam dates stay safe.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset Progress',
+          style: 'destructive',
+          onPress: () => {
+            onClose();
+            setTimeout(() => resetWorkspaceProgress(), 150);
+          },
+        },
+      ],
+    );
   };
 
   const handleFactoryReset = () => {
@@ -429,6 +448,18 @@ export function SettingsSheet({
           <Text style={[styles.sectionLabel, { color: t.nowText, marginTop: 22 }]}>
             DANGER ZONE
           </Text>
+          <Pressable
+            onPress={handleResetWorkspace}
+            accessibilityRole="button"
+            accessibilityLabel="Reset workspace progress"
+            style={[styles.actionRow, { borderColor: t.controlOutline, backgroundColor: t.plane }]}
+          >
+            <RotateCcw size={18} color={t.fg} />
+            <Text style={[styles.actionTitle, { color: t.fg }]}>
+              Reset Workspace Progress
+            </Text>
+            <ChevronRight size={18} color={t.inkMuted} />
+          </Pressable>
           <Pressable
             onPress={handleFactoryReset}
             accessibilityRole="button"

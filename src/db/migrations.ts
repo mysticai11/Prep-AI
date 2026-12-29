@@ -646,4 +646,43 @@ export function runMigrations(db: SQLiteDatabase): void {
     });
     current = 15;
   }
+
+  if (current < 16) {
+    db.withTransactionSync(() => {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS weekly_day_cards (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          date_iso TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          subject TEXT NOT NULL,
+          title TEXT NOT NULL,
+          mins INTEGER NOT NULL DEFAULT 45,
+          note TEXT,
+          topic_id TEXT,
+          state TEXT NOT NULL DEFAULT 'PENDING',
+          pinned INTEGER NOT NULL DEFAULT 0,
+          log_block_id TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_weekly_day_cards_ws_date
+          ON weekly_day_cards (workspace_id, date_iso, position);
+
+        CREATE TABLE IF NOT EXISTS class_log_state (
+          workspace_id TEXT NOT NULL,
+          log_kind TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (workspace_id, log_kind)
+        );
+      `);
+      db.runSync('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);', [
+        16,
+        Date.now(),
+      ]);
+    });
+    current = 16;
+  }
 }

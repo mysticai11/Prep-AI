@@ -19,6 +19,8 @@ export const USER_PREF_KEYS = [
   'mastery_thresholds_json',
   'locked_study_days_json',
   'drill_topic_links_json',
+  'haptics_enabled',
+  'personal_role',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];
@@ -436,6 +438,30 @@ const NursingClinicalLogSchema = z.object({
   updated_at: z.number().finite(),
 });
 
+const WeeklyDayCardSchema = z.object({
+  id: z.string().min(1),
+  workspace_id: z.string().min(1),
+  date_iso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  position: z.number().int().min(0),
+  subject: z.string().min(1),
+  title: z.string().min(1),
+  mins: z.number().int().min(1).optional().default(45),
+  note: NullableString,
+  topic_id: NullableString,
+  state: z.enum(['PENDING', 'DONE', 'STUDIED', 'SKIPPED']).optional().default('PENDING'),
+  pinned: z.number().int().min(0).max(1).optional().default(0),
+  log_block_id: NullableString,
+  created_at: z.number().finite(),
+  updated_at: z.number().finite(),
+});
+
+const ClassLogStateSchema = z.object({
+  workspace_id: z.string().min(1),
+  log_kind: z.enum(['MATHS_HERO', 'REASONING_YT']),
+  payload_json: z.string(),
+  updated_at: z.number().finite(),
+});
+
 const BackupSnapshotSchema = z.object({
   workspaces: z.array(WorkspaceSchema).min(1),
   canonicalTopics: z.array(CanonicalTopicSchema),
@@ -458,6 +484,8 @@ const BackupSnapshotSchema = z.object({
   learningSubtopics: z.array(LearningSubtopicSchema).optional().default([]),
   learningConcepts: z.array(LearningConceptSchema).optional().default([]),
   practiceRecords: z.array(PracticeRecordSchema).optional().default([]),
+  weeklyDayCards: z.array(WeeklyDayCardSchema).optional().default([]),
+  classLogStates: z.array(ClassLogStateSchema).optional().default([]),
   pyqPacks: z.array(PyqPackSchema).optional(),
   pyqPassages: z.array(PyqPassageSchema).optional(),
   pyqQuestions: z.array(PyqQuestionSchema).optional(),
@@ -506,6 +534,8 @@ export interface NormalizedBackupData {
   learningSubtopics: Array<z.infer<typeof LearningSubtopicSchema>>;
   learningConcepts: Array<z.infer<typeof LearningConceptSchema>>;
   practiceRecords: Array<z.infer<typeof PracticeRecordSchema>>;
+  weeklyDayCards: Array<z.infer<typeof WeeklyDayCardSchema>>;
+  classLogStates: Array<z.infer<typeof ClassLogStateSchema>>;
   hasPyqTables: boolean;
   pyqPacks: Array<z.infer<typeof PyqPackSchema>>;
   pyqPassages: Array<z.infer<typeof PyqPassageSchema>>;
@@ -549,6 +579,8 @@ export function buildSqliteBackupJson(snapshot: {
   learningSubtopics?: NormalizedBackupData['learningSubtopics'];
   learningConcepts?: NormalizedBackupData['learningConcepts'];
   practiceRecords?: NormalizedBackupData['practiceRecords'];
+  weeklyDayCards?: NormalizedBackupData['weeklyDayCards'];
+  classLogStates?: NormalizedBackupData['classLogStates'];
   pyqPacks: NormalizedBackupData['pyqPacks'];
   pyqPassages: NormalizedBackupData['pyqPassages'];
   pyqQuestions: NormalizedBackupData['pyqQuestions'];
@@ -572,6 +604,8 @@ export function buildSqliteBackupJson(snapshot: {
         learningSubtopics: snapshot.learningSubtopics ?? [],
         learningConcepts: snapshot.learningConcepts ?? [],
         practiceRecords: snapshot.practiceRecords ?? [],
+        weeklyDayCards: snapshot.weeklyDayCards ?? [],
+        classLogStates: snapshot.classLogStates ?? [],
         userPrefs: filterUserPrefs(snapshot.userPrefs),
       },
     },
@@ -635,6 +669,8 @@ export function parseSqliteBackupJson(raw: string):
       learningSubtopics: snapshot.learningSubtopics,
       learningConcepts: snapshot.learningConcepts,
       practiceRecords: snapshot.practiceRecords,
+      weeklyDayCards: snapshot.weeklyDayCards,
+      classLogStates: snapshot.classLogStates,
       hasPyqTables,
       pyqPacks: snapshot.pyqPacks ?? [],
       pyqPassages: snapshot.pyqPassages ?? [],
@@ -686,6 +722,8 @@ export function executeAtomicRestore(
       DELETE FROM practice_records;
       DELETE FROM learning_concepts;
       DELETE FROM learning_subtopics;
+      DELETE FROM weekly_day_cards;
+      DELETE FROM class_log_state;
     `);
 
     if (data.hasPyqTables) {
@@ -1168,6 +1206,39 @@ export function executeAtomicRestore(
           pr.time_spent_sec,
           pr.attempted_at,
         ],
+      );
+    }
+
+    for (const wc of data.weeklyDayCards ?? []) {
+      db.runSync(
+        `INSERT INTO weekly_day_cards
+         (id, workspace_id, date_iso, position, subject, title, mins, note, topic_id,
+          state, pinned, log_block_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          wc.id,
+          wc.workspace_id,
+          wc.date_iso,
+          wc.position,
+          wc.subject,
+          wc.title,
+          wc.mins,
+          wc.note ?? null,
+          wc.topic_id ?? null,
+          wc.state,
+          wc.pinned,
+          wc.log_block_id ?? null,
+          wc.created_at,
+          wc.updated_at,
+        ],
+      );
+    }
+
+    for (const cl of data.classLogStates ?? []) {
+      db.runSync(
+        `INSERT INTO class_log_state (workspace_id, log_kind, payload_json, updated_at)
+         VALUES (?, ?, ?, ?);`,
+        [cl.workspace_id, cl.log_kind, cl.payload_json, cl.updated_at],
       );
     }
 

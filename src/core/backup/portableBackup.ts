@@ -38,6 +38,8 @@ export const BackupEnvelopeSchema = z.object({
     vocabCards: z.array(z.any()),
     dailyVocab: z.record(z.string(), z.object({ words: z.number(), idioms: z.number() })),
   }),
+  weeklyDayCards: z.array(z.any()).optional().default([]),
+  classLogStates: z.array(z.any()).optional().default([]),
 });
 
 export interface PortableBackupPayload {
@@ -63,6 +65,8 @@ export interface PortableBackupPayload {
     vocabCards: VocabCard[];
     dailyVocab: Record<string, DailyVocabCounter>;
   };
+  weeklyDayCards?: Array<Record<string, unknown>>;
+  classLogStates?: Array<Record<string, unknown>>;
 }
 
 export function createBackupJson(payload: Omit<PortableBackupPayload, 'schemaVersion' | 'appName' | 'exportedAtIso'>): string {

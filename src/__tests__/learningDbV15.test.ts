@@ -55,13 +55,13 @@ describe('SQLite v15 learning breakdown, backup v7, and reset parity', () => {
     const vFirst = db.getFirstSync<{ version: number }>(
       'SELECT MAX(version) as version FROM schema_migrations;',
     );
-    expect(vFirst?.version).toBe(15);
+    expect(vFirst?.version).toBeGreaterThanOrEqual(15);
 
     runMigrations(db as unknown as Parameters<typeof runMigrations>[0]);
     const vSecond = db.getFirstSync<{ version: number }>(
       'SELECT MAX(version) as version FROM schema_migrations;',
     );
-    expect(vSecond?.version).toBe(15);
+    expect(vSecond?.version).toBe(vFirst?.version);
   });
 
   it('persists learning subtopics, concepts, practice records, and block metadata', () => {

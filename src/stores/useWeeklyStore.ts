@@ -1,0 +1,527 @@
+// Zustand v5 store for Kuon Weekly & Manual Study Edition (v16).
+// Keeps frozen weekly cards & simple class logs cleanly decoupled from legacy useExamStore.
+import { create } from 'zustand';
+import { getDatabase } from '../db/database';
+import {
+  clearWeeklyDay,
+  loadMathsHeroLog,
+  loadReasoningTopicLog,
+  loadWeeklyCardsForWorkspace,
+  replaceMultipleWeeklyDays,
+  replaceWeeklyDayCards,
+  saveClassLogState,
+  updateWeeklyCardStateInDb,
+  upsertWeeklyCard,
+} from '../db/weeklyPlannerRepository';
+import { mergeImportedDayCards } from '../core/weekly/weeklyImport';
+import {
+  createEmptyMathsHeroLog,
+  createEmptyReasoningTopicLog,
+  type MathsHeroLog,
+  type ReasoningTopicLog,
+  type WeeklyCard,
+  type WeeklyCardState,
+  type WeeklyImportPayload,
+} from '../core/weekly/types';
+
+// Module-level constants for Zustand v5 selector stability (never return inline [] or {}).
+export const EMPTY_WEEKLY_CARDS: WeeklyCard[] = [];
+
+export interface LastClassLogUndo {
+  kind: 'MATHS_HERO' | 'REASONING_YT';
+  prevMaths?: MathsHeroLog;
+  prevReasoning?: ReasoningTopicLog;
+  blockId: string;
+}
+
+export interface LastCardStateUndo {
+  cardId: string;
+  dateIso: string;
+  prevState: WeeklyCardState;
+  prevLogBlockId: string | null;
+  insertedBlockId: string | null;
+}
+
+interface WeeklyStoreState {
+  workspaceId: string | null;
+  cardsByDate: Record<string, WeeklyCard[]>;
+  mathsHero: MathsHeroLog;
+  reasoning: ReasoningTopicLog;
+  lastUndo: LastClassLogUndo | null;
+  lastCardUndo: LastCardStateUndo | null;
+
+  hydrateForWorkspace: (workspaceId: string | null) => void;
+  resetMemoryState: () => void;
+
+  importWeek: (
+    payload: WeeklyImportPayload,
+    options?: { keepDone?: boolean },
+  ) => { dayCount: number; cardCount: number };
+
+  addCardToDay: (
+    dateIso: string,
+    input: {
+      subject: string;
+      title: string;
+      mins: number;
+      note?: string;
+      topicId?: string | null;
+      pinned?: boolean;
+    },
+  ) => WeeklyCard | null;
+
+  addCardsToDay: (
+    dateIso: string,
+    inputs: Array<{
+      subject: string;
+      title: string;
+      mins: number;
+      note?: string;
+      topicId?: string | null;
+    }>,
+  ) => WeeklyCard[];
+
+  updateCard: (
+    dateIso: string,
+    cardId: string,
+    patch: Partial<Pick<WeeklyCard, 'title' | 'subject' | 'mins' | 'note' | 'pinned'>>,
+  ) => void;
+
+  removeCard: (dateIso: string, cardId: string) => void;
+  reorderDayCard: (dateIso: string, cardId: string, direction: 'UP' | 'DOWN') => void;
+  copyDayToDates: (sourceDateIso: string, targetDateIsos: string[]) => number;
+  clearDay: (dateIso: string) => void;
+
+  setCardState: (
+    dateIso: string,
+    cardId: string,
+    nextState: WeeklyCardState,
+    options?: { logBlockId?: string | null },
+  ) => LastCardStateUndo | null;
+
+  undoLastCardState: () => LastCardStateUndo | null;
+
+  // His simple class logs
+  logMathsHeroClass: (todayIso: string, blockId: string, note?: string) => MathsHeroLog | null;
+  pickReasoningTopic: (topicId: string, topicTitle: string) => void;
+  logReasoningClass: (todayIso: string, blockId: string) => ReasoningTopicLog | null;
+  finishReasoningTopic: (todayIso: string) => { topicId: string; topicTitle: string; classesDone: number } | null;
+  undoLastClassLog: () => LastClassLogUndo | null;
+  clearLastUndo: () => void;
+}
+
+function groupByDate(cards: WeeklyCard[]): Record<string, WeeklyCard[]> {
+  const out: Record<string, WeeklyCard[]> = {};
+  for (const c of cards) {
+    const list = out[c.dateIso] ?? [];
+    list.push(c);
+    out[c.dateIso] = list;
+  }
+  for (const key of Object.keys(out)) {
+    out[key].sort((a, b) => a.position - b.position);
+  }
+  return out;
+}
+
+function makeCardId(dateIso: string, suffix: string | number): string {
+  return `wk_${dateIso}_${Date.now().toString(36)}_${suffix}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
+  workspaceId: null,
+  cardsByDate: {},
+  mathsHero: createEmptyMathsHeroLog(),
+  reasoning: createEmptyReasoningTopicLog(),
+  lastUndo: null,
+  lastCardUndo: null,
+
+  hydrateForWorkspace: (workspaceId) => {
+    if (!workspaceId) {
+      set({
+        workspaceId: null,
+        cardsByDate: {},
+        mathsHero: createEmptyMathsHeroLog(),
+        reasoning: createEmptyReasoningTopicLog(),
+        lastUndo: null,
+        lastCardUndo: null,
+      });
+      return;
+    }
+    const db = getDatabase();
+    const cards = loadWeeklyCardsForWorkspace(db, workspaceId);
+    const mathsHero = loadMathsHeroLog(db, workspaceId);
+    const reasoning = loadReasoningTopicLog(db, workspaceId);
+    set({
+      workspaceId,
+      cardsByDate: groupByDate(cards),
+      mathsHero,
+      reasoning,
+      lastUndo: null,
+      lastCardUndo: null,
+    });
+  },
+
+  resetMemoryState: () => {
+    set({
+      cardsByDate: {},
+      mathsHero: createEmptyMathsHeroLog(),
+      reasoning: createEmptyReasoningTopicLog(),
+      lastUndo: null,
+      lastCardUndo: null,
+    });
+  },
+
+  importWeek: (payload, options) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return { dayCount: 0, cardCount: 0 };
+    const keepDone = options?.keepDone ?? true;
+    const now = Date.now();
+    const currentByDate = get().cardsByDate;
+    const mergedDays: Record<string, WeeklyCard[]> = {};
+    let totalCards = 0;
+
+    for (const [dateIso, inputs] of Object.entries(payload.days)) {
+      const existing = currentByDate[dateIso] ?? [];
+      const merged = mergeImportedDayCards(existing, inputs, {
+        workspaceId: wsId,
+        dateIso,
+        keepDone,
+        now,
+        idFactory: (idx) => makeCardId(dateIso, idx),
+      });
+      mergedDays[dateIso] = merged;
+      totalCards += merged.length;
+    }
+
+    const db = getDatabase();
+    replaceMultipleWeeklyDays(db, wsId, mergedDays);
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, ...mergedDays },
+    }));
+    return { dayCount: Object.keys(mergedDays).length, cardCount: totalCards };
+  },
+
+  addCardToDay: (dateIso, input) => {
+    const created = get().addCardsToDay(dateIso, [input]);
+    return created[0] ?? null;
+  },
+
+  addCardsToDay: (dateIso, inputs) => {
+    const wsId = get().workspaceId;
+    if (!wsId || inputs.length === 0) return [];
+    const now = Date.now();
+    const existing = get().cardsByDate[dateIso] ?? [];
+    const newCards: WeeklyCard[] = inputs.map((inp, idx) => ({
+      id: makeCardId(dateIso, existing.length + idx),
+      workspaceId: wsId,
+      dateIso,
+      position: existing.length + idx,
+      subject: inp.subject.trim() || 'General',
+      title: inp.title.trim(),
+      mins: Math.max(10, Math.min(240, Math.round(inp.mins || 45))),
+      note: inp.note?.trim() || undefined,
+      topicId: inp.topicId ?? null,
+      state: 'PENDING',
+      pinned: false,
+      logBlockId: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+
+    const db = getDatabase();
+    db.withTransactionSync(() => {
+      for (const c of newCards) {
+        upsertWeeklyCard(db, c);
+      }
+    });
+    const nextList = [...existing, ...newCards];
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, [dateIso]: nextList },
+    }));
+    return newCards;
+  },
+
+  updateCard: (dateIso, cardId, patch) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const existing = get().cardsByDate[dateIso] ?? [];
+    const idx = existing.findIndex((c) => c.id === cardId);
+    if (idx < 0) return;
+    const updated: WeeklyCard = {
+      ...existing[idx],
+      ...patch,
+      mins:
+        patch.mins !== undefined
+          ? Math.max(10, Math.min(240, Math.round(patch.mins)))
+          : existing[idx].mins,
+      updatedAt: Date.now(),
+    };
+    const db = getDatabase();
+    upsertWeeklyCard(db, updated);
+    const nextList = existing.slice();
+    nextList[idx] = updated;
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, [dateIso]: nextList },
+    }));
+  },
+
+  removeCard: (dateIso, cardId) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const existing = get().cardsByDate[dateIso] ?? [];
+    const nextList = existing
+      .filter((c) => c.id !== cardId)
+      .map((c, idx) => ({ ...c, position: idx }));
+    const db = getDatabase();
+    replaceWeeklyDayCards(db, wsId, dateIso, nextList);
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, [dateIso]: nextList },
+    }));
+  },
+
+  reorderDayCard: (dateIso, cardId, direction) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const existing = get().cardsByDate[dateIso] ?? [];
+    const idx = existing.findIndex((c) => c.id === cardId);
+    if (idx < 0) return;
+    const swapIdx = direction === 'UP' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= existing.length) return;
+    const nextList = existing.slice();
+    const tmp = nextList[idx];
+    nextList[idx] = nextList[swapIdx];
+    nextList[swapIdx] = tmp;
+    const reindexed = nextList.map((c, i) => ({ ...c, position: i }));
+    const db = getDatabase();
+    replaceWeeklyDayCards(db, wsId, dateIso, reindexed);
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, [dateIso]: reindexed },
+    }));
+  },
+
+  copyDayToDates: (sourceDateIso, targetDateIsos) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return 0;
+    const source = get().cardsByDate[sourceDateIso] ?? [];
+    if (source.length === 0) return 0;
+    const targets = targetDateIsos.filter((d) => d !== sourceDateIso);
+    if (targets.length === 0) return 0;
+
+    const now = Date.now();
+    const updates: Record<string, WeeklyCard[]> = {};
+    for (const targetDate of targets) {
+      const existing = get().cardsByDate[targetDate] ?? [];
+      const cloned: WeeklyCard[] = source.map((c, i) => ({
+        ...c,
+        id: makeCardId(targetDate, `cp${i}`),
+        dateIso: targetDate,
+        position: existing.length + i,
+        state: 'PENDING',
+        logBlockId: null,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      updates[targetDate] = [...existing, ...cloned];
+    }
+
+    const db = getDatabase();
+    replaceMultipleWeeklyDays(db, wsId, updates);
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, ...updates },
+    }));
+    return targets.length;
+  },
+
+  clearDay: (dateIso) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const db = getDatabase();
+    clearWeeklyDay(db, wsId, dateIso);
+    set((s) => {
+      const next = { ...s.cardsByDate };
+      delete next[dateIso];
+      return { cardsByDate: next };
+    });
+  },
+
+  setCardState: (dateIso, cardId, nextState, options) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return null;
+    const existing = get().cardsByDate[dateIso] ?? [];
+    const idx = existing.findIndex((c) => c.id === cardId);
+    if (idx < 0) return null;
+    const prev = existing[idx];
+    const logBlockId =
+      options?.logBlockId !== undefined ? options.logBlockId : prev.logBlockId ?? null;
+    const now = Date.now();
+    const db = getDatabase();
+    updateWeeklyCardStateInDb(db, cardId, wsId, nextState, logBlockId, now);
+    const nextList = existing.slice();
+    // Order invariant: NEVER reorder cards on state change.
+    nextList[idx] = { ...prev, state: nextState, logBlockId, updatedAt: now };
+    const undo: LastCardStateUndo = {
+      cardId,
+      dateIso,
+      prevState: prev.state,
+      prevLogBlockId: prev.logBlockId ?? null,
+      insertedBlockId: nextState === 'DONE' || nextState === 'STUDIED' ? logBlockId : null,
+    };
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, [dateIso]: nextList },
+      lastCardUndo: undo,
+    }));
+    return undo;
+  },
+
+  undoLastCardState: () => {
+    const wsId = get().workspaceId;
+    const undo = get().lastCardUndo;
+    if (!wsId || !undo) return null;
+    const existing = get().cardsByDate[undo.dateIso] ?? [];
+    const idx = existing.findIndex((c) => c.id === undo.cardId);
+    if (idx < 0) {
+      set({ lastCardUndo: null });
+      return null;
+    }
+    const now = Date.now();
+    const db = getDatabase();
+    updateWeeklyCardStateInDb(
+      db,
+      undo.cardId,
+      wsId,
+      undo.prevState,
+      undo.prevLogBlockId,
+      now,
+    );
+    const nextList = existing.slice();
+    nextList[idx] = {
+      ...nextList[idx],
+      state: undo.prevState,
+      logBlockId: undo.prevLogBlockId,
+      updatedAt: now,
+    };
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, [undo.dateIso]: nextList },
+      lastCardUndo: null,
+    }));
+    return undo;
+  },
+
+  logMathsHeroClass: (todayIso, blockId, note) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return null;
+    const prev = get().mathsHero;
+    const nextNumber = prev.classesDone + 1;
+    const next: MathsHeroLog = {
+      classesDone: nextNumber,
+      history: [
+        ...prev.history,
+        { classNumber: nextNumber, dateIso: todayIso, loggedAt: Date.now(), note },
+      ],
+    };
+    const db = getDatabase();
+    saveClassLogState(db, wsId, 'MATHS_HERO', next);
+    set({
+      mathsHero: next,
+      lastUndo: { kind: 'MATHS_HERO', prevMaths: prev, blockId },
+    });
+    return next;
+  },
+
+  pickReasoningTopic: (topicId, topicTitle) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const prev = get().reasoning;
+    const next: ReasoningTopicLog = {
+      ...prev,
+      activeTopicId: topicId,
+      activeTopicTitle: topicTitle,
+      activeClassesDone: 0,
+    };
+    const db = getDatabase();
+    saveClassLogState(db, wsId, 'REASONING_YT', next);
+    set({ reasoning: next });
+  },
+
+  logReasoningClass: (todayIso, blockId) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return null;
+    const prev = get().reasoning;
+    if (!prev.activeTopicId || !prev.activeTopicTitle) return null;
+    const nextClass = prev.activeClassesDone + 1;
+    const next: ReasoningTopicLog = {
+      ...prev,
+      activeClassesDone: nextClass,
+      history: [
+        ...prev.history,
+        {
+          topicId: prev.activeTopicId,
+          topicTitle: prev.activeTopicTitle,
+          classNumber: nextClass,
+          dateIso: todayIso,
+          loggedAt: Date.now(),
+        },
+      ],
+    };
+    const db = getDatabase();
+    saveClassLogState(db, wsId, 'REASONING_YT', next);
+    set({
+      reasoning: next,
+      lastUndo: { kind: 'REASONING_YT', prevReasoning: prev, blockId },
+    });
+    return next;
+  },
+
+  finishReasoningTopic: (todayIso) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return null;
+    const prev = get().reasoning;
+    if (!prev.activeTopicId || !prev.activeTopicTitle) return null;
+    const finished = {
+      topicId: prev.activeTopicId,
+      topicTitle: prev.activeTopicTitle,
+      classesDone: prev.activeClassesDone,
+      finishedOn: todayIso,
+    };
+    const nextCompleted = [
+      ...prev.completedTopics.filter((t) => t.topicId !== finished.topicId),
+      finished,
+    ];
+    const next: ReasoningTopicLog = {
+      ...prev,
+      activeTopicId: null,
+      activeTopicTitle: null,
+      activeClassesDone: 0,
+      completedTopics: nextCompleted,
+    };
+    const db = getDatabase();
+    saveClassLogState(db, wsId, 'REASONING_YT', next);
+    set({ reasoning: next });
+    return {
+      topicId: finished.topicId,
+      topicTitle: finished.topicTitle,
+      classesDone: finished.classesDone,
+    };
+  },
+
+  undoLastClassLog: () => {
+    const wsId = get().workspaceId;
+    const undo = get().lastUndo;
+    if (!wsId || !undo) return null;
+    const db = getDatabase();
+    if (undo.kind === 'MATHS_HERO' && undo.prevMaths) {
+      saveClassLogState(db, wsId, 'MATHS_HERO', undo.prevMaths);
+      set({ mathsHero: undo.prevMaths, lastUndo: null });
+      return undo;
+    }
+    if (undo.kind === 'REASONING_YT' && undo.prevReasoning) {
+      saveClassLogState(db, wsId, 'REASONING_YT', undo.prevReasoning);
+      set({ reasoning: undo.prevReasoning, lastUndo: null });
+      return undo;
+    }
+    set({ lastUndo: null });
+    return null;
+  },
+
+  clearLastUndo: () => set({ lastUndo: null }),
+}));

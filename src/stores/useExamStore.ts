@@ -4,6 +4,7 @@ import {
   registerLearningToCanonicalSync,
   useLearningStore,
 } from './useLearningStore';
+import { useWeeklyStore } from './useWeeklyStore';
 import {
   findMatchingCanonicalTitle,
   isMultiPartLectureBlockTitle,
@@ -5295,6 +5296,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       const snap = loadFullSnapshot();
       const theme = getThemePref();
       const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
+      useWeeklyStore.getState().hydrateForWorkspace(activeWorkspaceId);
       const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
       const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
     const userProfile = parseUserProfile(getPref(USER_PROFILE_PREF_KEY, ''));
@@ -5943,6 +5945,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       set({ hydrated: false });
       get().hydrate();
       useLearningStore.getState().hydrate();
+      useWeeklyStore.getState().hydrateForWorkspace(get().activeWorkspaceId);
       set({
         toastUndo: null,
         lastUndoPush: null,
@@ -5961,6 +5964,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       set({ hydrated: false });
       get().hydrate();
       useLearningStore.getState().hydrate();
+      useWeeklyStore.getState().hydrateForWorkspace(get().activeWorkspaceId);
       set({
         showSetupWizard: true,
         onboardingCompleted: false,
