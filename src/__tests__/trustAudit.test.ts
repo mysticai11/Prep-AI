@@ -241,14 +241,16 @@ describe('3-Layer Prep-Trust Engine (trustAudit.ts)', () => {
     expect(audit.overdueBlocks).toEqual([]);
   });
 
-  it('advances todayDay across the 04:00 AM local study-date rollover boundary', () => {
-    const before4am = new Date(2026, 11, 29, 3, 59, 0).getTime(); // Dec 29 03:59 -> logical Dec 28
-    const at4am = new Date(2026, 11, 29, 4, 0, 0).getTime(); // Dec 29 04:00 -> logical Dec 29
+  it('advances todayDay across the real local midnight rollover boundary (and explicit 04:00 AM rolloverHour)', () => {
+    const beforeMidnight = new Date(2026, 11, 28, 23, 59, 0).getTime();
+    const afterMidnight = new Date(2026, 11, 29, 0, 1, 0).getTime();
+    expect(computeTodayDayIndex('2026-12-25', getLogicalStudyDate(beforeMidnight))).toEqual({ todayDay: 4, startsInDays: 0 });
+    expect(computeTodayDayIndex('2026-12-25', getLogicalStudyDate(afterMidnight))).toEqual({ todayDay: 5, startsInDays: 0 });
 
-    const isoBefore = getLogicalStudyDate(before4am);
-    const isoAt = getLogicalStudyDate(at4am);
-    expect(computeTodayDayIndex('2026-12-25', isoBefore)).toEqual({ todayDay: 4, startsInDays: 0 });
-    expect(computeTodayDayIndex('2026-12-25', isoAt)).toEqual({ todayDay: 5, startsInDays: 0 });
+    const before4am = new Date(2026, 11, 29, 3, 59, 0).getTime();
+    const at4am = new Date(2026, 11, 29, 4, 0, 0).getTime();
+    expect(computeTodayDayIndex('2026-12-25', getLogicalStudyDate(before4am, 4))).toEqual({ todayDay: 4, startsInDays: 0 });
+    expect(computeTodayDayIndex('2026-12-25', getLogicalStudyDate(at4am, 4))).toEqual({ todayDay: 5, startsInDays: 0 });
   });
 
   it('viewing Day 10 on Day 5 creates no new overdue items and recovery moves truly overdue items to Day 5', () => {

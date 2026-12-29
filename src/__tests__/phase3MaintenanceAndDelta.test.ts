@@ -205,10 +205,15 @@ describe('Phase 3 — Fixed Core Prep, Maintenance Loop & Shared Mastery', () =>
     expect(reb[0].day_index).toBe(71);
   });
 
-  it('keeps 04:00 AM local StudyDate rollover intact', () => {
+  it('keeps real 00:00 local midnight rollover by default and supports explicit 04:00 AM rolloverHour', () => {
+    const beforeMidnight = new Date(2026, 11, 25, 23, 59, 0).getTime();
+    const afterMidnight = new Date(2026, 11, 26, 0, 1, 0).getTime();
+    expect(getLogicalStudyDate(beforeMidnight)).toBe('2026-12-25');
+    expect(getLogicalStudyDate(afterMidnight)).toBe('2026-12-26');
+
     const before4am = new Date(2026, 11, 26, 3, 59, 0).getTime();
     const at4am = new Date(2026, 11, 26, 4, 0, 0).getTime();
-    expect(getLogicalStudyDate(before4am)).toBe('2026-12-25');
-    expect(getLogicalStudyDate(at4am)).toBe('2026-12-26');
+    expect(getLogicalStudyDate(before4am, 4)).toBe('2026-12-25');
+    expect(getLogicalStudyDate(at4am, 4)).toBe('2026-12-26');
   });
 });

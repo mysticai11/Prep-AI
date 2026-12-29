@@ -1,7 +1,43 @@
 // Pure SQLite reset/erase executors sharing exact production SQL between app & Vitest node:sqlite tests.
 export interface SqliteExecDriver {
   runSync: (sql: string, params: Array<string | number | null>) => unknown;
+  getFirstSync?: <T>(sql: string, params: Array<string | number | null>) => T | null;
   withTransactionSync: (fn: () => void) => void;
+}
+
+const TRANSIENT_PROFILE_PROGRESS_KEYS = [
+  'topicStates',
+  'manualDayOverrides',
+  'activeBatchTopicIds',
+  'activeBatchTargetDays',
+  'activeBatchStartedAt',
+  'activeClassTestMode',
+  'lightDayDate',
+  'todaySwappedOut',
+  'vacationPaused',
+  'vacationPausedAt',
+  'vacationPausedUntil',
+] as const;
+
+/**
+ * Strips all progress/transient keys from workspace `profile_json` while preserving
+ * identity, role, theme, exam dates, and weekly timetable configuration.
+ */
+export function stripTransientProfileProgress(
+  rawProfileJson: string | null | undefined,
+): string {
+  if (!rawProfileJson || !rawProfileJson.trim()) return '{}';
+  try {
+    const parsed = JSON.parse(rawProfileJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '{}';
+    const next: Record<string, unknown> = { ...parsed };
+    for (const key of TRANSIENT_PROFILE_PROGRESS_KEYS) {
+      delete next[key];
+    }
+    return JSON.stringify(next);
+  } catch {
+    return '{}';
+  }
 }
 
 /**
@@ -13,7 +49,7 @@ export function runResetWorkspaceProgressQueries(
   db: SqliteExecDriver,
   workspaceId: string,
   topicIds: readonly string[],
-  options: { preserveSharedStats?: boolean } = {},
+  options: { preserveSharedStats?: boolean; cleanedProfileJson?: string } = {},
 ): void {
   const preserveSharedStats = options.preserveSharedStats ?? true;
   db.withTransactionSync(() => {
@@ -63,6 +99,24 @@ export function runResetWorkspaceProgressQueries(
       db.runSync('DELETE FROM typing_sessions;', []);
       db.runSync('DELETE FROM vocab_daily;', []);
       db.runSync('DELETE FROM fsrs_cards;', []);
+    }
+    if (options.cleanedProfileJson !== undefined) {
+      db.runSync('UPDATE workspaces SET profile_json = ? WHERE id = ?;', [
+        options.cleanedProfileJson,
+        workspaceId,
+      ]);
+    } else if (typeof db.getFirstSync === 'function') {
+      const wsRow = db.getFirstSync<{ profile_json: string | null }>(
+        'SELECT profile_json FROM workspaces WHERE id = ?;',
+        [workspaceId],
+      );
+      if (wsRow) {
+        const cleaned = stripTransientProfileProgress(wsRow.profile_json);
+        db.runSync('UPDATE workspaces SET profile_json = ? WHERE id = ?;', [
+          cleaned,
+          workspaceId,
+        ]);
+      }
     }
   });
 }

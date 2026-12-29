@@ -4,6 +4,7 @@ import { runMigrations } from '../db/migrations';
 import {
   runEraseAllUserDataQueries,
   runResetWorkspaceProgressQueries,
+  stripTransientProfileProgress,
 } from '../db/resetQueries';
 
 function createMigratedMemoryDb() {
@@ -109,5 +110,56 @@ describe('resetQueries against real migrated SQLite schema (v13)', () => {
         `SELECT value FROM app_prefs WHERE key = 'onboarding_completed';`,
       )?.value,
     ).toBe('0');
+  });
+
+  it('strips transient progress keys from profile_json while preserving identity, examDates, and theme pref', () => {
+    const db = createMigratedMemoryDb();
+    const initialProfile = {
+      displayName: 'Test User',
+      personalRole: 'his_competitive',
+      examDates: { jkbank: '2027-03-15', jkssb_ja: '2027-04-20' },
+      dailyMinutes: 180,
+      topicStates: { t1: { stage: 'LEARNED', minutesLogged: 90 } },
+      manualDayOverrides: { '2026-12-29': [] },
+      activeBatchTopicIds: ['t1', 't2'],
+      activeBatchTargetDays: 14,
+      activeBatchStartedAt: '2026-12-20',
+      activeClassTestMode: { milestoneId: 'm1', title: 'Unit 1' },
+      lightDayDate: '2026-12-29',
+      todaySwappedOut: ['t1'],
+      vacationPaused: true,
+      vacationPausedAt: '2026-12-25',
+      vacationPausedUntil: '2026-12-30',
+    };
+
+    db.runSync(
+      `INSERT INTO workspaces (id, name, is_dated, start_date, exam_date, pace_weeks, subjects_json, profile_json)
+       VALUES ('ws_profile', 'His Prep', 1, '2026-12-29', '2027-03-15', 12, '[]', ?);`,
+      [JSON.stringify(initialProfile)],
+    );
+    db.runSync(`INSERT INTO app_prefs (key, value) VALUES ('theme_mode', 'MIDNIGHT');`);
+
+    runResetWorkspaceProgressQueries(db, 'ws_profile', []);
+
+    const row = db.getFirstSync<{ profile_json: string }>(
+      `SELECT profile_json FROM workspaces WHERE id = 'ws_profile';`,
+    );
+    const parsed = JSON.parse(row?.profile_json ?? '{}') as Record<string, unknown>;
+    expect(parsed).toEqual({
+      displayName: 'Test User',
+      personalRole: 'his_competitive',
+      examDates: { jkbank: '2027-03-15', jkssb_ja: '2027-04-20' },
+      dailyMinutes: 180,
+    });
+    expect(
+      db.getFirstSync<{ value: string }>(`SELECT value FROM app_prefs WHERE key = 'theme_mode';`)?.value,
+    ).toBe('MIDNIGHT');
+  });
+
+  it('stripTransientProfileProgress handles empty or malformed JSON gracefully', () => {
+    expect(stripTransientProfileProgress(null)).toBe('{}');
+    expect(stripTransientProfileProgress('   ')).toBe('{}');
+    expect(stripTransientProfileProgress('{bad-json')).toBe('{}');
+    expect(stripTransientProfileProgress('["array"]')).toBe('{}');
   });
 });

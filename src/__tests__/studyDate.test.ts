@@ -7,7 +7,14 @@ import {
 } from '../core/time/studyDate';
 
 describe('studyDate', () => {
-  it('keeps 03:59 AM local attached to the previous study day', () => {
+  it('rolls over at local midnight 00:00 by default', () => {
+    const beforeMidnight = new Date(2027, 0, 1, 23, 59, 59).getTime();
+    const afterMidnight = new Date(2027, 0, 2, 0, 0, 1).getTime();
+    expect(getLogicalStudyDate(beforeMidnight)).toBe('2027-01-01');
+    expect(getLogicalStudyDate(afterMidnight)).toBe('2027-01-02');
+  });
+
+  it('still supports explicit custom rolloverHour when passed', () => {
     const dt = new Date(2026, 11, 26, 3, 59, 59).getTime();
     expect(getLogicalStudyDate(dt, 4)).toBe('2026-12-25');
   });

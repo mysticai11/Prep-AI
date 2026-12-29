@@ -12,11 +12,11 @@ export function getCurrentCalendarDate(epochMs: number = Date.now()): StudyDate 
 }
 
 /**
- * Computes the logical study date using a local rollover hour (default 04:00 AM).
- * Prevents UTC midnight shift bugs from ISO string slicing and keeps late-night
- * sessions (e.g., 00:30 AM) attached to the same study day.
+ * Computes the local study date (`YYYY-MM-DD`).
+ * Unified onto real local midnight (`00:00`, `rolloverHour = 0`) so Today, Plan,
+ * Notes, and history logs always agree on the exact calendar date.
  */
-export function getLogicalStudyDate(epochMs: number = Date.now(), rolloverHour = 4): StudyDate {
+export function getLogicalStudyDate(epochMs: number = Date.now(), rolloverHour = 0): StudyDate {
   const shifted = new Date(epochMs - rolloverHour * 3_600_000);
   return formatLocalStudyDate(shifted);
 }
