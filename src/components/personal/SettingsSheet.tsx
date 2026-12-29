@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,18 +15,34 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { ChevronRight, Download, FolderOpen, Keyboard, RotateCcw, Trash2, Upload, Users, X } from 'lucide-react-native';
+import {
+  Calendar,
+  ChevronRight,
+  Download,
+  FolderOpen,
+  Keyboard,
+  RotateCcw,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
+import { getLogicalStudyDate } from '../../core/time/studyDate';
+import {
+  SimpleCalendarPicker,
+  formatFriendlyDate,
+} from '../primitives/SimpleCalendarPicker';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE, type SwissThemeMode } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS, type SwissThemeMode } from '../../theme/tokens';
 
 const BASE_THEME_OPTIONS: Array<{ mode: SwissThemeMode; label: string }> = [
   { mode: 'SYSTEM', label: 'Auto' },
@@ -37,6 +55,13 @@ const HER_THEME_OPTIONS: Array<{ mode: SwissThemeMode; label: string }> = [
   { mode: 'SAKURA', label: 'Sakura' },
   ...BASE_THEME_OPTIONS,
 ];
+
+const HIS_EXAMS = [
+  { id: 'jkbank_ba', label: 'J&K Bank BA' },
+  { id: 'jkssb_ja', label: 'JKSSB JA' },
+  { id: 'jkpsi', label: 'JKP SI' },
+  { id: 'jkp_constable', label: 'JKP Constable' },
+] as const;
 
 export function SettingsSheet({
   visible,
@@ -52,9 +77,10 @@ export function SettingsSheet({
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const exportBackupJson = useExamStore((s) => s.exportBackupJson);
   const importBackupJson = useExamStore((s) => s.importBackupJson);
-  const eraseAllUserData = useExamStore((s) => s.eraseAllUserData);
   const resetWorkspaceProgress = useExamStore((s) => s.resetWorkspaceProgress);
+  const eraseAllUserData = useExamStore((s) => s.eraseAllUserData);
   const updatePersonalScheduleConfig = useExamStore((s) => s.updatePersonalScheduleConfig);
+  const setHerVacationPaused = useExamStore((s) => s.setHerVacationPaused);
   const switchPersonalUser = useExamStore((s) => s.switchPersonalUser);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
 
@@ -65,9 +91,7 @@ export function SettingsSheet({
   const hapticsEnabled = useSakugaStore((s) => s.hapticsEnabled);
   const setHapticsEnabled = useSakugaStore((s) => s.setHapticsEnabled);
 
-  const [showRestoreBox, setShowRestoreBox] = useState(false);
-  const [restoreText, setRestoreText] = useState('');
-
+  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -83,12 +107,19 @@ export function SettingsSheet({
     profile && (profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile)),
   );
   const accent = isHer ? t.nowFill : t.actionFill;
+  const accentText = isHer ? t.nowText : t.actionText;
   const themeOptions = isHer ? HER_THEME_OPTIONS : BASE_THEME_OPTIONS;
-  const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
 
-  React.useEffect(() => {
+  const [nameDraft, setNameDraft] = useState('');
+  const [editingDateId, setEditingDateId] = useState<string | null>(null);
+  const [showRestoreBox, setShowRestoreBox] = useState(false);
+  const [restoreText, setRestoreText] = useState('');
+
+  useEffect(() => {
     if (visible) {
       setNameDraft(profile?.displayName ?? '');
+      setEditingDateId(null);
+      setShowRestoreBox(false);
     }
   }, [visible, profile?.displayName]);
 
@@ -99,22 +130,22 @@ export function SettingsSheet({
 
   const handleExport = async () => {
     try {
-      const raw = exportBackupJson();
+      const json = exportBackupJson();
       const file = new FileSystem.File(
         FileSystem.Paths.cache,
-        `kuon-backup-${Date.now()}.json`,
+        `kuon-backup-${todayIso}.json`,
       );
-      file.write(raw);
+      file.write(json);
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, {
           mimeType: 'application/json',
-          dialogTitle: 'Export Kuon Backup',
+          dialogTitle: 'Export Kuon backup',
         });
       } else {
-        showKuonAlert('Backup created', 'Sharing is not available on this device.');
+        showKuonAlert('Backup ready', `Saved locally to ${file.uri}`, undefined, 'action');
       }
     } catch {
-      showKuonAlert('Backup failed', 'Could not export backup file. Please try again.');
+      showKuonAlert('Export failed', 'Could not write backup file on this device.');
     }
   };
 
@@ -153,14 +184,14 @@ export function SettingsSheet({
         showKuonAlert('Invalid backup', res.message);
       }
     } catch {
-      showKuonAlert('Restore failed', 'Could not read that file. Export a fresh JSON backup and try again.');
+      showKuonAlert('Restore failed', 'Could not read that file. Try a fresh JSON backup.');
     }
   };
 
   const handleResetWorkspace = () => {
     showKuonAlert(
       'Reset workspace progress?',
-      'Clears completed topics, weekly cards, class logs, and study history for this workspace. Your name, theme, role, and exam dates stay safe.',
+      'Clears completed topics, weekly cards, class logs, and history for this workspace. Your name, theme, role, and exam dates stay safe.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -187,7 +218,7 @@ export function SettingsSheet({
           onPress: () => {
             showKuonAlert(
               'Start completely fresh?',
-              'Confirm to erase all data and return to the setup screen. (Export a backup first if you want a copy.)',
+              'Confirm to erase all data and return to setup.',
               [
                 { text: 'Keep Data', style: 'cancel' },
                 {
@@ -206,273 +237,343 @@ export function SettingsSheet({
     );
   };
 
-  const handleOpenTyping = () => {
-    onClose();
-    setTimeout(() => openTypingLog(), 150);
-  };
-
-  const handleSwitchPerson = () => {
-    onClose();
-    setTimeout(() => switchPersonalUser(), 150);
-  };
+  const examDates = profile?.examDates ?? {};
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
-        <View style={[styles.header, { borderBottomColor: t.fg }]}>
-          <Text style={[styles.title, { color: t.fg }]}>SETTINGS</Text>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close settings"
-            style={styles.closeBtn}
-          >
-            <X size={20} color={t.fg} strokeWidth={2.2} />
-          </Pressable>
-        </View>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+            <Text style={[styles.title, { color: t.inkPrimary }]}>Settings</Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close settings"
+              style={styles.closeBtn}
+            >
+              <X size={20} color={t.inkSecondary} strokeWidth={2} />
+            </Pressable>
+          </View>
 
-        <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>THEME</Text>
           <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.themeRow}
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
           >
-            {themeOptions.map((opt) => {
-              const selected = theme === opt.mode;
-              return (
+            {/* PROFILE */}
+            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Profile</Text>
+            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <Pressable
+                onPress={() => {
+                  onClose();
+                  setTimeout(() => switchPersonalUser(), 150);
+                }}
+                accessibilityRole="button"
+                style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
+              >
+                <Users size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Switch workspace</Text>
+                <Text style={[styles.rowRightMeta, { color: t.inkSecondary }]}>
+                  {isHer ? 'Her' : 'Him'}
+                </Text>
+                <ChevronRight size={16} color={t.inkSecondary} />
+              </Pressable>
+
+              <View style={styles.nameWrap}>
+                <Text style={[styles.inputLabel, { color: t.inkSecondary }]}>Display name</Text>
+                <View style={styles.nameRow}>
+                  <TextInput
+                    value={nameDraft}
+                    onChangeText={setNameDraft}
+                    placeholder={isHer ? 'Motu Panda' : 'Your name'}
+                    placeholderTextColor={t.inkSecondary}
+                    returnKeyType="done"
+                    onSubmitEditing={handleSaveName}
+                    style={[
+                      styles.nameInput,
+                      {
+                        color: t.inkPrimary,
+                        borderColor: t.borderHairline,
+                        backgroundColor: t.bgPaper,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    onPress={handleSaveName}
+                    accessibilityRole="button"
+                    style={[styles.saveBtn, { backgroundColor: accent }]}
+                  >
+                    <Text style={[styles.saveBtnText, { color: t.onFill }]}>Save</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {/* EXAM DATES */}
+            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Exam dates</Text>
+            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              {isHer ? (
+                <View style={styles.dateItemWrap}>
+                  <Pressable
+                    onPress={() =>
+                      setEditingDateId(editingDateId === 'sem_exam' ? null : 'sem_exam')
+                    }
+                    accessibilityRole="button"
+                    style={styles.groupRow}
+                  >
+                    <Calendar size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                    <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Sem 3 exam date</Text>
+                    <Text style={[styles.rowRightMeta, { color: accentText }]}>
+                      {profile?.semesterExamDate
+                        ? formatFriendlyDate(profile.semesterExamDate)
+                        : 'Not set'}
+                    </Text>
+                  </Pressable>
+                  {editingDateId === 'sem_exam' ? (
+                    <View style={styles.calendarWrap}>
+                      <SimpleCalendarPicker
+                        selectedDate={profile?.semesterExamDate ?? todayIso}
+                        minDate={todayIso}
+                        onSelectDate={(iso) => {
+                          updatePersonalScheduleConfig({ semesterExamDate: iso });
+                          setEditingDateId(null);
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ) : (
+                HIS_EXAMS.map((exam, idx) => {
+                  const val = examDates[exam.id] ?? null;
+                  const open = editingDateId === exam.id;
+                  return (
+                    <View
+                      key={exam.id}
+                      style={
+                        idx < HIS_EXAMS.length - 1
+                          ? [styles.rowBorder, { borderBottomColor: t.borderHairline }]
+                          : undefined
+                      }
+                    >
+                      <Pressable
+                        onPress={() => setEditingDateId(open ? null : exam.id)}
+                        accessibilityRole="button"
+                        style={styles.groupRow}
+                      >
+                        <Calendar size={17} color={t.inkSecondary} strokeWidth={1.8} />
+                        <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>{exam.label}</Text>
+                        <Text style={[styles.rowRightMeta, { color: val ? accentText : t.inkSecondary }]}>
+                          {val ? formatFriendlyDate(val) : 'Not set'}
+                        </Text>
+                      </Pressable>
+                      {open ? (
+                        <View style={styles.calendarWrap}>
+                          <SimpleCalendarPicker
+                            selectedDate={val ?? todayIso}
+                            minDate={todayIso}
+                            onSelectDate={(iso) => {
+                              updatePersonalScheduleConfig({
+                                examDates: { ...examDates, [exam.id]: iso },
+                              });
+                              setEditingDateId(null);
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
+            {/* APPEARANCE & STUDY STATUS */}
+            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Appearance &amp; preferences</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.themeRow}
+            >
+              {themeOptions.map((opt) => {
+                const selected = theme === opt.mode;
+                return (
+                  <Pressable
+                    key={opt.mode}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setTheme(opt.mode);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={[
+                      styles.themePill,
+                      {
+                        borderColor: selected ? accent : t.borderHairline,
+                        backgroundColor: selected ? accent : t.bgSurface,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.themeText, { color: selected ? t.onFill : t.inkPrimary }]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              {isHer ? (
+                <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
+                  <View style={styles.switchTextCol}>
+                    <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Travel pause</Text>
+                    <Text style={[styles.rowSub, { color: t.inkSecondary }]}>
+                      Pause Today while traveling home
+                    </Text>
+                  </View>
+                  <Switch
+                    value={Boolean(profile?.vacationPaused)}
+                    onValueChange={(v) => {
+                      triggerHaptic('selection');
+                      setHerVacationPaused(v);
+                    }}
+                    trackColor={{ false: t.borderHairline, true: accent }}
+                    thumbColor={t.onFill}
+                  />
+                </View>
+              ) : (
                 <Pressable
-                  key={opt.mode}
                   onPress={() => {
-                    triggerHaptic('selection');
-                    setTheme(opt.mode);
+                    onClose();
+                    setTimeout(() => openTypingLog(), 150);
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`Theme ${opt.label}`}
-                  accessibilityState={{ selected }}
-                  style={[
-                    styles.themePill,
-                    {
-                      borderColor: selected ? accent : t.controlOutline,
-                      backgroundColor: selected ? accent : t.plane,
-                    },
-                  ]}
+                  style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
                 >
-                  <Text style={[styles.themeText, { color: selected ? t.onFill : t.fg }]}>
-                    {opt.label}
-                  </Text>
+                  <Keyboard size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                  <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Typing lab</Text>
+                  <ChevronRight size={16} color={t.inkSecondary} />
                 </Pressable>
-              );
-            })}
-          </ScrollView>
+              )}
 
-          {isHer ? (
-            <>
-              <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
-                YOUR NAME
-              </Text>
-              <View style={styles.nameRow}>
+              <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Haptics</Text>
+                <Switch
+                  value={hapticsEnabled}
+                  onValueChange={(v) => setHapticsEnabled(v)}
+                  trackColor={{ false: t.borderHairline, true: accent }}
+                  thumbColor={t.onFill}
+                />
+              </View>
+
+              <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Ink &amp; petal animations</Text>
+                <Switch
+                  value={sakugaEnabled}
+                  onValueChange={(v) => setSakugaEnabled(v)}
+                  trackColor={{ false: t.borderHairline, true: accent }}
+                  thumbColor={t.onFill}
+                />
+              </View>
+
+              <View style={styles.switchRow}>
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Sounds</Text>
+                <Switch
+                  value={sfxEnabled}
+                  onValueChange={(v) => setSfxEnabled(v)}
+                  trackColor={{ false: t.borderHairline, true: accent }}
+                  thumbColor={t.onFill}
+                />
+              </View>
+            </View>
+
+            {/* DATA & BACKUP */}
+            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Data &amp; backup</Text>
+            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <Pressable
+                onPress={handleExport}
+                accessibilityRole="button"
+                style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
+              >
+                <Download size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Export backup JSON</Text>
+                <ChevronRight size={16} color={t.inkSecondary} />
+              </Pressable>
+              <Pressable
+                onPress={handlePickJsonBackup}
+                accessibilityRole="button"
+                style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
+              >
+                <FolderOpen size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Restore from file</Text>
+                <ChevronRight size={16} color={t.inkSecondary} />
+              </Pressable>
+              <Pressable
+                onPress={() => setShowRestoreBox((v) => !v)}
+                accessibilityRole="button"
+                style={styles.groupRow}
+              >
+                <Upload size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Paste backup JSON</Text>
+                <ChevronRight size={16} color={t.inkSecondary} />
+              </Pressable>
+            </View>
+
+            {showRestoreBox ? (
+              <View style={[styles.restoreCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
                 <TextInput
-                  value={nameDraft}
-                  onChangeText={setNameDraft}
-                  placeholder="Enter a name or nickname"
-                  placeholderTextColor={t.inkMuted}
-                  returnKeyType="done"
-                  onSubmitEditing={handleSaveName}
-                  accessibilityLabel="Your display name"
+                  value={restoreText}
+                  onChangeText={setRestoreText}
+                  multiline
+                  placeholder="Paste exported JSON here"
+                  placeholderTextColor={t.inkSecondary}
+                  textAlignVertical="top"
+                  autoCapitalize="none"
+                  autoCorrect={false}
                   style={[
-                    styles.nameInput,
-                    { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
+                    styles.restoreInput,
+                    { color: t.inkPrimary, borderColor: t.borderHairline, backgroundColor: t.bgPaper },
                   ]}
                 />
                 <Pressable
-                  onPress={handleSaveName}
+                  onPress={handleRestore}
                   accessibilityRole="button"
-                  accessibilityLabel="Save display name"
-                  style={[styles.nameSaveBtn, { backgroundColor: accent }]}
+                  style={[styles.saveBtn, { backgroundColor: accent, minHeight: 44 }]}
                 >
-                  <Text style={[styles.nameSaveText, { color: t.onFill }]}>SAVE</Text>
+                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>Restore backup</Text>
                 </Pressable>
               </View>
-            </>
-          ) : null}
+            ) : null}
 
-          <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
-            EFFECTS
-          </Text>
-          <View style={[styles.group, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-            <View style={[styles.switchRow, { borderBottomColor: t.hairline }]}>
-              <View style={styles.rowText}>
-                <Text style={[styles.rowTitle, { color: t.fg }]}>Manga ink effects</Text>
-                <Text style={[styles.rowSub, { color: t.inkMuted }]}>
-                  Hand-drawn ticks &amp; ink slash on completion
-                </Text>
-              </View>
-              <Switch
-                value={sakugaEnabled}
-                onValueChange={setSakugaEnabled}
-                trackColor={{ false: t.hairline, true: accent }}
-                thumbColor={t.onFill}
-                accessibilityLabel="Toggle manga ink effects"
-              />
-            </View>
-            <View style={[styles.switchRow, { borderBottomColor: t.hairline }]}>
-              <View style={styles.rowText}>
-                <Text style={[styles.rowTitle, { color: t.fg }]}>Haptics</Text>
-                <Text style={[styles.rowSub, { color: t.inkMuted }]}>
-                  Subtle vibration feedback on taps
-                </Text>
-              </View>
-              <Switch
-                value={hapticsEnabled}
-                onValueChange={setHapticsEnabled}
-                trackColor={{ false: t.hairline, true: accent }}
-                thumbColor={t.onFill}
-                accessibilityLabel="Toggle haptics"
-              />
-            </View>
-            <View style={styles.switchRow}>
-              <View style={styles.rowText}>
-                <Text style={[styles.rowTitle, { color: t.fg }]}>Sound effects</Text>
-                <Text style={[styles.rowSub, { color: t.inkMuted }]}>
-                  Subtle offline ink audio cues
-                </Text>
-              </View>
-              <Switch
-                value={sfxEnabled}
-                onValueChange={setSfxEnabled}
-                trackColor={{ false: t.hairline, true: accent }}
-                thumbColor={t.onFill}
-                accessibilityLabel="Toggle sound effects"
-              />
-            </View>
-          </View>
-
-          {!isHer ? (
-            <>
-              <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
-                JKSSB JA TOOL
-              </Text>
+            {/* RESET */}
+            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Reset</Text>
+            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
               <Pressable
-                onPress={handleOpenTyping}
+                onPress={handleResetWorkspace}
                 accessibilityRole="button"
-                accessibilityLabel="Open Typing Lab"
-                style={[styles.actionRow, { borderColor: t.hairline, backgroundColor: t.plane }]}
+                style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
               >
-                <Keyboard size={18} color={t.actionText} />
-                <Text style={[styles.actionTitle, { color: t.fg }]}>Typing Lab (JKSSB JA)</Text>
-                <ChevronRight size={18} color={t.inkMuted} />
+                <RotateCcw size={18} color={t.inkSecondary} strokeWidth={1.8} />
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>
+                  Reset Workspace Progress
+                </Text>
+                <ChevronRight size={16} color={t.inkSecondary} />
               </Pressable>
-            </>
-          ) : null}
-
-          <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
-            BACKUP
-          </Text>
-          <View style={[styles.group, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-            <Pressable
-              onPress={() => {
-                void handleExport();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Export backup JSON"
-              style={[styles.actionRowInner, { borderBottomColor: t.hairline }]}
-            >
-              <Download size={18} color={t.fg} />
-              <Text style={[styles.actionTitle, { color: t.fg }]}>Export backup JSON</Text>
-              <ChevronRight size={18} color={t.inkMuted} />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                void handlePickJsonBackup();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Pick backup JSON file"
-              style={[styles.actionRowInner, { borderBottomColor: t.hairline }]}
-            >
-              <FolderOpen size={18} color={t.fg} />
-              <Text style={[styles.actionTitle, { color: t.fg }]}>Pick JSON file</Text>
-              <ChevronRight size={18} color={t.inkMuted} />
-            </Pressable>
-            <Pressable
-              onPress={() => setShowRestoreBox((v) => !v)}
-              accessibilityRole="button"
-              accessibilityLabel="Paste backup JSON"
-              style={styles.actionRowInner}
-            >
-              <Upload size={18} color={t.fg} />
-              <Text style={[styles.actionTitle, { color: t.fg }]}>Paste JSON backup</Text>
-              <ChevronRight size={18} color={t.inkMuted} />
-            </Pressable>
-          </View>
-
-          {showRestoreBox ? (
-            <View style={styles.restoreWrap}>
-              <TextInput
-                value={restoreText}
-                onChangeText={setRestoreText}
-                multiline
-                placeholder="Paste exported JSON backup here..."
-                placeholderTextColor={t.inkMuted}
-                accessibilityLabel="Backup JSON input"
-                style={[
-                  styles.monoBox,
-                  { borderColor: t.controlOutline, color: t.fg, backgroundColor: t.plane },
-                ]}
-              />
               <Pressable
-                onPress={handleRestore}
+                onPress={handleFactoryReset}
                 accessibilityRole="button"
-                accessibilityLabel="Apply backup JSON"
-                style={[styles.restoreBtn, { backgroundColor: accent }]}
+                style={styles.groupRow}
               >
-                <Text style={[styles.restoreBtnText, { color: t.onFill }]}>RESTORE BACKUP</Text>
+                <Trash2 size={18} color={t.nowText} strokeWidth={1.8} />
+                <Text style={[styles.rowTitle, { color: t.nowText }]}>
+                  Clear All Data &amp; Start Fresh
+                </Text>
+                <ChevronRight size={16} color={t.nowText} />
               </Pressable>
             </View>
-          ) : null}
-
-          <Text style={[styles.sectionLabel, { color: t.inkMuted, marginTop: 18 }]}>
-            PROFILE
-          </Text>
-          <Pressable
-            onPress={handleSwitchPerson}
-            accessibilityRole="button"
-            accessibilityLabel="Switch person"
-            style={[styles.actionRow, { borderColor: t.hairline, backgroundColor: t.plane }]}
-          >
-            <Users size={18} color={t.fg} />
-            <Text style={[styles.actionTitle, { color: t.fg }]}>Switch Person</Text>
-            <ChevronRight size={18} color={t.inkMuted} />
-          </Pressable>
-
-          <Text style={[styles.sectionLabel, { color: t.nowText, marginTop: 22 }]}>
-            DANGER ZONE
-          </Text>
-          <Pressable
-            onPress={handleResetWorkspace}
-            accessibilityRole="button"
-            accessibilityLabel="Reset workspace progress"
-            style={[styles.actionRow, { borderColor: t.controlOutline, backgroundColor: t.plane }]}
-          >
-            <RotateCcw size={18} color={t.fg} />
-            <Text style={[styles.actionTitle, { color: t.fg }]}>
-              Reset Workspace Progress
-            </Text>
-            <ChevronRight size={18} color={t.inkMuted} />
-          </Pressable>
-          <Pressable
-            onPress={handleFactoryReset}
-            accessibilityRole="button"
-            accessibilityLabel="Clear all data and start fresh"
-            style={[styles.actionRow, { borderColor: t.nowFill, backgroundColor: t.plane }]}
-          >
-            <Trash2 size={18} color={t.nowText} />
-            <Text style={[styles.actionTitle, { color: t.nowText }]}>
-              Clear All Data &amp; Start Fresh
-            </Text>
-            <ChevronRight size={18} color={t.nowText} />
-          </Pressable>
-        </ScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
@@ -485,89 +586,90 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    minHeight: 52,
-    borderBottomWidth: GRID.ruleThick,
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 56,
+    borderBottomWidth: 1,
   },
-  title: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.6 },
+  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, paddingBottom: 32, gap: 8 },
-  sectionLabel: { ...TYPE.label, fontSize: 11, letterSpacing: 1, marginBottom: 2 },
-  themeRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
-  themePill: {
-    minWidth: 72,
-    minHeight: 44,
+  content: { padding: GRID.outerMargin, paddingBottom: 40, gap: 12 },
+  sectionLabel: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    marginTop: 8,
+    marginBottom: -4,
+    paddingHorizontal: 2,
+  },
+  groupCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 14,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 52,
+    gap: 12,
   },
-  themeText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  nameInput: {
-    flex: 1,
-    minHeight: 44,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
-    fontFamily: FONTS.medium,
-    fontSize: 14,
-  },
-  nameSaveBtn: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nameSaveText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.7 },
-  group: { borderWidth: GRID.ruleHair },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 12,
-    borderBottomWidth: GRID.ruleHair,
-    minHeight: 60,
-  },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
-  rowSub: { ...TYPE.meta },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
+    paddingVertical: 10,
     minHeight: 52,
-    borderWidth: GRID.ruleHair,
-  },
-  actionRowInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 14,
-    minHeight: 52,
-    borderBottomWidth: GRID.ruleHair,
   },
-  actionTitle: { flex: 1, fontFamily: FONTS.semibold, fontSize: 14 },
-  restoreWrap: { gap: 8, marginTop: 8 },
-  monoBox: {
-    minHeight: 120,
-    borderWidth: GRID.ruleHair,
+  switchTextCol: { flex: 1, gap: 2 },
+  rowBorder: { borderBottomWidth: 1 },
+  rowTitle: { flex: 1, fontFamily: FONTS.medium, fontSize: 15 },
+  rowSub: { fontFamily: FONTS.regular, fontSize: 12 },
+  rowRightMeta: { fontFamily: FONTS.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
+  nameWrap: { padding: 14, gap: 6 },
+  inputLabel: { fontFamily: FONTS.medium, fontSize: 12 },
+  nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  nameInput: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
     borderRadius: RADIUS.control,
-    padding: 10,
-    textAlignVertical: 'top',
-    fontFamily: 'IBMPlexMono_400Regular',
-    fontSize: 12,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
   },
-  restoreBtn: {
-    minHeight: 48,
+  saveBtn: {
+    minHeight: 44,
+    paddingHorizontal: 16,
     borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  restoreBtnText: { fontFamily: FONTS.bold, fontSize: 13, letterSpacing: 0.8 },
+  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  dateItemWrap: { overflow: 'hidden' },
+  calendarWrap: { paddingHorizontal: 12, paddingBottom: 12 },
+  themeRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  themePill: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  themeText: { fontFamily: FONTS.medium, fontSize: 13 },
+  restoreCard: {
+    padding: 12,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    gap: 10,
+  },
+  restoreInput: {
+    minHeight: 140,
+    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    padding: 10,
+    fontFamily: FONTS.mono,
+    fontSize: 12,
+  },
 });

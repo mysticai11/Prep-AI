@@ -89,6 +89,7 @@ interface WeeklyStoreState {
 
   removeCard: (dateIso: string, cardId: string) => void;
   reorderDayCard: (dateIso: string, cardId: string, direction: 'UP' | 'DOWN') => void;
+  moveCardToDate: (fromDateIso: string, cardId: string, toDateIso: string) => WeeklyCard | null;
   copyDayToDates: (sourceDateIso: string, targetDateIsos: string[]) => number;
   clearDay: (dateIso: string) => void;
 
@@ -106,6 +107,7 @@ interface WeeklyStoreState {
   pickReasoningTopic: (topicId: string, topicTitle: string) => void;
   logReasoningClass: (todayIso: string, blockId: string) => ReasoningTopicLog | null;
   finishReasoningTopic: (todayIso: string) => { topicId: string; topicTitle: string; classesDone: number } | null;
+  undoTodayClassLog: (kind: 'MATHS_HERO' | 'REASONING_YT', todayIso: string) => boolean;
   undoLastClassLog: () => LastClassLogUndo | null;
   clearLastUndo: () => void;
 }
@@ -297,6 +299,40 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     set((s) => ({
       cardsByDate: { ...s.cardsByDate, [dateIso]: reindexed },
     }));
+  },
+
+  moveCardToDate: (fromDateIso, cardId, toDateIso) => {
+    const wsId = get().workspaceId;
+    if (!wsId || fromDateIso === toDateIso) return null;
+    const fromList = get().cardsByDate[fromDateIso] ?? [];
+    const target = fromList.find((c) => c.id === cardId);
+    if (!target) return null;
+    const nextFrom = fromList
+      .filter((c) => c.id !== cardId)
+      .map((c, i) => ({ ...c, position: i }));
+    const toList = get().cardsByDate[toDateIso] ?? [];
+    const moved: WeeklyCard = {
+      ...target,
+      dateIso: toDateIso,
+      position: toList.length,
+      state: 'PENDING',
+      logBlockId: null,
+      updatedAt: Date.now(),
+    };
+    const nextTo = [...toList, moved];
+    const db = getDatabase();
+    replaceMultipleWeeklyDays(db, wsId, {
+      [fromDateIso]: nextFrom,
+      [toDateIso]: nextTo,
+    });
+    set((s) => ({
+      cardsByDate: {
+        ...s.cardsByDate,
+        [fromDateIso]: nextFrom,
+        [toDateIso]: nextTo,
+      },
+    }));
+    return moved;
   },
 
   copyDayToDates: (sourceDateIso, targetDateIsos) => {
@@ -502,6 +538,53 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       topicTitle: finished.topicTitle,
       classesDone: finished.classesDone,
     };
+  },
+
+  undoTodayClassLog: (kind, todayIso) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return false;
+    const db = getDatabase();
+    if (kind === 'MATHS_HERO') {
+      const prev = get().mathsHero;
+      let idx = -1;
+      for (let i = prev.history.length - 1; i >= 0; i -= 1) {
+        if (prev.history[i].dateIso === todayIso) {
+          idx = i;
+          break;
+        }
+      }
+      if (idx < 0) return false;
+      const nextHistory = prev.history.filter((_, i) => i !== idx);
+      const next: MathsHeroLog = {
+        classesDone: Math.max(0, prev.classesDone - 1),
+        history: nextHistory,
+      };
+      saveClassLogState(db, wsId, 'MATHS_HERO', next);
+      set({ mathsHero: next, lastUndo: null });
+      return true;
+    }
+    const prev = get().reasoning;
+    let idx = -1;
+    for (let i = prev.history.length - 1; i >= 0; i -= 1) {
+      if (prev.history[i].dateIso === todayIso) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return false;
+    const removed = prev.history[idx];
+    const nextHistory = prev.history.filter((_, i) => i !== idx);
+    const sameTopic = prev.activeTopicId === removed.topicId;
+    const next: ReasoningTopicLog = {
+      ...prev,
+      activeClassesDone: sameTopic
+        ? Math.max(0, prev.activeClassesDone - 1)
+        : prev.activeClassesDone,
+      history: nextHistory,
+    };
+    saveClassLogState(db, wsId, 'REASONING_YT', next);
+    set({ reasoning: next, lastUndo: null });
+    return true;
   },
 
   undoLastClassLog: () => {

@@ -22,6 +22,7 @@ export function CardActionSheet({
   onSetState,
   onSaveEdit,
   onRemove,
+  onMoveToTomorrow,
   onClose,
 }: {
   card: WeeklyCard | null;
@@ -29,6 +30,7 @@ export function CardActionSheet({
   onSetState: (card: WeeklyCard, state: WeeklyCardState) => void;
   onSaveEdit: (card: WeeklyCard, patch: { mins: number; note?: string }) => void;
   onRemove: (card: WeeklyCard) => void;
+  onMoveToTomorrow?: (card: WeeklyCard) => void;
   onClose: () => void;
 }) {
   const t = useTokens();
