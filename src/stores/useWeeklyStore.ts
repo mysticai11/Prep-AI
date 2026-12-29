@@ -56,11 +56,11 @@ interface WeeklyStoreState {
   importWeek: (
     payload: WeeklyImportPayload,
     options?: { keepDone?: boolean },
-  ) => { dayCount: number; cardCount: number };
+  ) => { dayCount: number; cardCount: number; removedBlockIds: string[] };
 
   saveManualWeek: (
     days: Record<string, WeeklyCard[]>,
-  ) => { dayCount: number; cardCount: number };
+  ) => { dayCount: number; cardCount: number; removedBlockIds: string[] };
 
   addCardToDay: (
     dateIso: string,
@@ -91,11 +91,16 @@ interface WeeklyStoreState {
     patch: Partial<Pick<WeeklyCard, 'title' | 'subject' | 'mins' | 'note' | 'pinned'>>,
   ) => void;
 
-  removeCard: (dateIso: string, cardId: string) => void;
+  removeCard: (dateIso: string, cardId: string) => { removedCard: WeeklyCard | null; removedBlockIds: string[] };
   reorderDayCard: (dateIso: string, cardId: string, direction: 'UP' | 'DOWN') => void;
-  moveCardToDate: (fromDateIso: string, cardId: string, toDateIso: string) => WeeklyCard | null;
+  moveCardToDate: (
+    fromDateIso: string,
+    cardId: string,
+    toDateIso: string,
+  ) => { moved: WeeklyCard | null; removedBlockIds: string[] };
+  moveUnfinishedFromDate: (fromDateIso: string, toDateIso: string) => number;
   copyDayToDates: (sourceDateIso: string, targetDateIsos: string[]) => number;
-  clearDay: (dateIso: string) => void;
+  clearDay: (dateIso: string) => string[];
 
   setCardState: (
     dateIso: string,
@@ -107,11 +112,16 @@ interface WeeklyStoreState {
   undoLastCardState: () => LastCardStateUndo | null;
 
   // His simple class logs
+  setMathsHeroClassNumber: (classNumber: number) => void;
   logMathsHeroClass: (todayIso: string, blockId: string, note?: string) => MathsHeroLog | null;
   pickReasoningTopic: (topicId: string, topicTitle: string) => void;
   logReasoningClass: (todayIso: string, blockId: string) => ReasoningTopicLog | null;
   finishReasoningTopic: (todayIso: string) => { topicId: string; topicTitle: string; classesDone: number } | null;
-  undoTodayClassLog: (kind: 'MATHS_HERO' | 'REASONING_YT', todayIso: string) => boolean;
+  undoTodayClassLog: (
+    kind: 'MATHS_HERO' | 'REASONING_YT',
+    todayIso: string,
+    topicId?: string | null,
+  ) => { removed: boolean; removedBlockId: string | null };
   undoLastClassLog: () => LastClassLogUndo | null;
   clearLastUndo: () => void;
 }
@@ -179,11 +189,12 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
 
   importWeek: (payload, options) => {
     const wsId = get().workspaceId;
-    if (!wsId) return { dayCount: 0, cardCount: 0 };
+    if (!wsId) return { dayCount: 0, cardCount: 0, removedBlockIds: [] };
     const keepDone = options?.keepDone ?? true;
     const now = Date.now();
     const currentByDate = get().cardsByDate;
     const mergedDays: Record<string, WeeklyCard[]> = {};
+    const removedBlockIds: string[] = [];
     let totalCards = 0;
 
     for (const [dateIso, inputs] of Object.entries(payload.days)) {
@@ -195,6 +206,12 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
         now,
         idFactory: (idx) => makeCardId(dateIso, idx),
       });
+      const keptBlockIds = new Set(merged.map((c) => c.logBlockId).filter(Boolean) as string[]);
+      for (const old of existing) {
+        if (old.logBlockId && !keptBlockIds.has(old.logBlockId)) {
+          removedBlockIds.push(old.logBlockId);
+        }
+      }
       mergedDays[dateIso] = merged;
       totalCards += merged.length;
     }
@@ -204,15 +221,18 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     set((s) => ({
       cardsByDate: { ...s.cardsByDate, ...mergedDays },
     }));
-    return { dayCount: Object.keys(mergedDays).length, cardCount: totalCards };
+    return { dayCount: Object.keys(mergedDays).length, cardCount: totalCards, removedBlockIds };
   },
 
   saveManualWeek: (days) => {
     const wsId = get().workspaceId;
-    if (!wsId) return { dayCount: 0, cardCount: 0 };
+    if (!wsId) return { dayCount: 0, cardCount: 0, removedBlockIds: [] };
+    const currentByDate = get().cardsByDate;
     const normalized: Record<string, WeeklyCard[]> = {};
+    const removedBlockIds: string[] = [];
     let totalCards = 0;
     for (const [dateIso, list] of Object.entries(days)) {
+      const existing = currentByDate[dateIso] ?? [];
       const clean = list.map((c, idx) => ({
         ...c,
         workspaceId: wsId,
@@ -220,6 +240,12 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
         position: idx,
         mins: Math.max(10, Math.min(240, Math.round(c.mins || 45))),
       }));
+      const keptBlockIds = new Set(clean.map((c) => c.logBlockId).filter(Boolean) as string[]);
+      for (const old of existing) {
+        if (old.logBlockId && !keptBlockIds.has(old.logBlockId)) {
+          removedBlockIds.push(old.logBlockId);
+        }
+      }
       normalized[dateIso] = clean;
       totalCards += clean.length;
     }
@@ -228,7 +254,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     set((s) => ({
       cardsByDate: { ...s.cardsByDate, ...normalized },
     }));
-    return { dayCount: Object.keys(normalized).length, cardCount: totalCards };
+    return { dayCount: Object.keys(normalized).length, cardCount: totalCards, removedBlockIds };
   },
 
   addCardToDay: (dateIso, input) => {
@@ -297,8 +323,10 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
 
   removeCard: (dateIso, cardId) => {
     const wsId = get().workspaceId;
-    if (!wsId) return;
+    if (!wsId) return { removedCard: null, removedBlockIds: [] };
     const existing = get().cardsByDate[dateIso] ?? [];
+    const target = existing.find((c) => c.id === cardId) ?? null;
+    const removedBlockIds = target?.logBlockId ? [target.logBlockId] : [];
     const nextList = existing
       .filter((c) => c.id !== cardId)
       .map((c, idx) => ({ ...c, position: idx }));
@@ -307,6 +335,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     set((s) => ({
       cardsByDate: { ...s.cardsByDate, [dateIso]: nextList },
     }));
+    return { removedCard: target, removedBlockIds };
   },
 
   reorderDayCard: (dateIso, cardId, direction) => {
@@ -331,10 +360,11 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
 
   moveCardToDate: (fromDateIso, cardId, toDateIso) => {
     const wsId = get().workspaceId;
-    if (!wsId || fromDateIso === toDateIso) return null;
+    if (!wsId || fromDateIso === toDateIso) return { moved: null, removedBlockIds: [] };
     const fromList = get().cardsByDate[fromDateIso] ?? [];
     const target = fromList.find((c) => c.id === cardId);
-    if (!target) return null;
+    if (!target) return { moved: null, removedBlockIds: [] };
+    const removedBlockIds = target.logBlockId ? [target.logBlockId] : [];
     const nextFrom = fromList
       .filter((c) => c.id !== cardId)
       .map((c, i) => ({ ...c, position: i }));
@@ -360,7 +390,40 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
         [toDateIso]: nextTo,
       },
     }));
-    return moved;
+    return { moved, removedBlockIds };
+  },
+
+  moveUnfinishedFromDate: (fromDateIso, toDateIso) => {
+    const wsId = get().workspaceId;
+    if (!wsId || fromDateIso === toDateIso) return 0;
+    const fromList = get().cardsByDate[fromDateIso] ?? [];
+    const pending = fromList.filter((c) => c.state === 'PENDING');
+    if (pending.length === 0) return 0;
+    const keptFrom = fromList
+      .filter((c) => c.state !== 'PENDING')
+      .map((c, i) => ({ ...c, position: i }));
+    const toList = get().cardsByDate[toDateIso] ?? [];
+    const now = Date.now();
+    const moved = pending.map((c, i) => ({
+      ...c,
+      dateIso: toDateIso,
+      position: toList.length + i,
+      updatedAt: now,
+    }));
+    const nextTo = [...toList, ...moved];
+    const db = getDatabase();
+    replaceMultipleWeeklyDays(db, wsId, {
+      [fromDateIso]: keptFrom,
+      [toDateIso]: nextTo,
+    });
+    set((s) => ({
+      cardsByDate: {
+        ...s.cardsByDate,
+        [fromDateIso]: keptFrom,
+        [toDateIso]: nextTo,
+      },
+    }));
+    return moved.length;
   },
 
   copyDayToDates: (sourceDateIso, targetDateIsos) => {
@@ -398,7 +461,11 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
 
   clearDay: (dateIso) => {
     const wsId = get().workspaceId;
-    if (!wsId) return;
+    if (!wsId) return [];
+    const existing = get().cardsByDate[dateIso] ?? [];
+    const removedBlockIds = existing
+      .map((c) => c.logBlockId)
+      .filter(Boolean) as string[];
     const db = getDatabase();
     clearWeeklyDay(db, wsId, dateIso);
     set((s) => {
@@ -406,6 +473,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       delete next[dateIso];
       return { cardsByDate: next };
     });
+    return removedBlockIds;
   },
 
   setCardState: (dateIso, cardId, nextState, options) => {
@@ -471,6 +539,20 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     return undo;
   },
 
+  setMathsHeroClassNumber: (classNumber) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const safeNum = Math.max(0, Math.min(500, Math.floor(classNumber)));
+    const prev = get().mathsHero;
+    const next: MathsHeroLog = {
+      ...prev,
+      classesDone: safeNum,
+    };
+    const db = getDatabase();
+    saveClassLogState(db, wsId, 'MATHS_HERO', next);
+    set({ mathsHero: next });
+  },
+
   logMathsHeroClass: (todayIso, blockId, note) => {
     const wsId = get().workspaceId;
     if (!wsId) return null;
@@ -480,7 +562,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       classesDone: nextNumber,
       history: [
         ...prev.history,
-        { classNumber: nextNumber, dateIso: todayIso, loggedAt: Date.now(), note },
+        { classNumber: nextNumber, dateIso: todayIso, loggedAt: Date.now(), note, blockId },
       ],
     };
     const db = getDatabase();
@@ -496,11 +578,18 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     const wsId = get().workspaceId;
     if (!wsId) return;
     const prev = get().reasoning;
+    if (prev.activeTopicId === topicId) return;
+    const completedEntry = prev.completedTopics.find((c) => c.topicId === topicId);
+    const priorCount = prev.history.filter(
+      (h) =>
+        h.topicId === topicId &&
+        (!completedEntry || h.dateIso > completedEntry.finishedOn),
+    ).length;
     const next: ReasoningTopicLog = {
       ...prev,
       activeTopicId: topicId,
       activeTopicTitle: topicTitle,
-      activeClassesDone: 0,
+      activeClassesDone: priorCount,
     };
     const db = getDatabase();
     saveClassLogState(db, wsId, 'REASONING_YT', next);
@@ -524,6 +613,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
           classNumber: nextClass,
           dateIso: todayIso,
           loggedAt: Date.now(),
+          blockId,
         },
       ],
     };
@@ -568,9 +658,9 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     };
   },
 
-  undoTodayClassLog: (kind, todayIso) => {
+  undoTodayClassLog: (kind, todayIso, topicId) => {
     const wsId = get().workspaceId;
-    if (!wsId) return false;
+    if (!wsId) return { removed: false, removedBlockId: null };
     const db = getDatabase();
     if (kind === 'MATHS_HERO') {
       const prev = get().mathsHero;
@@ -581,7 +671,8 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
           break;
         }
       }
-      if (idx < 0) return false;
+      if (idx < 0) return { removed: false, removedBlockId: null };
+      const removedEntry = prev.history[idx];
       const nextHistory = prev.history.filter((_, i) => i !== idx);
       const next: MathsHeroLog = {
         classesDone: Math.max(0, prev.classesDone - 1),
@@ -589,17 +680,18 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       };
       saveClassLogState(db, wsId, 'MATHS_HERO', next);
       set({ mathsHero: next, lastUndo: null });
-      return true;
+      return { removed: true, removedBlockId: removedEntry.blockId ?? null };
     }
     const prev = get().reasoning;
     let idx = -1;
     for (let i = prev.history.length - 1; i >= 0; i -= 1) {
-      if (prev.history[i].dateIso === todayIso) {
+      const entry = prev.history[i];
+      if (entry.dateIso === todayIso && (!topicId || entry.topicId === topicId)) {
         idx = i;
         break;
       }
     }
-    if (idx < 0) return false;
+    if (idx < 0) return { removed: false, removedBlockId: null };
     const removed = prev.history[idx];
     const nextHistory = prev.history.filter((_, i) => i !== idx);
     const sameTopic = prev.activeTopicId === removed.topicId;
@@ -612,7 +704,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     };
     saveClassLogState(db, wsId, 'REASONING_YT', next);
     set({ reasoning: next, lastUndo: null });
-    return true;
+    return { removed: true, removedBlockId: removed.blockId ?? null };
   },
 
   undoLastClassLog: () => {

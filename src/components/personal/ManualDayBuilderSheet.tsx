@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -57,6 +57,15 @@ export function ManualDayBuilderSheet({
   const [customMins, setCustomMins] = useState<number>(45);
   const [customNote, setCustomNote] = useState('');
 
+  // Keep default custom subject aligned with the active profile whenever opened or switched.
+  useEffect(() => {
+    if (!visible) return;
+    setCustomSubject((prev) => {
+      const allowed: readonly string[] = isHer ? HER_SUBJECTS : HIS_SUBJECTS;
+      return allowed.includes(prev) ? prev : isHer ? 'AHN-I' : 'GA & J&K UT';
+    });
+  }, [visible, isHer]);
+
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
     for (const ct of canonicalTopics) {
@@ -64,6 +73,35 @@ export function ManualDayBuilderSheet({
     }
     return map;
   }, [canonicalTopics]);
+
+  // Full unfiltered catalog map so changing search never drops already-checked chapters.
+  const allCatalogMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; subject: string; title: string; note?: string }
+    >();
+    if (isHer) {
+      for (const ch of SEM3_CLEAN_CHAPTERS) {
+        map.set(ch.id, {
+          id: ch.id,
+          subject: ch.subjectShort,
+          title: ch.title,
+        });
+      }
+    } else {
+      const allowed: readonly string[] = ['Computers', 'English', 'GA & J&K UT'];
+      for (const tp of TRI_EXAM_TOPICS) {
+        if (!allowed.includes(tp.subject)) continue;
+        map.set(tp.id, {
+          id: tp.id,
+          subject: tp.subject,
+          title: tp.title,
+          note: tp.beyondSyllabusNote,
+        });
+      }
+    }
+    return map;
+  }, [isHer]);
 
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -140,18 +178,17 @@ export function ManualDayBuilderSheet({
       note?: string;
       topicId?: string | null;
     }> = [];
-    for (const sec of sections) {
-      for (const item of sec.items) {
-        if (selectedIds[item.id]) {
-          chosen.push({
-            subject: item.subject,
-            title: item.title,
-            mins: sylMins,
-            note: item.note,
-            topicId: item.id,
-          });
-        }
-      }
+    for (const [id, checked] of Object.entries(selectedIds)) {
+      if (!checked) continue;
+      const item = allCatalogMap.get(id);
+      if (!item) continue;
+      chosen.push({
+        subject: item.subject,
+        title: item.title,
+        mins: sylMins,
+        note: item.note,
+        topicId: item.id,
+      });
     }
     if (chosen.length === 0) return;
     addCardsToDay(dateIso, chosen);

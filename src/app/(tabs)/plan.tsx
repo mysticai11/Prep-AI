@@ -192,7 +192,7 @@ export default function PlanScreen() {
           text: 'Clear Day',
           style: 'destructive',
           onPress: () => {
-            clearDay(selectedDateIso);
+            clearDay(selectedDateIso).forEach((blkId) => removeExternalStudyBlock(blkId));
             triggerHaptic('selection');
             showToastWithUndo(`Cleared ${formatDayHeading(selectedDateIso)}`);
           },
@@ -213,6 +213,17 @@ export default function PlanScreen() {
     showToastWithUndo(`Copied to ${count} ${count === 1 ? 'day' : 'days'}`);
   };
 
+  const hasOtherPendingCards = (topicId: string, excludeCardId: string): boolean => {
+    for (const list of Object.values(cardsByDate)) {
+      for (const c of list) {
+        if (c.id !== excludeCardId && c.topicId === topicId && c.state === 'PENDING') {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const handleCardSetState = (card: WeeklyCard, nextState: WeeklyCardState) => {
     const logBlockId =
       nextState === 'DONE' || nextState === 'STUDIED'
@@ -220,15 +231,19 @@ export default function PlanScreen() {
         : null;
     setCardState(selectedDateIso, card.id, nextState, { logBlockId });
     if (nextState === 'DONE' || nextState === 'STUDIED') {
+      const shouldMarkTopicDone =
+        nextState === 'DONE' &&
+        (!card.topicId || !hasOtherPendingCards(card.topicId, card.id));
       logExternalStudyBlock({
         id: logBlockId!,
         title: card.title,
         subject: card.subject,
         mins: card.mins,
         topicId: card.topicId,
-        markTopicDone: nextState === 'DONE',
+        markTopicDone: shouldMarkTopicDone,
+        completedAtDateIso: selectedDateIso,
       });
-    } else if (nextState === 'PENDING' && card.logBlockId) {
+    } else if ((nextState === 'PENDING' || nextState === 'SKIPPED') && card.logBlockId) {
       removeExternalStudyBlock(card.logBlockId);
     }
   };
@@ -579,10 +594,14 @@ export default function PlanScreen() {
         accent={accentFill}
         onSetState={handleCardSetState}
         onSaveEdit={(card, patch) => updateCard(selectedDateIso, card.id, patch)}
-        onRemove={(card) => removeCard(selectedDateIso, card.id)}
+        onRemove={(card) => {
+          const { removedBlockIds } = removeCard(selectedDateIso, card.id);
+          for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+        }}
         onMoveToTomorrow={(card) => {
           const nextDate = addDays(selectedDateIso as StudyDate, 1);
-          const moved = moveCardToDate(selectedDateIso, card.id, nextDate);
+          const { moved, removedBlockIds } = moveCardToDate(selectedDateIso, card.id, nextDate);
+          for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
           if (moved) {
             triggerHaptic('selection');
             showToastWithUndo(`Moved to ${formatDayHeading(nextDate)}`);
@@ -614,10 +633,19 @@ export default function PlanScreen() {
 
       <WeeklyImportSheet
         visible={importVisible}
+        isHer={isHer}
+        selectedWeekMondayIso={weekStartIso}
         accent={accentFill}
         onClose={() => setImportVisible(false)}
-        onSaved={({ dayCount, cardCount }) => {
-          showToastWithUndo(`Imported ${cardCount} cards across ${dayCount} days`);
+        onSaved={({ dayCount, cardCount, firstDateIso }) => {
+          if (firstDateIso) {
+            const targetMon = getMondayOf(firstDateIso);
+            const todayMon = getMondayOf(todayIso);
+            const diffWeeks = Math.round(diffDays(todayMon as StudyDate, targetMon as StudyDate) / 7);
+            setWeekOffset(diffWeeks);
+            setSelectedDateIso(firstDateIso);
+          }
+          showToastWithUndo(`Imported ${cardCount} tasks across ${dayCount} days`);
         }}
       />
 

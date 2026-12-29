@@ -485,4 +485,36 @@ describe('Phase 1 — Atomic SQLite Backup Integrity (node:sqlite)', () => {
     db.raw.close();
     freshDb.raw.close();
   });
+
+  it('clears one-time curriculum sync flags on executeAtomicRestore so pre-v16 backups re-sync cleanly', () => {
+    const db = createMemoryKuonDb();
+    seedRichUserDb(db);
+    const json = buildSqliteBackupJson(
+      readAllUserData(db) as unknown as Parameters<typeof buildSqliteBackupJson>[0],
+    );
+    const parsed = parseSqliteBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const targetDb = createMemoryKuonDb();
+    targetDb.runSync(`INSERT OR REPLACE INTO app_prefs (key, value) VALUES ('v16_master_syllabus_sync_v1', '1');`, []);
+    targetDb.runSync(`INSERT OR REPLACE INTO app_prefs (key, value) VALUES ('v16_her_clean_sem3_v1', '1');`, []);
+    targetDb.runSync(`INSERT OR REPLACE INTO app_prefs (key, value) VALUES ('v16_her_clean_sem3_v2', '1');`, []);
+    targetDb.runSync(`INSERT OR REPLACE INTO app_prefs (key, value) VALUES ('v72_inc_verbatim_synced', '1');`, []);
+
+    executeAtomicRestore(targetDb, parsed.data);
+
+    for (const key of [
+      'v16_master_syllabus_sync_v1',
+      'v16_her_clean_sem3_v1',
+      'v16_her_clean_sem3_v2',
+      'v72_inc_verbatim_synced',
+    ]) {
+      expect(
+        targetDb.getFirstSync<{ value: string }>(`SELECT value FROM app_prefs WHERE key = ?;`, [key]),
+      ).toBeNull();
+    }
+    db.raw.close();
+    targetDb.raw.close();
+  });
 });

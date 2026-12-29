@@ -14,25 +14,30 @@ function toIso(y: number, mZeroBased: number, d: number): string {
 export function formatFriendlyDate(iso: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const [y, m, d] = iso.split('-').map(Number);
+  const currentYear = new Date().getFullYear();
   return new Date(y, m - 1, d, 12, 0, 0).toLocaleDateString('en-US', {
     day: 'numeric',
     month: 'short',
+    ...(y !== currentYear ? { year: 'numeric' as const } : {}),
   });
 }
 
 /**
- * Simple, flat Swiss in-app month calendar picker (zero typed YYYY-MM-DD input).
+ * Simple, calm in-app month calendar picker (zero typed YYYY-MM-DD input).
  */
 export function SimpleCalendarPicker({
   selectedDate,
   minDate,
+  accentColor,
   onSelectDate,
 }: {
   selectedDate: string;
   minDate: string;
+  accentColor?: string;
   onSelectDate: (iso: string) => void;
 }) {
   const t = useTokens();
+  const activeAccent = accentColor ?? t.actionFill;
   const initial = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
     ? selectedDate
     : minDate;
@@ -118,7 +123,7 @@ export function SimpleCalendarPicker({
                 styles.cell,
                 styles.dayCell,
                 isSelected
-                  ? { backgroundColor: t.actionFill, borderRadius: RADIUS.control }
+                  ? { backgroundColor: activeAccent, borderRadius: RADIUS.control }
                   : null,
               ]}
             >
@@ -146,7 +151,9 @@ export function SimpleCalendarPicker({
 
 const styles = StyleSheet.create({
   root: {
-    borderWidth: GRID.ruleHair,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
+    overflow: 'hidden',
     marginTop: 6,
   },
   navRow: {

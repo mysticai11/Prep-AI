@@ -128,7 +128,7 @@ describe('dailyNotesEngine.ts — typo-tolerant offline parsing', () => {
     expect(res.recommendations.some((r) => r.kind === 'CONTINUE_TOMORROW')).toBe(true);
   });
 
-  it('migrates daily_notes cleanly (v14) and clears it on reset and erase', () => {
+  it('migrates daily_notes cleanly (v14), preserves them on workspace reset, and clears on erase or opt-in', () => {
     const raw = new DatabaseSync(':memory:');
     const adapter = {
       execSync: (sql: string) => raw.exec(sql),
@@ -155,10 +155,17 @@ describe('dailyNotesEngine.ts — typo-tolerant offline parsing', () => {
        VALUES ('n1', 'ws_1', 1, '2026-12-27', 'did syllogism', '1 logged', 100),
               ('n2', 'ws_2', 1, '2026-12-27', 'other ws', null, 100);`,
     );
+    // Default workspace reset keeps personal daily_notes safe
     runResetWorkspaceProgressQueries(adapter, 'ws_1', []);
+    expect(adapter.getAllSync(`SELECT id FROM daily_notes WHERE workspace_id = 'ws_1';`)).toHaveLength(1);
+    expect(adapter.getAllSync(`SELECT id FROM daily_notes WHERE workspace_id = 'ws_2';`)).toHaveLength(1);
+
+    // Explicit clearNotes removes only that workspace's notes
+    runResetWorkspaceProgressQueries(adapter, 'ws_1', [], { clearNotes: true });
     expect(adapter.getAllSync(`SELECT id FROM daily_notes WHERE workspace_id = 'ws_1';`)).toHaveLength(0);
     expect(adapter.getAllSync(`SELECT id FROM daily_notes WHERE workspace_id = 'ws_2';`)).toHaveLength(1);
 
+    // Factory reset / erase clears everything
     runEraseAllUserDataQueries(adapter, '{}');
     expect(adapter.getAllSync('SELECT id FROM daily_notes;')).toHaveLength(0);
   });

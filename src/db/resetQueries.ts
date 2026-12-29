@@ -49,9 +49,10 @@ export function runResetWorkspaceProgressQueries(
   db: SqliteExecDriver,
   workspaceId: string,
   topicIds: readonly string[],
-  options: { preserveSharedStats?: boolean; cleanedProfileJson?: string } = {},
+  options: { preserveSharedStats?: boolean; clearNotes?: boolean; cleanedProfileJson?: string } = {},
 ): void {
   const preserveSharedStats = options.preserveSharedStats ?? true;
+  const clearNotes = options.clearNotes ?? false;
   db.withTransactionSync(() => {
     for (const id of topicIds) {
       db.runSync(
@@ -65,7 +66,9 @@ export function runResetWorkspaceProgressQueries(
     }
     db.runSync('DELETE FROM study_blocks WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM study_plans WHERE workspace_id = ?;', [workspaceId]);
-    db.runSync('DELETE FROM daily_notes WHERE workspace_id = ?;', [workspaceId]);
+    if (clearNotes) {
+      db.runSync('DELETE FROM daily_notes WHERE workspace_id = ?;', [workspaceId]);
+    }
     db.runSync('DELETE FROM practice_records WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM learning_concepts WHERE workspace_id = ?;', [workspaceId]);
     db.runSync('DELETE FROM learning_subtopics WHERE workspace_id = ?;', [workspaceId]);

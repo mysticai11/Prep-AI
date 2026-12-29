@@ -14,14 +14,67 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Check, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
+import { addDays, diffDays } from '../../core/time/studyDate';
+import type { StudyDate } from '../../types/schema';
+import type { WeeklyImportPayload } from '../../core/weekly/types';
 import {
   JAN_2027_WEEK_PRESETS,
   parseWeeklyImportJson,
 } from '../../core/weekly/weeklyImport';
+import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+
+function buildNursingSampleWeek(weekMondayIso: string): WeeklyImportPayload {
+  return {
+    weekStart: weekMondayIso,
+    days: {
+      [weekMondayIso]: [
+        { subject: 'AHN-I', title: 'COPD & Asthma', mins: 45, topicId: 's3c_ahn_u3_copd' },
+        { subject: 'Micro & IC', title: 'WHO 5 Moments & Hand Hygiene', mins: 30, topicId: 's3c_micr_u7_hand' },
+      ],
+      [addDays(weekMondayIso as StudyDate, 1)]: [
+        { subject: 'Pharm-I', title: 'Antacids, PPIs & Antiemetics', mins: 45, topicId: 's3c_phar_u4_gi' },
+        { subject: 'Path-I', title: 'Cell Injury & Necrosis', mins: 45, topicId: 's3c_path_u1_cell' },
+      ],
+      [addDays(weekMondayIso as StudyDate, 2)]: [
+        { subject: 'AHN-I', title: 'Heart Failure & Pulmonary Oedema', mins: 45, topicId: 's3c_ahn_u5_hf' },
+        { subject: 'Micro & IC', title: 'BMW 2017 Rules & Laundry', mins: 45, topicId: 's3c_micr_u8_bmw' },
+      ],
+    },
+  };
+}
+
+function shiftPayloadToMonday(
+  payload: WeeklyImportPayload,
+  targetMondayIso: string,
+): WeeklyImportPayload {
+  const sortedDates = Object.keys(payload.days).sort();
+  if (sortedDates.length === 0) return payload;
+  const baseDate = (payload.weekStart || sortedDates[0]) as StudyDate;
+  const offset = diffDays(baseDate, targetMondayIso as StudyDate);
+  if (offset === 0) return payload;
+  const nextDays: WeeklyImportPayload['days'] = {};
+  for (const [dateIso, cards] of Object.entries(payload.days)) {
+    const shifted = addDays(dateIso as StudyDate, offset);
+    nextDays[shifted] = cards;
+  }
+  return {
+    weekStart: targetMondayIso,
+    days: nextDays,
+  };
+}
+
+const SAMPLE_TEMPLATE_TEXT = `{
+  "weekStart": "2027-01-04",
+  "days": {
+    "2027-01-04": [
+      { "subject": "English", "title": "Tenses & Modals", "mins": 45 }
+    ]
+  }
+}`;
 
 function formatShortDate(dateIso: string): string {
   const [y, m, d] = dateIso.split('-').map(Number);
@@ -33,29 +86,47 @@ function formatShortDate(dateIso: string): string {
 
 export function WeeklyImportSheet({
   visible,
+  isHer,
+  selectedWeekMondayIso,
   accent,
   onClose,
   onSaved,
 }: {
   visible: boolean;
+  isHer: boolean;
+  selectedWeekMondayIso: string;
   accent: string;
   onClose: () => void;
-  onSaved?: (summary: { dayCount: number; cardCount: number }) => void;
+  onSaved?: (summary: {
+    dayCount: number;
+    cardCount: number;
+    firstDateIso: string | null;
+  }) => void;
 }) {
   const t = useTokens();
   const importWeek = useWeeklyStore((s) => s.importWeek);
+  const removeExternalStudyBlock = useExamStore((s) => s.removeExternalStudyBlock);
 
   const [rawText, setRawText] = useState('');
   const [keepDone, setKeepDone] = useState(true);
+  const [mapToSelectedWeek, setMapToSelectedWeek] = useState(false);
+  const [showSampleBox, setShowSampleBox] = useState(false);
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) return null;
     return parseWeeklyImportJson(rawText);
   }, [rawText]);
 
+  const effectivePayload = useMemo(() => {
+    if (!parsed || !parsed.ok) return null;
+    return mapToSelectedWeek
+      ? shiftPayloadToMonday(parsed.payload, selectedWeekMondayIso)
+      : parsed.payload;
+  }, [parsed, mapToSelectedWeek, selectedWeekMondayIso]);
+
   const previewRows = useMemo(() => {
-    if (!parsed || !parsed.ok) return [];
-    return Object.entries(parsed.payload.days)
+    if (!effectivePayload) return [];
+    return Object.entries(effectivePayload.days)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([dateIso, cards]) => ({
         dateIso,
@@ -63,7 +134,7 @@ export function WeeklyImportSheet({
         count: cards.length,
         mins: cards.reduce((sum, c) => sum + (c.mins ?? 45), 0),
       }));
-  }, [parsed]);
+  }, [effectivePayload]);
 
   const handleLoadPreset = (index: number) => {
     const preset = JAN_2027_WEEK_PRESETS[index];
@@ -72,18 +143,31 @@ export function WeeklyImportSheet({
     setRawText(JSON.stringify(preset.payload, null, 2));
   };
 
+  const handleLoadNursingSample = () => {
+    triggerHaptic('selection');
+    setMapToSelectedWeek(false);
+    setRawText(JSON.stringify(buildNursingSampleWeek(selectedWeekMondayIso), null, 2));
+  };
+
   const handleSave = () => {
-    if (!parsed || !parsed.ok) {
+    if (!effectivePayload) {
       showKuonAlert(
         'Cannot import yet',
-        parsed?.error ?? 'Paste valid weekly plan JSON first.',
+        parsed && !parsed.ok
+          ? parsed.error
+          : 'Pick a ready-made week or paste a valid schedule first.',
       );
       return;
     }
-    const res = importWeek(parsed.payload, { keepDone });
+    const res = importWeek(effectivePayload, { keepDone });
+    for (const blkId of res.removedBlockIds) {
+      removeExternalStudyBlock(blkId);
+    }
+    const firstDateIso = Object.keys(effectivePayload.days).sort()[0] ?? null;
     triggerHaptic('success');
-    onSaved?.(res);
+    onSaved?.({ dayCount: res.dayCount, cardCount: res.cardCount, firstDateIso });
     setRawText('');
+    setMapToSelectedWeek(false);
     onClose();
   };
 
@@ -95,7 +179,12 @@ export function WeeklyImportSheet({
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
-            <Text style={[styles.title, { color: t.inkPrimary }]}>Import Week</Text>
+            <View style={styles.flex}>
+              <Text style={[styles.title, { color: t.inkPrimary }]}>Import a Week</Text>
+              <Text style={[styles.headerSub, { color: t.inkSecondary }]}>
+                Pick a ready-made week or paste a schedule
+              </Text>
+            </View>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
@@ -111,31 +200,74 @@ export function WeeklyImportSheet({
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={[styles.label, { color: t.inkSecondary }]}>Weekly plan JSON</Text>
+            <View style={styles.topRow}>
+              <Text style={[styles.label, { color: t.inkSecondary }]}>
+                {isHer ? 'Sample Nursing week' : 'Ready-made weeks'}
+              </Text>
+              <Pressable
+                onPress={() => setShowSampleBox((v) => !v)}
+                accessibilityRole="button"
+                style={styles.sampleToggleBtn}
+              >
+                <Text style={[styles.sampleToggleText, { color: t.isDark ? (isHer ? t.nowText : t.actionText) : accent }]}>
+                  {showSampleBox ? 'Hide format' : 'Sample format'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {showSampleBox ? (
+              <TextInput
+                value={SAMPLE_TEMPLATE_TEXT}
+                editable={false}
+                multiline
+                selectTextOnFocus
+                style={[
+                  styles.sampleBox,
+                  {
+                    color: t.inkSecondary,
+                    backgroundColor: t.bgSubtle,
+                    borderColor: t.borderHairline,
+                  },
+                ]}
+              />
+            ) : null}
+
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.presetRow}
             >
-              {JAN_2027_WEEK_PRESETS.map((preset, idx) => (
+              {isHer ? (
                 <Pressable
-                  key={preset.id}
-                  onPress={() => handleLoadPreset(idx)}
+                  onPress={handleLoadNursingSample}
                   accessibilityRole="button"
                   style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
                 >
                   <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
-                    {preset.label}
+                    Load Sem 3 sample week
                   </Text>
                 </Pressable>
-              ))}
+              ) : (
+                JAN_2027_WEEK_PRESETS.map((preset, idx) => (
+                  <Pressable
+                    key={preset.id}
+                    onPress={() => handleLoadPreset(idx)}
+                    accessibilityRole="button"
+                    style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+                  >
+                    <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
+                      {preset.label}
+                    </Text>
+                  </Pressable>
+                ))
+              )}
             </ScrollView>
 
             <TextInput
               value={rawText}
               onChangeText={setRawText}
               multiline
-              placeholder={'{\n  "weekStart": "2027-01-01",\n  "days": { ... }\n}'}
+              placeholder={'Paste schedule here, or tap a ready-made week above.'}
               placeholderTextColor={t.inkSecondary}
               textAlignVertical="top"
               autoCapitalize="none"
@@ -157,13 +289,35 @@ export function WeeklyImportSheet({
               </View>
             ) : null}
 
+            {!isHer ? (
+              <View style={[styles.toggleCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+                <View style={styles.toggleTextCol}>
+                  <Text style={[styles.toggleTitle, { color: t.inkPrimary }]}>
+                    Start on this week's Monday
+                  </Text>
+                  <Text style={[styles.toggleSub, { color: t.inkSecondary }]}>
+                    Shifts dates to {formatShortDate(selectedWeekMondayIso)} so they show up right away.
+                  </Text>
+                </View>
+                <Switch
+                  value={mapToSelectedWeek}
+                  onValueChange={(v) => {
+                    triggerHaptic('selection');
+                    setMapToSelectedWeek(v);
+                  }}
+                  trackColor={{ false: t.borderHairline, true: accent }}
+                  thumbColor={t.onFill}
+                />
+              </View>
+            ) : null}
+
             <View style={[styles.toggleCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
               <View style={styles.toggleTextCol}>
                 <Text style={[styles.toggleTitle, { color: t.inkPrimary }]}>
-                  Keep already-Done cards
+                  Keep finished tasks
                 </Text>
                 <Text style={[styles.toggleSub, { color: t.inkSecondary }]}>
-                  Completed cards stay untouched on overlapping dates.
+                  Already-done tasks stay safe on matching dates.
                 </Text>
               </View>
               <Switch
@@ -244,6 +398,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
+  headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 2 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 24 },
   topRow: {
@@ -251,6 +406,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  sampleToggleBtn: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 },
+  sampleToggleText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  sampleBox: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    padding: 10,
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    lineHeight: 16,
   },
   presetRow: {
     flexDirection: 'row',

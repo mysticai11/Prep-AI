@@ -24,6 +24,7 @@ export interface MathsHeroClassEntry {
   dateIso: string;
   loggedAt: number;
   note?: string;
+  blockId?: string | null;
 }
 
 export interface MathsHeroLog {
@@ -37,6 +38,7 @@ export interface ReasoningClassEntry {
   classNumber: number;
   dateIso: string;
   loggedAt: number;
+  blockId?: string | null;
 }
 
 export interface CompletedReasoningTopic {

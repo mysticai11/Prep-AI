@@ -36,7 +36,12 @@ import {
   updateWeeklyCardStateInDb,
   upsertWeeklyCard,
 } from '../db/weeklyPlannerRepository';
-import { SEM3_CLEAN_CHAPTERS, SEM3_EXAM_STAKES } from '../seeds/nursing/sem3CleanChapters';
+import {
+  getIncTopicsForCleanChapter,
+  SEM3_CLEAN_CHAPTERS,
+  SEM3_EXAM_STAKES,
+} from '../seeds/nursing/sem3CleanChapters';
+import { INC_BSC_NURSING_SEMESTERS } from '../seeds/nursing/incBscNursingCurriculum';
 import { TRI_EXAM_TOPICS } from '../seeds/triExam/triExamSeed';
 
 function createMigratedMemoryDb() {
@@ -472,5 +477,32 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
     expect(rivers?.beyondSyllabusNote).toContain('Asikni');
     expect(synAnt?.beyondSyllabusNote).toContain('≠ Frugal');
     expect(dogra?.beyondSyllabusNote).toContain('ratified 26 Dec');
+  });
+
+  it('9. SEM3_CLEAN_CHAPTERS covers all 37 official INC Sem 3 units 1:1 with non-empty official topics', () => {
+    const sem3 = INC_BSC_NURSING_SEMESTERS.find((s) => s.semester === 3);
+    expect(sem3).toBeDefined();
+    if (!sem3) return;
+
+    const officialUnits = new Set<string>();
+    for (const course of sem3.courses) {
+      for (const unit of course.units) {
+        officialUnits.add(`${course.courseCode}::${unit.unitNumber}`);
+      }
+    }
+    expect(officialUnits.size).toBe(37);
+
+    const mappedUnits = new Set<string>();
+    const seenIds = new Set<string>();
+    for (const ch of SEM3_CLEAN_CHAPTERS) {
+      expect(seenIds.has(ch.id)).toBe(false);
+      seenIds.add(ch.id);
+      const key = `${ch.courseCode}::${ch.incUnitNumber}`;
+      expect(officialUnits.has(key)).toBe(true);
+      mappedUnits.add(key);
+      const incTopics = getIncTopicsForCleanChapter(ch);
+      expect(incTopics.length).toBeGreaterThan(0);
+    }
+    expect(mappedUnits.size).toBe(37);
   });
 });

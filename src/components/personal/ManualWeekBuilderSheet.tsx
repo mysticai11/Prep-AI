@@ -203,6 +203,10 @@ export function ManualWeekBuilderSheet({
 
   const handleSave = () => {
     const res = saveManualWeek(draftDays);
+    const removeExternalStudyBlock = useExamStore.getState().removeExternalStudyBlock;
+    for (const blkId of res.removedBlockIds) {
+      removeExternalStudyBlock(blkId);
+    }
     triggerHaptic('success');
     onSaved?.(res);
     onClose();

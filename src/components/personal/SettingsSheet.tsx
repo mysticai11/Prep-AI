@@ -32,7 +32,7 @@ import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
-import { getLogicalStudyDate } from '../../core/time/studyDate';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import {
   SimpleCalendarPicker,
   formatFriendlyDate,
@@ -82,6 +82,7 @@ export function SettingsSheet({
   const updatePersonalScheduleConfig = useExamStore((s) => s.updatePersonalScheduleConfig);
   const setHerVacationPaused = useExamStore((s) => s.setHerVacationPaused);
   const switchPersonalUser = useExamStore((s) => s.switchPersonalUser);
+  const switchPersonalWorkspace = useExamStore((s) => s.switchPersonalWorkspace);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
 
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
@@ -91,7 +92,7 @@ export function SettingsSheet({
   const hapticsEnabled = useSakugaStore((s) => s.hapticsEnabled);
   const setHapticsEnabled = useSakugaStore((s) => s.setHapticsEnabled);
 
-  const todayIso = useMemo(() => getLogicalStudyDate(Date.now()), []);
+  const { todayIso } = useLiveCalendarDate();
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -190,8 +191,8 @@ export function SettingsSheet({
 
   const handleResetWorkspace = () => {
     showKuonAlert(
-      'Reset workspace progress?',
-      'Clears completed topics, weekly cards, class logs, and history for this workspace. Your name, theme, role, and exam dates stay safe.',
+      'Reset this profile?',
+      'Clears completed chapters, weekly plans, and class logs for this profile. Your name, theme, exam dates, notes, and Class Tests stay safe.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -268,16 +269,23 @@ export function SettingsSheet({
             <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
               <Pressable
                 onPress={() => {
+                  const targetRole = isHer ? 'his_competitive' : 'her_nursing';
+                  triggerHaptic('selection');
                   onClose();
-                  setTimeout(() => switchPersonalUser(), 150);
+                  setTimeout(() => {
+                    const switched = switchPersonalWorkspace(targetRole);
+                    if (!switched) {
+                      switchPersonalUser();
+                    }
+                  }, 120);
                 }}
                 accessibilityRole="button"
                 style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
               >
                 <Users size={18} color={t.inkSecondary} strokeWidth={1.8} />
-                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Switch workspace</Text>
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Switch profile</Text>
                 <Text style={[styles.rowRightMeta, { color: t.inkSecondary }]}>
-                  {isHer ? 'Her' : 'Him'}
+                  {isHer ? 'To His Prep' : 'To Nursing'}
                 </Text>
                 <ChevronRight size={16} color={t.inkSecondary} />
               </Pressable>
@@ -337,11 +345,27 @@ export function SettingsSheet({
                       <SimpleCalendarPicker
                         selectedDate={profile?.semesterExamDate ?? todayIso}
                         minDate={todayIso}
+                        accentColor={accent}
                         onSelectDate={(iso) => {
                           updatePersonalScheduleConfig({ semesterExamDate: iso });
                           setEditingDateId(null);
                         }}
                       />
+                      {profile?.semesterExamDate ? (
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            updatePersonalScheduleConfig({ semesterExamDate: null });
+                            setEditingDateId(null);
+                          }}
+                          accessibilityRole="button"
+                          style={styles.clearDateBtn}
+                        >
+                          <Text style={[styles.clearDateText, { color: t.nowText }]}>
+                            Clear exam date
+                          </Text>
+                        </Pressable>
+                      ) : null}
                     </View>
                   ) : null}
                 </View>
@@ -374,6 +398,7 @@ export function SettingsSheet({
                           <SimpleCalendarPicker
                             selectedDate={val ?? todayIso}
                             minDate={todayIso}
+                            accentColor={accent}
                             onSelectDate={(iso) => {
                               updatePersonalScheduleConfig({
                                 examDates: { ...examDates, [exam.id]: iso },
@@ -381,6 +406,23 @@ export function SettingsSheet({
                               setEditingDateId(null);
                             }}
                           />
+                          {val ? (
+                            <Pressable
+                              onPress={() => {
+                                triggerHaptic('selection');
+                                updatePersonalScheduleConfig({
+                                  examDates: { ...examDates, [exam.id]: null },
+                                });
+                                setEditingDateId(null);
+                              }}
+                              accessibilityRole="button"
+                              style={styles.clearDateBtn}
+                            >
+                              <Text style={[styles.clearDateText, { color: t.nowText }]}>
+                                Clear exam date
+                              </Text>
+                            </Pressable>
+                          ) : null}
                         </View>
                       ) : null}
                     </View>
@@ -648,6 +690,14 @@ const styles = StyleSheet.create({
   saveBtnText: { fontFamily: FONTS.semibold, fontSize: 14 },
   dateItemWrap: { overflow: 'hidden' },
   calendarWrap: { paddingHorizontal: 12, paddingBottom: 12 },
+  clearDateBtn: {
+    alignSelf: 'flex-end',
+    minHeight: 36,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    marginTop: 6,
+  },
+  clearDateText: { fontFamily: FONTS.semibold, fontSize: 13 },
   themeRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   themePill: {
     minHeight: 38,

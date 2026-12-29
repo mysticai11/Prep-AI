@@ -52,6 +52,7 @@ import {
   MATHS_HERO_TOTAL_CLASSES,
 } from '../core/onboarding/hybridPriority';
 import {
+  getIncTopicsForCleanChapter,
   SEM3_CLEAN_CHAPTERS,
   SEM3_EXAM_STAKES,
 } from '../seeds/nursing/sem3CleanChapters';
@@ -496,6 +497,7 @@ interface ExamStoreState {
     nursingSemester: NursingSemesterNumber;
     semesterExamDate: string | null;
   }) => void;
+  switchPersonalWorkspace: (targetRole: 'his_competitive' | 'her_nursing') => boolean;
   updatePersonalScheduleConfig: (patch: {
     displayName?: string;
     dailyMinutes?: number;
@@ -570,8 +572,10 @@ interface ExamStoreState {
     topicId?: string | null;
     kind?: 'STUDY' | 'REVISION' | 'CUSTOM';
     markTopicDone?: boolean;
+    completedAtDateIso?: string | null;
   }) => void;
   removeExternalStudyBlock: (blockId: string) => void;
+  reconcileTopicMasteryOnUndo: (topicId: string, hasOtherDoneCardsForTopic: boolean) => void;
   markTopicDoneByIdOrTitle: (topicId: string, titleFallback?: string) => void;
   toggleTopicLearned: (topicId: string) => void;
   showToastWithUndo: (message: string, undoFn?: () => void) => void;
@@ -874,6 +878,146 @@ function syncNursingSemesterToDb(
   }
 }
 
+function syncV16CurriculaIfNeeded(): void {
+  // Idempotent v16 Master Syllabus (100 curated topics) in-place sync for competitive installs.
+  if (getPref('v16_master_syllabus_sync_v1', '0') !== '1') {
+    const preSnapV16 = loadFullSnapshot();
+    const curatedIds = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
+    const curatedByNormTitle = new Map(
+      TRI_EXAM_TOPICS.map((tp) => [tp.title.trim().toLowerCase(), tp.id]),
+    );
+    const topicById = new Map(preSnapV16.canonicalTopics.map((ct) => [ct.id, ct]));
+
+    for (const ws of preSnapV16.workspaces) {
+      const prof = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+      if (prof.personalRole !== 'his_competitive' && ws.id !== 'tri_exam_hybrid') {
+        continue;
+      }
+      const wsLinks = preSnapV16.workspaceTopics.filter((wt) => wt.workspace_id === ws.id);
+      const carriedSolidIds = new Set<string>();
+      for (const wt of wsLinks) {
+        const ct = topicById.get(wt.topic_id);
+        if (!ct || ct.mastery_status !== 'SOLID') continue;
+        if (curatedIds.has(ct.id)) {
+          carriedSolidIds.add(ct.id);
+        }
+        const mapped = LEGACY_TRI_TOPIC_MAP[ct.id];
+        if (mapped) {
+          for (const mId of mapped) carriedSolidIds.add(mId);
+        }
+        const byTitle = curatedByNormTitle.get(ct.title.trim().toLowerCase());
+        if (byTitle) carriedSolidIds.add(byTitle);
+      }
+
+      let order = 1;
+      for (const tp of TRI_EXAM_TOPICS) {
+        const existing = topicById.get(tp.id);
+        if (!existing) {
+          const carriedDone = carriedSolidIds.has(tp.id);
+          const row: DbCanonicalTopicRow = {
+            id: tp.id,
+            title: tp.title,
+            subject: tp.subject,
+            yield_marks: tp.yieldMarks,
+            est_hours: tp.estHours,
+            mastery_status: carriedDone ? 'SOLID' : 'TODO',
+            skipped: 0,
+            pdf_uri: null,
+            pdf_page: null,
+            subtopics_json: JSON.stringify(tp.subtopics),
+            subtopics_done_json: carriedDone ? JSON.stringify(tp.subtopics) : '[]',
+            pyq_frequency_label: tp.moduleLabel,
+            trap_2026_note: tp.beyondSyllabusNote,
+            course_guidance: tp.sourceLabel,
+            is_custom: 0,
+            is_customized: 0,
+            is_high_yield: tp.tier === 1 ? 1 : 0,
+            priority_order: order,
+          };
+          upsertCustomCanonicalTopic(row, ws.id, 0, tp.tier === 1 ? 2 : 1);
+          topicById.set(row.id, row);
+        } else {
+          if (existing.is_customized !== 1) {
+            updateCanonicalTopicDetails({
+              ...existing,
+              title: tp.title,
+              pyq_frequency_label: tp.moduleLabel,
+              trap_2026_note: tp.beyondSyllabusNote,
+            });
+          }
+          linkTopicToWorkspace(ws.id, tp.id, 0, tp.tier === 1 ? 2 : 1);
+        }
+        order += 1;
+      }
+
+      for (const wt of wsLinks) {
+        if (wt.topic_id.startsWith('tri_') && !curatedIds.has(wt.topic_id)) {
+          const ct = topicById.get(wt.topic_id);
+          if (ct?.is_custom !== 1) {
+            unlinkWorkspaceTopic(ws.id, wt.topic_id);
+          }
+        }
+      }
+    }
+    setPref('v16_master_syllabus_sync_v1', '1');
+  }
+
+  // Idempotent v16 clean Sem 3 Nursing chapters sync (all 37 official INC units mapped 1:1).
+  // Preserves existing SOLID mastery & keeps incBscNursingCurriculum.ts verbatim data untouched.
+  if (getPref('v16_her_clean_sem3_v2', '0') !== '1') {
+    const preSnapHer = loadFullSnapshot();
+    const herWs = preSnapHer.workspaces.find((w) => w.id === 'bsc_nursing_inc');
+    if (herWs) {
+      const stakeByCode = new Map(SEM3_EXAM_STAKES.map((st) => [st.courseCode, st]));
+      const topicById = new Map(preSnapHer.canonicalTopics.map((ct) => [ct.id, ct]));
+      let order = 1;
+      for (const ch of SEM3_CLEAN_CHAPTERS) {
+        const stake = stakeByCode.get(ch.courseCode);
+        const incTopics = getIncTopicsForCleanChapter(ch);
+        const existing = topicById.get(ch.id);
+        if (!existing) {
+          const row: DbCanonicalTopicRow = {
+            id: ch.id,
+            title: ch.title,
+            subject: ch.subjectShort,
+            yield_marks: 1,
+            est_hours: ch.defaultMins / 60,
+            mastery_status: 'TODO',
+            skipped: 0,
+            pdf_uri: null,
+            pdf_page: null,
+            subtopics_json: JSON.stringify(incTopics),
+            subtopics_done_json: '[]',
+            pyq_frequency_label: ch.unitLabel,
+            trap_2026_note: stake?.stakeDetail ?? null,
+            course_guidance: ch.courseCode,
+            is_custom: 0,
+            is_customized: 0,
+            is_high_yield: stake?.stakePill === '75M Univ' ? 1 : 0,
+            priority_order: order,
+          };
+          upsertCustomCanonicalTopic(row, herWs.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+          topicById.set(row.id, row);
+        } else {
+          if (existing.is_customized !== 1) {
+            updateCanonicalTopicDetails({
+              ...existing,
+              title: ch.title,
+              pyq_frequency_label: ch.unitLabel,
+              trap_2026_note: stake?.stakeDetail ?? null,
+              subtopics_json: JSON.stringify(incTopics),
+            });
+          }
+          linkTopicToWorkspace(herWs.id, ch.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+        }
+        order += 1;
+      }
+    }
+    setPref('v16_her_clean_sem3_v1', '1');
+    setPref('v16_her_clean_sem3_v2', '1');
+  }
+}
+
 export const useExamStore = create<ExamStoreState>((set, get) => ({
   hydrated: false,
   theme: 'LIGHT',
@@ -1096,132 +1240,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       setPref('v72_inc_verbatim_synced', '1');
     }
 
-    // One-time v16 Master Syllabus (100 curated topics) in-place sync for existing competitive installs.
-    // Preserves SOLID mastery via direct ID, LEGACY_TRI_TOPIC_MAP, and normalized title match; keeps all study_blocks.
-    if (getPref('v16_master_syllabus_sync_v1', '0') !== '1') {
-      const preSnapV16 = loadFullSnapshot();
-      const curatedIds = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
-      const curatedByNormTitle = new Map(
-        TRI_EXAM_TOPICS.map((tp) => [tp.title.trim().toLowerCase(), tp.id]),
-      );
-      const topicById = new Map(preSnapV16.canonicalTopics.map((ct) => [ct.id, ct]));
-
-      for (const ws of preSnapV16.workspaces) {
-        const prof = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
-        if (prof.personalRole !== 'his_competitive' && ws.id !== 'tri_exam_hybrid') {
-          continue;
-        }
-        const wsLinks = preSnapV16.workspaceTopics.filter((wt) => wt.workspace_id === ws.id);
-        const carriedSolidIds = new Set<string>();
-        for (const wt of wsLinks) {
-          const ct = topicById.get(wt.topic_id);
-          if (!ct || ct.mastery_status !== 'SOLID') continue;
-          if (curatedIds.has(ct.id)) {
-            carriedSolidIds.add(ct.id);
-          }
-          const mapped = LEGACY_TRI_TOPIC_MAP[ct.id];
-          if (mapped) {
-            for (const mId of mapped) carriedSolidIds.add(mId);
-          }
-          const byTitle = curatedByNormTitle.get(ct.title.trim().toLowerCase());
-          if (byTitle) carriedSolidIds.add(byTitle);
-        }
-
-        let order = 1;
-        for (const tp of TRI_EXAM_TOPICS) {
-          const existing = topicById.get(tp.id);
-          if (!existing) {
-            const carriedDone = carriedSolidIds.has(tp.id);
-            const row: DbCanonicalTopicRow = {
-              id: tp.id,
-              title: tp.title,
-              subject: tp.subject,
-              yield_marks: tp.yieldMarks,
-              est_hours: tp.estHours,
-              mastery_status: carriedDone ? 'SOLID' : 'TODO',
-              skipped: 0,
-              pdf_uri: null,
-              pdf_page: null,
-              subtopics_json: JSON.stringify(tp.subtopics),
-              subtopics_done_json: carriedDone ? JSON.stringify(tp.subtopics) : '[]',
-              pyq_frequency_label: tp.moduleLabel,
-              trap_2026_note: tp.beyondSyllabusNote,
-              course_guidance: tp.sourceLabel,
-              is_custom: 0,
-              is_customized: 0,
-              is_high_yield: tp.tier === 1 ? 1 : 0,
-              priority_order: order,
-            };
-            upsertCustomCanonicalTopic(row, ws.id, 0, tp.tier === 1 ? 2 : 1);
-            topicById.set(row.id, row);
-          } else {
-            if (existing.is_customized !== 1) {
-              updateCanonicalTopicDetails({
-                ...existing,
-                title: tp.title,
-                pyq_frequency_label: tp.moduleLabel,
-                trap_2026_note: tp.beyondSyllabusNote,
-              });
-            }
-            linkTopicToWorkspace(ws.id, tp.id, 0, tp.tier === 1 ? 2 : 1);
-          }
-          order += 1;
-        }
-
-        for (const wt of wsLinks) {
-          if (wt.topic_id.startsWith('tri_') && !curatedIds.has(wt.topic_id)) {
-            const ct = topicById.get(wt.topic_id);
-            if (ct?.is_custom !== 1) {
-              unlinkWorkspaceTopic(ws.id, wt.topic_id);
-            }
-          }
-        }
-      }
-      setPref('v16_master_syllabus_sync_v1', '1');
-    }
-
-    // One-time v16 clean Sem 3 Nursing chapters (38 s3c_* rows) sync for existing Her installs.
-    // Keeps incBscNursingCurriculum.ts verbatim data untouched.
-    if (getPref('v16_her_clean_sem3_v1', '0') !== '1') {
-      const preSnapHer = loadFullSnapshot();
-      const herWs = preSnapHer.workspaces.find((w) => w.id === 'bsc_nursing_inc');
-      if (herWs) {
-        const stakeByCode = new Map(SEM3_EXAM_STAKES.map((st) => [st.courseCode, st]));
-        const topicById = new Map(preSnapHer.canonicalTopics.map((ct) => [ct.id, ct]));
-        let order = 1;
-        for (const ch of SEM3_CLEAN_CHAPTERS) {
-          const stake = stakeByCode.get(ch.courseCode);
-          if (!topicById.has(ch.id)) {
-            const row: DbCanonicalTopicRow = {
-              id: ch.id,
-              title: ch.title,
-              subject: ch.subjectShort,
-              yield_marks: 1,
-              est_hours: ch.defaultMins / 60,
-              mastery_status: 'TODO',
-              skipped: 0,
-              pdf_uri: null,
-              pdf_page: null,
-              subtopics_json: '[]',
-              subtopics_done_json: '[]',
-              pyq_frequency_label: ch.unitLabel,
-              trap_2026_note: stake?.stakeDetail ?? null,
-              course_guidance: ch.courseCode,
-              is_custom: 0,
-              is_customized: 0,
-              is_high_yield: stake?.stakePill === '75M Univ' ? 1 : 0,
-              priority_order: order,
-            };
-            upsertCustomCanonicalTopic(row, herWs.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
-            topicById.set(row.id, row);
-          } else {
-            linkTopicToWorkspace(herWs.id, ch.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
-          }
-          order += 1;
-        }
-      }
-      setPref('v16_her_clean_sem3_v1', '1');
-    }
+    // Idempotent v16 Master Syllabus (100 curated topics) + Her clean Sem 3 (all 37 official INC units) sync.
+    syncV16CurriculaIfNeeded();
 
     const snap = loadFullSnapshot();
 
@@ -2003,36 +2023,47 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const todayIso = getLogicalStudyDate(Date.now());
     const now = Date.now();
     const existingWs = s.workspaces.find((w) => w.id === workspaceId);
+    const prevProf = existingWs
+      ? parseWorkspaceProfile(existingWs.profile_json, existingWs.typing_benchmark_wpm)
+      : null;
     const lockedExamIds: TriExamId[] = ['jkbank_ba', 'jkssb_ja', 'jkpsi', 'jkp_constable'];
+    const mergedExamDates: Record<string, string | null> = {
+      ...(prevProf?.examDates ?? {}),
+    };
+    for (const [k, v] of Object.entries(payload.examDates)) {
+      if (v) mergedExamDates[k] = v;
+      else if (!(k in mergedExamDates)) mergedExamDates[k] = null;
+    }
     const profile: WorkspaceProfileConfig = {
+      ...(prevProf ?? {}),
       goalCategory: 'COMPETITIVE',
       personalRole: 'his_competitive',
-      displayName: payload.displayName?.trim() || 'My Prep',
+      displayName: payload.displayName?.trim() || prevProf?.displayName || 'My Prep',
       enableMocks: true,
       enableSpeedDrills: false,
       enableTyping: true,
-      dailyMinutes: 240,
+      dailyMinutes: prevProf?.dailyMinutes ?? 240,
       sideTrackDailyMinutes: 0,
-      studyDaysPerWeek: 6,
+      studyDaysPerWeek: prevProf?.studyDaysPerWeek ?? 6,
       sideTrackSubjects: [],
-      totalPlannedDays: 90,
-      depth: 'STANDARD',
+      totalPlannedDays: prevProf?.totalPlannedDays ?? 90,
+      depth: prevProf?.depth ?? 'STANDARD',
       profileLocked: true,
       lockedExamIds,
-      examDates: payload.examDates,
+      examDates: mergedExamDates,
       manualExamOrder: lockedExamIds,
       lectureSubjects: ['Maths', 'Reasoning'],
       mathsHeroLabel: 'Maths Hero',
       reasoningCourseLabel: 'Reasoning',
       mathsHeroEnabled: true,
-      mathsHeroWeekdays: payload.subjectWeekdays.Maths ?? [1, 2, 4, 5],
+      mathsHeroWeekdays: payload.subjectWeekdays.Maths ?? prevProf?.mathsHeroWeekdays ?? [1, 2, 4, 5],
       subjectWeekdays: payload.subjectWeekdays,
       revisionWeekday: payload.revisionWeekday,
       weeklyStudyMode: 'WEEKLY_TIMETABLE',
       enableDailyRecap: false,
-      activeBatchTopicIds: null,
-      activeBatchTargetDays: null,
-      activeBatchStartedAt: null,
+      activeBatchTopicIds: prevProf?.activeBatchTopicIds ?? null,
+      activeBatchTargetDays: prevProf?.activeBatchTargetDays ?? null,
+      activeBatchStartedAt: prevProf?.activeBatchStartedAt ?? null,
     };
 
     const nextWs: DbWorkspaceRow = {
@@ -2161,23 +2192,25 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const ws = s.workspaces.find((w) => w.id === 'bsc_nursing_inc');
     if (!ws) return;
     const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextExamDate =
+      payload.semesterExamDate !== null ? payload.semesterExamDate : prev.semesterExamDate ?? null;
     const nextProfile: WorkspaceProfileConfig = {
       ...prev,
       personalRole: 'her_nursing',
-      displayName: payload.displayName?.trim() || 'Motu Panda',
+      displayName: payload.displayName?.trim() || prev.displayName || 'Motu Panda',
       profileLocked: true,
-      semesterExamDate: payload.semesterExamDate,
-      vacationPaused: false,
-      vacationPausedAt: null,
-      revisionWeekday: 0,
+      semesterExamDate: nextExamDate,
+      vacationPaused: prev.vacationPaused ?? false,
+      vacationPausedAt: prev.vacationPausedAt ?? null,
+      revisionWeekday: prev.revisionWeekday ?? 0,
     };
     const nextWs: DbWorkspaceRow = {
       ...ws,
-      exam_date: payload.semesterExamDate,
+      exam_date: nextExamDate,
       profile_json: JSON.stringify(nextProfile),
     };
     insertWorkspaceRow(nextWs);
-    // Ensure clean 38 Sem 3 chapters exist in canonical_topics for Syllabus & ClassTestSheet
+    // Ensure all Sem 3 clean chapters (all 37 official INC units) exist in canonical_topics
     if (payload.nursingSemester === 3) {
       const stakeByCode = new Map(SEM3_EXAM_STAKES.map((st) => [st.courseCode, st]));
       const existingById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
@@ -2186,6 +2219,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       let order = 1;
       for (const ch of SEM3_CLEAN_CHAPTERS) {
         const stake = stakeByCode.get(ch.courseCode);
+        const incTopics = getIncTopicsForCleanChapter(ch);
         if (!existingById.has(ch.id)) {
           const row: DbCanonicalTopicRow = {
             id: ch.id,
@@ -2197,7 +2231,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
             skipped: 0,
             pdf_uri: null,
             pdf_page: null,
-            subtopics_json: '[]',
+            subtopics_json: JSON.stringify(incTopics),
             subtopics_done_json: '[]',
             pyq_frequency_label: ch.unitLabel,
             trap_2026_note: stake?.stakeDetail ?? null,
@@ -2216,6 +2250,16 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
             exam_weight: stake?.stakePill === '75M Univ' ? 2 : 1,
           });
         } else {
+          const existingRow = existingById.get(ch.id)!;
+          if (existingRow.is_customized !== 1) {
+            updateCanonicalTopicDetails({
+              ...existingRow,
+              title: ch.title,
+              pyq_frequency_label: ch.unitLabel,
+              trap_2026_note: stake?.stakeDetail ?? null,
+              subtopics_json: JSON.stringify(incTopics),
+            });
+          }
           linkTopicToWorkspace(ws.id, ch.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
         }
         order += 1;
@@ -2227,15 +2271,46 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         });
       }
     }
+    // Preserve Her chosen dark theme (MIDNIGHT / AMOLED); default to SAKURA only from LIGHT/SYSTEM
+    const nextTheme =
+      s.theme === 'MIDNIGHT' || s.theme === 'AMOLED' ? s.theme : 'SAKURA';
     setPref('personal_role', 'her_nursing');
-    setPref('theme', 'SAKURA');
+    setPref('theme', nextTheme);
     set({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
       onboardingCompleted: true,
       showSetupWizard: false,
-      theme: 'SAKURA',
+      theme: nextTheme,
       toastMessage: `Sem ${payload.nursingSemester} ready.`,
     });
+  },
+
+  switchPersonalWorkspace: (targetRole) => {
+    const s = get();
+    const targetId = targetRole === 'her_nursing' ? 'bsc_nursing_inc' : 'tri_exam_hybrid';
+    const targetWs = s.workspaces.find((w) => w.id === targetId);
+    if (!targetWs) return false;
+    const nextTheme =
+      targetRole === 'his_competitive'
+        ? s.theme === 'SAKURA'
+          ? 'SYSTEM'
+          : s.theme
+        : s.theme === 'MIDNIGHT' || s.theme === 'AMOLED'
+          ? s.theme
+          : 'SAKURA';
+    setPref('active_workspace', targetId);
+    setPref('personal_role', targetRole);
+    setPref('theme', nextTheme);
+    useWeeklyStore.getState().hydrateForWorkspace(targetId);
+    set({
+      activeWorkspaceId: targetId,
+      onboardingCompleted: true,
+      showSetupWizard: false,
+      theme: nextTheme,
+      toastMessage:
+        targetRole === 'her_nursing' ? 'Switched to Nursing profile.' : 'Switched to Competitive profile.',
+    });
+    return true;
   },
 
   updatePersonalScheduleConfig: (patch) => {
@@ -2279,7 +2354,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     insertWorkspaceRow(nextWs);
     set({
       workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
-      toastMessage: 'Schedule updated.',
+      toastMessage: 'Exam date saved.',
     });
   },
 
@@ -3533,10 +3608,14 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
   },
 
-  logExternalStudyBlock: ({ id, title, subject, mins, topicId, kind, markTopicDone }) => {
+  logExternalStudyBlock: ({ id, title, subject, mins, topicId, kind, markTopicDone, completedAtDateIso }) => {
     const s = get();
     const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
     if (!ws) return;
+    const completedAtMs =
+      completedAtDateIso && /^\d{4}-\d{2}-\d{2}$/.test(completedAtDateIso)
+        ? new Date(`${completedAtDateIso}T12:00:00`).getTime()
+        : Date.now();
     const newBlk: DbStudyBlockRow = {
       id,
       workspace_id: ws.id,
@@ -3546,7 +3625,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       subject,
       mins: Math.max(1, Math.round(mins)),
       status: 'DONE',
-      completed_at: Date.now(),
+      completed_at: completedAtMs,
       pushed_from_day: null,
       class_number: null,
       is_custom: 0,
@@ -3584,6 +3663,27 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     });
   },
 
+  reconcileTopicMasteryOnUndo: (topicId, hasOtherDoneCardsForTopic) => {
+    if (hasOtherDoneCardsForTopic) return;
+    const s = get();
+    const target = s.canonicalTopics.find((ct) => ct.id === topicId);
+    if (!target || target.mastery_status !== 'SOLID') return;
+    const hasRemainingDoneBlock = s.studyBlocks.some(
+      (b) => b.workspace_id === s.activeWorkspaceId && b.topic_id === topicId && b.status === 'DONE',
+    );
+    if (hasRemainingDoneBlock) return;
+    const updated: DbCanonicalTopicRow = {
+      ...target,
+      mastery_status: 'TODO',
+      subtopics_done_json: '[]',
+    };
+    updateCanonicalTopicRow(updated);
+    updateCanonicalTopicSubtopicsDone(updated.id, []);
+    set({
+      canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct)),
+    });
+  },
+
   markTopicDoneByIdOrTitle: (topicId, titleFallback) => {
     const s = get();
     const norm = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ');
@@ -3610,8 +3710,77 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
 
   toggleTopicLearned: (topicId) => {
     const s = get();
-    const target = s.canonicalTopics.find((ct) => ct.id === topicId);
-    if (!target) return;
+    let target = s.canonicalTopics.find((ct) => ct.id === topicId);
+    let nextTopics = s.canonicalTopics;
+    let nextLinks = s.workspaceTopics;
+
+    // Defensive recovery: if a known seed topic is missing from canonical_topics (e.g. restored old backup), upsert it first.
+    if (!target) {
+      const sem3 = SEM3_CLEAN_CHAPTERS.find((c) => c.id === topicId);
+      const tri = TRI_EXAM_TOPICS.find((tp) => tp.id === topicId);
+      if (sem3) {
+        const stake = SEM3_EXAM_STAKES.find((st) => st.courseCode === sem3.courseCode);
+        const incTopics = getIncTopicsForCleanChapter(sem3);
+        const row: DbCanonicalTopicRow = {
+          id: sem3.id,
+          title: sem3.title,
+          subject: sem3.subjectShort,
+          yield_marks: 1,
+          est_hours: sem3.defaultMins / 60,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: JSON.stringify(incTopics),
+          subtopics_done_json: '[]',
+          pyq_frequency_label: sem3.unitLabel,
+          trap_2026_note: stake?.stakeDetail ?? null,
+          course_guidance: sem3.courseCode,
+          is_custom: 0,
+          is_customized: 0,
+          is_high_yield: stake?.stakePill === '75M Univ' ? 1 : 0,
+          priority_order: 99,
+        };
+        upsertCustomCanonicalTopic(row, s.activeWorkspaceId, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+        target = row;
+        nextTopics = [...nextTopics, row];
+        nextLinks = [
+          ...nextLinks,
+          { workspace_id: s.activeWorkspaceId, topic_id: row.id, is_delta: 0, exam_weight: stake?.stakePill === '75M Univ' ? 2 : 1 },
+        ];
+      } else if (tri) {
+        const row: DbCanonicalTopicRow = {
+          id: tri.id,
+          title: tri.title,
+          subject: tri.subject,
+          yield_marks: tri.yieldMarks,
+          est_hours: tri.estHours,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: JSON.stringify(tri.subtopics),
+          subtopics_done_json: '[]',
+          pyq_frequency_label: tri.moduleLabel,
+          trap_2026_note: tri.beyondSyllabusNote,
+          course_guidance: tri.sourceLabel,
+          is_custom: 0,
+          is_customized: 0,
+          is_high_yield: tri.tier === 1 ? 1 : 0,
+          priority_order: 99,
+        };
+        upsertCustomCanonicalTopic(row, s.activeWorkspaceId, 0, tri.tier === 1 ? 2 : 1);
+        target = row;
+        nextTopics = [...nextTopics, row];
+        nextLinks = [
+          ...nextLinks,
+          { workspace_id: s.activeWorkspaceId, topic_id: row.id, is_delta: 0, exam_weight: tri.tier === 1 ? 2 : 1 },
+        ];
+      } else {
+        return;
+      }
+    }
+
     const nextSolid = target.mastery_status !== 'SOLID';
     const allSubs = parseStringList(target.subtopics_json);
     const updated: DbCanonicalTopicRow = {
@@ -3622,7 +3791,8 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     updateCanonicalTopicRow(updated);
     updateCanonicalTopicSubtopicsDone(updated.id, nextSolid ? allSubs : []);
     set({
-      canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct)),
+      canonicalTopics: nextTopics.map((ct) => (ct.id === target!.id ? updated : ct)),
+      workspaceTopics: nextLinks,
     });
   },
 
@@ -5592,7 +5762,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     }
     try {
       restoreFullSnapshot(validated.data);
-      useLearningStore.getState().hydrate();
+      syncV16CurriculaIfNeeded();
       const snap = loadFullSnapshot();
       const theme = getThemePref();
       const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
