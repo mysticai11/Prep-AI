@@ -22,6 +22,7 @@ import {
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { CardActionSheet } from '../../components/personal/CardActionSheet';
 import { ManualDayBuilderSheet } from '../../components/personal/ManualDayBuilderSheet';
+import { ManualWeekBuilderSheet } from '../../components/personal/ManualWeekBuilderSheet';
 import { WeeklyImportSheet } from '../../components/personal/WeeklyImportSheet';
 import {
   isNursingWorkspaceProfile,
@@ -81,6 +82,7 @@ export default function PlanScreen() {
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDateIso, setSelectedDateIso] = useState<string>(todayIso);
   const [builderVisible, setBuilderVisible] = useState(false);
+  const [weekBuilderVisible, setWeekBuilderVisible] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const [copyVisible, setCopyVisible] = useState(false);
   const [copyTargets, setCopyTargets] = useState<Record<string, boolean>>({});
@@ -235,26 +237,44 @@ export default function PlanScreen() {
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
       <View style={styles.header}>
         <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Weekly Plan</Text>
-        <Pressable
-          onPress={() => {
-            triggerHaptic('selection');
-            setImportVisible(true);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Import week JSON"
-          style={[
-            styles.importPill,
-            {
-              backgroundColor: isHer ? t.bgSurface : t.accentSoft,
-              borderColor: isHer ? t.borderHairline : accentFill,
-            },
-          ]}
-        >
-          <FileJson size={14} color={isHer ? t.inkSecondary : accentText} strokeWidth={1.8} />
-          <Text style={[styles.importPillText, { color: isHer ? t.inkPrimary : accentText }]}>
-            Import Week
-          </Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          {!isHer ? (
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setWeekBuilderVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Build week from syllabus"
+              style={[styles.importPill, { backgroundColor: accentFill, borderColor: accentFill }]}
+            >
+              <Plus size={14} color={t.onFill} strokeWidth={2.4} />
+              <Text style={[styles.importPillText, { color: t.onFill }]}>
+                Build Week
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              setImportVisible(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Import week JSON"
+            style={[
+              styles.importPill,
+              {
+                backgroundColor: t.bgSurface,
+                borderColor: t.borderHairline,
+              },
+            ]}
+          >
+            <FileJson size={14} color={t.inkSecondary} strokeWidth={1.8} />
+            <Text style={[styles.importPillText, { color: t.inkPrimary }]}>
+              {isHer ? 'Import Week' : 'Import'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
@@ -582,6 +602,16 @@ export default function PlanScreen() {
         }
       />
 
+      <ManualWeekBuilderSheet
+        visible={weekBuilderVisible}
+        weekStartIso={weekStartIso}
+        accent={accentFill}
+        onClose={() => setWeekBuilderVisible(false)}
+        onSaved={({ dayCount, cardCount }) => {
+          showToastWithUndo(`Saved ${cardCount} cards across ${dayCount} days`);
+        }}
+      />
+
       <WeeklyImportSheet
         visible={importVisible}
         accent={accentFill}
@@ -670,6 +700,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   importPill: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -16,6 +16,7 @@ import {
   type WeeklyCard,
 } from '../core/weekly/types';
 import {
+  JAN_2027_WEEK_PRESETS,
   mergeImportedDayCards,
   parseWeeklyImportJson,
   SAMPLE_WEEK_1_PAYLOAD,
@@ -441,5 +442,35 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
       expect(portable.data.weeklyDayCards).toEqual([]);
       expect(portable.data.classLogStates).toEqual([]);
     }
+  });
+
+  it('8. JAN_2027_WEEK_PRESETS validate cleanly (31 days, 62 blocks, zero Maths/Reasoning) and preserve corrected facts', () => {
+    expect(JAN_2027_WEEK_PRESETS).toHaveLength(5);
+    const seenDates = new Set<string>();
+    let totalBlocks = 0;
+
+    for (const preset of JAN_2027_WEEK_PRESETS) {
+      const parsed = parseWeeklyImportJson(JSON.stringify(preset.payload));
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      for (const [dateIso, cards] of Object.entries(parsed.payload.days)) {
+        seenDates.add(dateIso);
+        totalBlocks += cards.length;
+        for (const c of cards) {
+          expect(c.subject.toLowerCase()).not.toContain('math');
+          expect(c.subject.toLowerCase()).not.toContain('reas');
+        }
+      }
+    }
+
+    expect(seenDates.size).toBe(31);
+    expect(totalBlocks).toBe(62);
+
+    const rivers = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_rivers');
+    const synAnt = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_e_syn_ant');
+    const dogra = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_dogra');
+    expect(rivers?.beyondSyllabusNote).toContain('Asikni');
+    expect(synAnt?.beyondSyllabusNote).toContain('≠ Frugal');
+    expect(dogra?.beyondSyllabusNote).toContain('ratified 26 Dec');
   });
 });

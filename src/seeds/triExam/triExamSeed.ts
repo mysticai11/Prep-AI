@@ -333,7 +333,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     'Synonyms & Antonyms',
     ALL4,
     2,
-    'High-yield JA/SI lexis (PELLUCID→Lucid, PERSPICACIOUS→Astute, PROFLIGATE→Frugal, ALLEVIATE→Abate).',
+    'High-yield JA/SI lexis (PELLUCID→Lucid, PERSPICACIOUS→Astute, PROFLIGATE ≠ Frugal (antonyms), ALLEVIATE→Relieve (check key vs Abate)).',
   ),
   mkTopic(
     'tri_e_homonyms',
@@ -428,7 +428,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     'Dogra Rule & 1846 Treaties',
     JA_SI_CO,
     3,
-    'Lahore (9 Mar 1846), Amritsar (16 Mar 1846, 75L Nanakshahi), Bhairowal (16 Dec 1846), J&K Rifles.',
+    'Lahore (9 Mar 1846), Amritsar (16 Mar 1846, Gulab Singh 75L Nanakshahi payment), Bhairowal (16 Dec 1846; ratified 26 Dec), J&K Rifles.',
   ),
   mkTopic(
     'tri_g_jk_heritage',
@@ -464,7 +464,7 @@ export const TRI_EXAM_TOPICS: readonly TriExamTopicSeed[] = [
     'Rivers, Rigvedic Names & Lakes',
     JA_SI_CO,
     4,
-    'Indus=Sindhu, Jhelum=Vitasta, Chenab=Askini, Ravi=Parushini, Beas=Vipasha; Tawi/Neeru→Chenab, Ujh→Ravi, Poonch→Jhelum.',
+    'Indus=Sindhu, Jhelum=Vitasta, Chenab=Asikni, Ravi=Parushini, Beas=Vipasha; Tawi/Neeru→Chenab, Ujh→Ravi, Poonch→Jhelum.',
   ),
   mkTopic(
     'tri_g_jk_fauna',

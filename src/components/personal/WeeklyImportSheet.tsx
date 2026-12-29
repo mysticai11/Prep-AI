@@ -15,8 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Check, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
+  JAN_2027_WEEK_PRESETS,
   parseWeeklyImportJson,
-  SAMPLE_WEEK_1_PAYLOAD,
 } from '../../core/weekly/weeklyImport';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { showKuonAlert } from '../../stores/useDialogStore';
@@ -65,9 +65,11 @@ export function WeeklyImportSheet({
       }));
   }, [parsed]);
 
-  const handleLoadSample = () => {
+  const handleLoadPreset = (index: number) => {
+    const preset = JAN_2027_WEEK_PRESETS[index];
+    if (!preset) return;
     triggerHaptic('selection');
-    setRawText(JSON.stringify(SAMPLE_WEEK_1_PAYLOAD, null, 2));
+    setRawText(JSON.stringify(preset.payload, null, 2));
   };
 
   const handleSave = () => {
@@ -109,18 +111,25 @@ export function WeeklyImportSheet({
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.topRow}>
-              <Text style={[styles.label, { color: t.inkSecondary }]}>Weekly plan JSON</Text>
-              <Pressable
-                onPress={handleLoadSample}
-                accessibilityRole="button"
-                style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
-              >
-                <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
-                  Load Sample Week 1
-                </Text>
-              </Pressable>
-            </View>
+            <Text style={[styles.label, { color: t.inkSecondary }]}>Weekly plan JSON</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.presetRow}
+            >
+              {JAN_2027_WEEK_PRESETS.map((preset, idx) => (
+                <Pressable
+                  key={preset.id}
+                  onPress={() => handleLoadPreset(idx)}
+                  accessibilityRole="button"
+                  style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+                >
+                  <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
 
             <TextInput
               value={rawText}
@@ -242,6 +251,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 2,
   },
   label: { fontFamily: FONTS.semibold, fontSize: 12 },
   samplePill: {

@@ -205,3 +205,181 @@ export const SAMPLE_WEEK_1_PAYLOAD: WeeklyImportPayload = {
     ],
   },
 };
+
+export interface WeeklyImportPreset {
+  id: string;
+  label: string;
+  payload: WeeklyImportPayload;
+}
+
+export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
+  {
+    id: 'jan_w1',
+    label: 'Jan W1',
+    payload: {
+      weekStart: '2027-01-01',
+      days: {
+        '2027-01-01': [
+          { subject: 'Computers', title: 'CPU pipelining 1/2', mins: 45, topicId: 'tri_c_cpu_pipe', note: 'PC vs IR; RAW, WAR, WAW hazards' },
+          { subject: 'GA & J&K UT', title: 'Ancient J&K 1/3', mins: 45, topicId: 'tri_g_jk_anc', note: 'Gonanda → Karkota → Utpala → Lohara' },
+        ],
+        '2027-01-02': [
+          { subject: 'Computers', title: 'CPU pipelining 2/2', mins: 45, topicId: 'tri_c_cpu_pipe', note: 'Bottlenecks and "always" traps' },
+          { subject: 'GA & J&K UT', title: 'Ancient J&K 2/3', mins: 45, topicId: 'tri_g_jk_anc', note: '4th Buddhist Council, Ambaran, Jammu founding' },
+        ],
+        '2027-01-03': [
+          { subject: 'Revision', title: 'W1 Revision & MCQs', mins: 60, note: 'Registers, hazards, dynasties; 10–15 MCQs' },
+          { subject: 'CA digest', title: 'Weekly CA digest', mins: 45, note: 'J&K UT, schemes, ISRO, indexes, awards, appointments' },
+        ],
+        '2027-01-04': [
+          { subject: 'English', title: 'Articles, pronouns, modals 1/2', mins: 45, topicId: 'tri_e_art_pro_mod', note: 'an MBA, a university' },
+          { subject: 'GA & J&K UT', title: 'Ancient J&K 3/3', mins: 45, topicId: 'tri_g_jk_anc', note: 'Dynasty and site recall' },
+        ],
+        '2027-01-05': [
+          { subject: 'Computers', title: 'Memory, ports, OS', mins: 45, topicId: 'tri_c_mem_os', note: 'Speed order, compiler vs OS' },
+          { subject: 'GA & J&K UT', title: 'Dogra rule 1/3', mins: 45, topicId: 'tri_g_jk_dogra', note: 'Lahore 9 Mar, Amritsar 16 Mar 1846' },
+        ],
+        '2027-01-06': [
+          { subject: 'English', title: 'Articles, pronouns, modals 2/2', mins: 45, topicId: 'tri_e_art_pro_mod', note: 'must have + V3 vs should have' },
+          { subject: 'GA & J&K UT', title: 'Dogra rule 2/3', mins: 45, topicId: 'tri_g_jk_dogra', note: 'Gulab Singh 75L (Amritsar); Bhairowal 16 Dec (ratified 26 Dec)' },
+        ],
+        '2027-01-07': [
+          { subject: 'English', title: 'Prepositions & tenses 1/2', mins: 45, topicId: 'tri_e_prep_tense', note: 'Fixed pairs, tense sequence' },
+          { subject: 'GA & J&K UT', title: 'Dogra rule 3/3', mins: 45, topicId: 'tri_g_jk_dogra', note: 'J&K Rifles, treaty chronology' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'jan_w2',
+    label: 'Jan W2',
+    payload: {
+      weekStart: '2027-01-08',
+      days: {
+        '2027-01-08': [
+          { subject: 'Computers', title: 'Binary 1/2', mins: 45, topicId: 'tri_c_bin_bcd', note: "Two's complement overflow" },
+          { subject: 'GA & J&K UT', title: 'Heritage 1/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Crewel (Kashida, Zalakdozi)' },
+        ],
+        '2027-01-09': [
+          { subject: 'Computers', title: 'Binary 2/2', mins: 45, topicId: 'tri_c_bin_bcd', note: 'Zero extension, 4-bit BCD' },
+          { subject: 'GA & J&K UT', title: 'Heritage 2/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Bhand Pather, Jhiri Mela' },
+        ],
+        '2027-01-10': [
+          { subject: 'Revision', title: 'W2 Revision', mins: 60, note: 'Overflow, clause types, crafts and temples' },
+          { subject: 'CA digest', title: 'Weekly CA digest', mins: 45, note: 'J&K UT, schemes, ISRO, indexes, awards' },
+        ],
+        '2027-01-11': [
+          { subject: 'English', title: 'Prepositions & tenses 2/2', mins: 45, topicId: 'tri_e_prep_tense', note: 'Mixed errors' },
+          { subject: 'GA & J&K UT', title: 'Heritage 3/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Ranbireshwar Temple, shrines' },
+        ],
+        '2027-01-12': [
+          { subject: 'Computers', title: 'Word & Access', mins: 45, topicId: 'tri_c_word_access', note: 'Mail Merge, Track Changes, Different First Page' },
+          { subject: 'GA & J&K UT', title: 'Heritage 4/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Consolidation' },
+        ],
+        '2027-01-13': [
+          { subject: 'English', title: 'Clauses 1/2', mins: 45, topicId: 'tri_e_clause_punct', note: 'Subordinators; phrase vs clause' },
+          { subject: 'GA & J&K UT', title: 'Places 1/4', mins: 45, topicId: 'tri_g_jk_places', note: 'Bahu Fort, Bagh-e-Bahu' },
+        ],
+        '2027-01-14': [
+          { subject: 'English', title: 'Clauses 2/2', mins: 45, topicId: 'tri_e_clause_punct', note: 'Dialogue-tag and conjunction commas' },
+          { subject: 'GA & J&K UT', title: 'Places 2/4', mins: 45, topicId: 'tri_g_jk_places', note: 'Hari Parbat, Mughal Gardens, Mubarak Mandi' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'jan_w3',
+    label: 'Jan W3',
+    payload: {
+      weekStart: '2027-01-15',
+      days: {
+        '2027-01-15': [
+          { subject: 'Computers', title: 'Excel 1/3', mins: 45, topicId: 'tri_c_excel_refs', note: 'A1, $A1, A$1, $A$1' },
+          { subject: 'GA & J&K UT', title: 'Places 3/4', mins: 45, topicId: 'tri_g_jk_places', note: 'Jammu and Kashmir circuits' },
+        ],
+        '2027-01-16': [
+          { subject: 'Computers', title: 'Excel 2/3', mins: 45, topicId: 'tri_c_excel_refs', note: 'IF and nested IF' },
+          { subject: 'GA & J&K UT', title: 'Places 4/4', mins: 45, topicId: 'tri_g_jk_places', note: 'PYQ review' },
+        ],
+        '2027-01-17': [
+          { subject: 'Revision', title: 'W3 Revision', mins: 60, note: '10 Excel outputs, narration backshifts' },
+          { subject: 'CA digest', title: 'Weekly CA digest', mins: 45, note: 'J&K UT, schemes, ISRO, indexes, awards' },
+        ],
+        '2027-01-18': [
+          { subject: 'English', title: 'Voice & narration 1/2', mins: 45, topicId: 'tri_e_voice_narr', note: 'Tenses and modals' },
+          { subject: 'Computers', title: 'Excel 3/3', mins: 45, topicId: 'tri_c_excel_refs', note: 'COUNTIFS, output traps' },
+        ],
+        '2027-01-19': [
+          { subject: 'English', title: 'Voice & narration 2/2', mins: 45, topicId: 'tri_e_voice_narr', note: 'will → would, tomorrow → the next day' },
+          { subject: 'GA & J&K UT', title: 'Ranges 1/3', mins: 45, topicId: 'tri_g_jk_physio', note: 'Ladakh to Shivalik' },
+        ],
+        '2027-01-20': [
+          { subject: 'Computers', title: 'PowerPoint 1/2', mins: 45, topicId: 'tri_c_ppt_panes', note: 'F5 vs Shift+F5, Notes pane' },
+          { subject: 'GA & J&K UT', title: 'Ranges 2/3', mins: 45, topicId: 'tri_g_jk_physio', note: 'Trikuta, Zabarwan, Dachigam' },
+        ],
+        '2027-01-21': [
+          { subject: 'English', title: 'Error spotting 1/3', mins: 45, topicId: 'tri_e_err_spot', note: 'Subject-verb agreement' },
+          { subject: 'GA & J&K UT', title: 'Ranges 3/3', mins: 45, topicId: 'tri_g_jk_physio', note: 'Karewas, saffron, divisions' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'jan_w4',
+    label: 'Jan W4',
+    payload: {
+      weekStart: '2027-01-22',
+      days: {
+        '2027-01-22': [
+          { subject: 'Computers', title: 'PowerPoint 2/2', mins: 45, topicId: 'tri_c_ppt_panes', note: 'Views, presenter tools' },
+          { subject: 'GA & J&K UT', title: 'Rivers 1/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Sindhu, Vitasta, Asikni, Parushni, Vipasha' },
+        ],
+        '2027-01-23': [
+          { subject: 'Computers', title: 'Networking 1/3', mins: 45, topicId: 'tri_c_net_l2', note: 'Switch (MAC) vs router (IP)' },
+          { subject: 'GA & J&K UT', title: 'Rivers 2/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Tawi, Neeru → Chenab; Ujh → Ravi; Poonch → Jhelum' },
+        ],
+        '2027-01-24': [
+          { subject: 'Revision', title: 'W4 Revision', mins: 60, note: 'River matching; switch, router, modem, gateway' },
+          { subject: 'CA digest', title: 'Weekly CA digest', mins: 45, note: 'J&K UT, schemes, ISRO, indexes, awards' },
+        ],
+        '2027-01-25': [
+          { subject: 'English', title: 'Error spotting 2/3', mins: 45, topicId: 'tri_e_err_spot', note: 'Inversion after "Not until"' },
+          { subject: 'Computers', title: 'Networking 2/3', mins: 45, topicId: 'tri_c_net_l2', note: 'Modem, repeater, hub, gateway' },
+        ],
+        '2027-01-26': [
+          { subject: 'English', title: 'Error spotting 3/3', mins: 45, topicId: 'tri_e_err_spot', note: 'Sentence improvement PYQs' },
+          { subject: 'GA & J&K UT', title: 'Rivers 3/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Lakes, drainage' },
+        ],
+        '2027-01-27': [
+          { subject: 'Computers', title: 'Networking 3/3', mins: 45, topicId: 'tri_c_net_l2', note: 'IPv6, 2026 Constable PYQs' },
+          { subject: 'GA & J&K UT', title: 'Rivers 4/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Swapped-pair drill' },
+        ],
+        '2027-01-28': [
+          { subject: 'English', title: 'Vocab 1/2', mins: 45, topicId: 'tri_e_syn_ant', note: 'pellucid = lucid, perspicacious = astute, profligate ≠ frugal' },
+          { subject: 'GA & J&K UT', title: 'Climate & fauna 1/3', mins: 45, topicId: 'tri_g_jk_fauna', note: 'Zones, crops' },
+        ],
+      },
+    },
+  },
+  {
+    id: 'jan_wrap',
+    label: 'Jan 29–31',
+    payload: {
+      weekStart: '2027-01-29',
+      days: {
+        '2027-01-29': [
+          { subject: 'Computers', title: 'Cyber security', mins: 45, topicId: 'tri_c_cyber', note: 'Malware types, 2FA' },
+          { subject: 'GA & J&K UT', title: 'Climate & fauna 2/3', mins: 45, topicId: 'tri_g_jk_fauna', note: 'Hangul, Markhor census' },
+        ],
+        '2027-01-30': [
+          { subject: 'Computers', title: 'Internet & e-banking 1/2', mins: 45, topicId: 'tri_c_internet_cache', note: 'Cache vs history' },
+          { subject: 'English', title: 'Vocab 2/2', mins: 45, topicId: 'tri_e_syn_ant', note: 'Close synonyms in context' },
+        ],
+        '2027-01-31': [
+          { subject: 'Revision', title: 'Month test (Jan)', mins: 60, note: '16 C, 13 E, 23 GA blocks' },
+          { subject: 'CA digest', title: 'Merge Jan CA digest', mins: 45, note: 'Merge all 5 digests into one sheet' },
+        ],
+      },
+    },
+  },
+];
