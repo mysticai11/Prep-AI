@@ -272,6 +272,7 @@ interface ExamStoreState {
         backupJson: string;
         noteId: string;
       }
+    | { kind: 'CUSTOM_FN'; undo: () => void }
     | null;
   toastMessage: string | null;
 
@@ -556,6 +557,18 @@ interface ExamStoreState {
   togglePersonalCardDone: (payload: { card: PersonalPlanCard; todayIso: string }) => {
     becameDone: boolean;
   };
+  logExternalStudyBlock: (payload: {
+    id: string;
+    title: string;
+    subject: string;
+    mins: number;
+    topicId?: string | null;
+    kind?: 'STUDY' | 'REVISION' | 'CUSTOM';
+    markTopicDone?: boolean;
+  }) => void;
+  removeExternalStudyBlock: (blockId: string) => void;
+  markTopicDoneByIdOrTitle: (topicId: string, titleFallback?: string) => void;
+  showToastWithUndo: (message: string, undoFn?: () => void) => void;
   logRevisionOrMockEntry: (payload: {
     title: string;
     subject: string;
@@ -3331,7 +3344,93 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         toastUndo: null,
         toastMessage: res.ok ? 'Daily note changes undone.' : res.message,
       });
+    } else if (action.kind === 'CUSTOM_FN') {
+      set({ toastUndo: null, toastMessage: null });
+      action.undo();
     }
+  },
+
+  logExternalStudyBlock: ({ id, title, subject, mins, topicId, kind, markTopicDone }) => {
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return;
+    const newBlk: DbStudyBlockRow = {
+      id,
+      workspace_id: ws.id,
+      day_index: Math.max(1, s.todayDayIndex),
+      topic_id: topicId ?? null,
+      title,
+      subject,
+      mins: Math.max(1, Math.round(mins)),
+      status: 'DONE',
+      completed_at: Date.now(),
+      pushed_from_day: null,
+      class_number: null,
+      is_custom: 0,
+      block_kind: kind ?? 'STUDY',
+      revision_step: null,
+      track_kind: 'PRIMARY',
+    };
+    insertStudyBlockRow(newBlk);
+    let nextTopics = s.canonicalTopics;
+    if (markTopicDone && topicId) {
+      const target = s.canonicalTopics.find((ct) => ct.id === topicId);
+      if (target) {
+        const allSubs = parseStringList(target.subtopics_json);
+        const updated: DbCanonicalTopicRow = {
+          ...target,
+          mastery_status: 'SOLID',
+          subtopics_done_json: JSON.stringify(allSubs),
+        };
+        updateCanonicalTopicRow(updated);
+        updateCanonicalTopicSubtopicsDone(updated.id, allSubs);
+        nextTopics = s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct));
+      }
+    }
+    set({
+      studyBlocks: [...s.studyBlocks.filter((b) => b.id !== id), newBlk],
+      canonicalTopics: nextTopics,
+    });
+  },
+
+  removeExternalStudyBlock: (blockId) => {
+    const s = get();
+    deleteStudyBlockRow(blockId);
+    set({
+      studyBlocks: s.studyBlocks.filter((b) => b.id !== blockId),
+    });
+  },
+
+  markTopicDoneByIdOrTitle: (topicId, titleFallback) => {
+    const s = get();
+    const norm = (str: string) => str.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+    const target =
+      s.canonicalTopics.find((ct) => ct.id === topicId) ??
+      (titleFallback
+        ? s.canonicalTopics.find(
+            (ct) => norm(ct.title) === norm(titleFallback) || norm(ct.title).includes(norm(titleFallback)),
+          )
+        : undefined);
+    if (!target) return;
+    const allSubs = parseStringList(target.subtopics_json);
+    const updated: DbCanonicalTopicRow = {
+      ...target,
+      mastery_status: 'SOLID',
+      subtopics_done_json: JSON.stringify(allSubs),
+    };
+    updateCanonicalTopicRow(updated);
+    updateCanonicalTopicSubtopicsDone(updated.id, allSubs);
+    set({
+      canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === target.id ? updated : ct)),
+    });
+  },
+
+  showToastWithUndo: (message, undoFn) => {
+    set({
+      toastMessage: message,
+      toastUndo: undoFn ? { kind: 'CUSTOM_FN', undo: undoFn } : null,
+      lastUndoPush: null,
+    });
   },
 
   absorbWeek: (currentDay) => {
