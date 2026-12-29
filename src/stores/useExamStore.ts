@@ -886,8 +886,8 @@ function syncNursingSemesterToDb(
 }
 
 function syncV16CurriculaIfNeeded(): void {
-  // Idempotent v16 Master Syllabus (100 curated topics) in-place sync for competitive installs.
-  if (getPref('v16_master_syllabus_sync_v1', '0') !== '1') {
+  // Idempotent v16 Master Syllabus (120 un-mashed atomic topics) in-place sync for competitive installs.
+  if (getPref('v16_master_syllabus_sync_v2', '0') !== '1') {
     const preSnapV16 = loadFullSnapshot();
     const curatedIds = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
     const curatedByNormTitle = new Map(
@@ -967,14 +967,17 @@ function syncV16CurriculaIfNeeded(): void {
       }
     }
     setPref('v16_master_syllabus_sync_v1', '1');
+    setPref('v16_master_syllabus_sync_v2', '1');
   }
 
-  // Idempotent v16 clean Sem 3 Nursing chapters sync (all 37 official INC units mapped 1:1).
-  // Preserves existing SOLID mastery & keeps incBscNursingCurriculum.ts verbatim data untouched.
+  // Idempotent v16 clean Sem 3 Nursing chapters sync (all 37 official INC units mapped 1:1)
+  // AND ensure all official verbatim INC atomic topic rows exist in canonical_topics for Her's full one-page syllabus.
   if (getPref('v16_her_clean_sem3_v2', '0') !== '1') {
     const preSnapHer = loadFullSnapshot();
     const herWs = preSnapHer.workspaces.find((w) => w.id === 'bsc_nursing_inc');
     if (herWs) {
+      const prof = parseWorkspaceProfile(herWs.profile_json, herWs.typing_benchmark_wpm);
+      syncNursingSemesterToDb(herWs.id, (prof.nursingSemester ?? 3) as NursingSemesterNumber, preSnapHer.canonicalTopics);
       const stakeByCode = new Map(SEM3_EXAM_STAKES.map((st) => [st.courseCode, st]));
       const topicById = new Map(preSnapHer.canonicalTopics.map((ct) => [ct.id, ct]));
       let order = 1;

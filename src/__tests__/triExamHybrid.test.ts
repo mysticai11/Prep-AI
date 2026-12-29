@@ -118,7 +118,7 @@ describe('triExamHybrid', () => {
         },
         todayIso: '2026-12-27',
         topics: TRI_EXAM_TOPICS,
-        totalDays: 60,
+        totalDays: 90,
         dailyMinutes: 300,
         mathsHeroEnabled: true,
         mathsHeroWeekdays: [1, 2, 4, 5],
@@ -128,7 +128,7 @@ describe('triExamHybrid', () => {
       // Every scheduled topic appears at most once
       expect(new Set(res.scheduledTopicIds).size).toBe(res.scheduledTopicIds.length);
       // Duplicate Banking/JA/SI Arithmetic topics suppressed by Maths Hero
-      expect(res.suppressedMathsHeroCount).toBe(17);
+      expect(res.suppressedMathsHeroCount).toBe(18);
       // Sequential Maths Hero classes scheduled
       expect(res.mathsHeroClassesScheduled).toBeGreaterThan(0);
       // All 10 JKP SI Advance Maths delta units remain eligible/scheduled
@@ -202,10 +202,10 @@ describe('triExamHybrid', () => {
   });
 
   describe('triExamSeed & profile parsing integrity', () => {
-    it('ensures 100 curated master syllabus topics with valid metadata, recommendedMins, jkp_constable, and LEGACY_TRI_TOPIC_MAP', () => {
-      expect(TRI_EXAM_TOPICS).toHaveLength(100);
+    it('ensures 120 un-mashed master syllabus topics with valid metadata, recommendedMins, jkp_constable, and LEGACY_TRI_TOPIC_MAP', () => {
+      expect(TRI_EXAM_TOPICS).toHaveLength(120);
       const idSet = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
-      expect(idSet.size).toBe(100);
+      expect(idSet.size).toBe(120);
       // Zero legacy bundled Franken-topic IDs remain
       for (const legacyId of Object.keys(LEGACY_TRI_TOPIC_MAP)) {
         const targets = LEGACY_TRI_TOPIC_MAP[legacyId];
@@ -230,7 +230,7 @@ describe('triExamHybrid', () => {
       }
       const advUnits = TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus === 'BEYOND_MH');
       expect(advUnits).toHaveLength(10);
-      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(83);
+      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(102);
       expect(TRI_EXAM_TOPICS.some((tp) => tp.exams.includes('jkp_constable'))).toBe(true);
       expect(TRI_EXAM_TOPICS.some((tp) => tp.id === 'tri_g_jk_iwt_rti')).toBe(true);
     });

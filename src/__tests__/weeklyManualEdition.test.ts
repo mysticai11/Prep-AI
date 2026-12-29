@@ -248,12 +248,12 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
     for (const t of TRI_EXAM_TOPICS) {
       countBySub.set(t.subject, (countBySub.get(t.subject) ?? 0) + 1);
     }
-    expect(TRI_EXAM_TOPICS).toHaveLength(100);
-    expect(countBySub.get('Computers')).toBe(9);
-    expect(countBySub.get('English')).toBe(14);
-    expect(countBySub.get('GA & J&K UT')).toBe(31);
-    expect(countBySub.get('Reasoning')).toBe(19);
-    expect(countBySub.get('Quant & Maths')).toBe(27);
+    expect(TRI_EXAM_TOPICS).toHaveLength(120);
+    expect(countBySub.get('Computers')).toBe(13);
+    expect(countBySub.get('English')).toBe(19);
+    expect(countBySub.get('GA & J&K UT')).toBe(36);
+    expect(countBySub.get('Reasoning')).toBe(24);
+    expect(countBySub.get('Quant & Maths')).toBe(28);
 
     // Sample Week 1 never puts Maths or Reasoning topic cards on Today/Plan
     for (const cards of Object.values(SAMPLE_WEEK_1_PAYLOAD.days)) {
@@ -263,8 +263,8 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
       }
     }
 
-    // Reasoning picker matches the exact 19 curated Reasoning topics
-    expect(CURATED_REASONING_TOPICS).toHaveLength(19);
+    // Reasoning picker matches the exact 24 curated Reasoning topics
+    expect(CURATED_REASONING_TOPICS).toHaveLength(24);
     const seedReasonIds = new Set(
       TRI_EXAM_TOPICS.filter((t) => t.subject === 'Reasoning').map((t) => t.id),
     );

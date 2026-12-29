@@ -726,6 +726,7 @@ export function executeAtomicRestore(
       DELETE FROM class_log_state;
       DELETE FROM app_prefs WHERE key IN (
         'v16_master_syllabus_sync_v1',
+        'v16_master_syllabus_sync_v2',
         'v16_her_clean_sem3_v1',
         'v16_her_clean_sem3_v2',
         'v72_inc_verbatim_synced'

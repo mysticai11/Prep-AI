@@ -1,0 +1,624 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Calendar, Check, X } from 'lucide-react-native';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import {
+  SimpleCalendarPicker,
+  formatFriendlyDate,
+} from '../primitives/SimpleCalendarPicker';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
+import { triggerHaptic } from '../../core/native/haptics';
+import { addDays } from '../../core/time/studyDate';
+import {
+  buildSpreadDays,
+  type SpreadTopicInput,
+} from '../../core/weekly/syllabusSpreader';
+import {
+  buildNursingAtomicTopicId,
+  getNursingSemesterSeed,
+  type NursingSemesterNumber,
+} from '../../seeds/nursing/incBscNursingCurriculum';
+import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
+import type { StudyDate } from '../../types/schema';
+import { showKuonAlert } from '../../stores/useDialogStore';
+import { useExamStore } from '../../stores/useExamStore';
+import { useWeeklyStore } from '../../stores/useWeeklyStore';
+import { useTokens } from '../../theme/ThemeProvider';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+
+const DAY_PRESETS = [5, 7, 10, 14, 30] as const;
+const DAILY_PRESETS = [1, 2, 3, 4] as const;
+const HIS_SELF_STUDY_SUBJECTS = new Set(['Computers', 'English', 'GA & J&K UT']);
+
+export function PlanTargetSheet({
+  visible,
+  isHer,
+  nursingSemester = 3,
+  preselectedIds,
+  preselectedDays,
+  titleOverride,
+  onClose,
+  onBuilt,
+}: {
+  visible: boolean;
+  isHer: boolean;
+  nursingSemester?: NursingSemesterNumber;
+  preselectedIds?: readonly string[];
+  preselectedDays?: number;
+  titleOverride?: string;
+  onClose: () => void;
+  onBuilt?: (summary: { dayCount: number; cardCount: number; startDateIso: string }) => void;
+}) {
+  const t = useTokens();
+  const { todayIso } = useLiveCalendarDate();
+  const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
+  const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const removeExternalStudyBlock = useExamStore((s) => s.removeExternalStudyBlock);
+  const cardsByDate = useWeeklyStore((s) => s.cardsByDate);
+  const saveManualWeek = useWeeklyStore((s) => s.saveManualWeek);
+
+  const [mode, setMode] = useState<'FULL' | 'PICK'>('PICK');
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [startDateIso, setStartDateIso] = useState<string>(todayIso);
+  const [showCal, setShowCal] = useState(false);
+  const [daysInput, setDaysInput] = useState('7');
+  const [dailyTasks, setDailyTasks] = useState<number>(2);
+
+  const accentFill = isHer ? t.nowFill : t.actionFill;
+  const accentText = isHer ? t.nowText : t.actionText;
+
+  const doneById = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const ct of canonicalTopics) {
+      map.set(ct.id, ct.mastery_status === 'SOLID');
+    }
+    return map;
+  }, [canonicalTopics]);
+
+  // Catalog of selectable spread items (Her: ALL real INC unit topics; Him: self-study subjects only — never Maths/Reasoning!)
+  const catalog = useMemo((): Array<{
+    groupKey: string;
+    groupLabel: string;
+    items: SpreadTopicInput[];
+  }> => {
+    if (isHer) {
+      const semSeed = getNursingSemesterSeed(nursingSemester);
+      return semSeed.courses.map((course) => {
+        const items: SpreadTopicInput[] = [];
+        for (const unit of course.units) {
+          const rawTopics = unit.topics.length > 0 ? unit.topics : [unit.title];
+          for (let i = 0; i < rawTopics.length; i++) {
+            const id = buildNursingAtomicTopicId(
+              nursingSemester,
+              course.courseCode,
+              unit.unitNumber,
+              i + 1,
+            );
+            items.push({
+              id,
+              subject: course.shortLabel,
+              title: rawTopics[i].trim(),
+              mins: 45,
+              blocks: 1,
+              note: `Unit ${unit.unitNumber} · ${unit.title}`,
+            });
+          }
+        }
+        return {
+          groupKey: course.courseCode,
+          groupLabel: `${course.shortLabel} · ${course.subjectName}`,
+          items,
+        };
+      });
+    }
+
+    const order: readonly string[] = ['Computers', 'English', 'GA & J&K UT'];
+    return order.map((sub) => ({
+      groupKey: sub,
+      groupLabel: sub,
+      items: TRI_EXAM_TOPICS.filter(
+        (tp) => tp.subject === sub && HIS_SELF_STUDY_SUBJECTS.has(tp.subject),
+      ).map((tp) => ({
+        id: tp.id,
+        subject: tp.subject,
+        title: tp.title,
+        mins: 45,
+        blocks: Math.max(1, Math.min(4, Math.round(tp.estHours / 0.75))),
+        note: tp.beyondSyllabusNote,
+      })),
+    }));
+  }, [isHer, nursingSemester]);
+
+  const flatAll = useMemo(() => catalog.flatMap((g) => g.items), [catalog]);
+  const allUnfinished = useMemo(
+    () => flatAll.filter((it) => !doneById.get(it.id)),
+    [flatAll, doneById],
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+    setStartDateIso(todayIso);
+    setShowCal(false);
+    setDaysInput(String(preselectedDays && preselectedDays > 0 ? preselectedDays : 7));
+    if (preselectedIds && preselectedIds.length > 0) {
+      setMode('PICK');
+      const map: Record<string, boolean> = {};
+      for (const id of preselectedIds) map[id] = true;
+      setSelectedIds(map);
+    } else {
+      setMode('FULL');
+      setSelectedIds({});
+    }
+  }, [visible, preselectedIds, preselectedDays, todayIso]);
+
+  const chosenItems = useMemo(() => {
+    if (mode === 'FULL') return allUnfinished;
+    return flatAll.filter((it) => selectedIds[it.id]);
+  }, [mode, allUnfinished, flatAll, selectedIds]);
+
+  const totalDays = Math.max(1, Math.min(180, parseInt(daysInput, 10) || 7));
+
+  const toggleGroup = (items: SpreadTopicInput[]) => {
+    triggerHaptic('selection');
+    const unfinishedIds = items.filter((it) => !doneById.get(it.id)).map((it) => it.id);
+    const allSelected =
+      unfinishedIds.length > 0 && unfinishedIds.every((id) => selectedIds[id]);
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      for (const id of unfinishedIds) next[id] = !allSelected;
+      return next;
+    });
+  };
+
+  const handleBuild = () => {
+    if (chosenItems.length === 0) {
+      showKuonAlert('Nothing selected', 'Pick at least one topic or switch to Full Syllabus.');
+      return;
+    }
+    const result = buildSpreadDays({
+      workspaceId: activeWorkspaceId,
+      startDateIso,
+      totalDays,
+      dailyTasks,
+      items: chosenItems,
+      includeSundayRevision: totalDays >= 7,
+      existingCardsByDate: cardsByDate,
+    });
+    const saved = saveManualWeek(result.days);
+    for (const blkId of saved.removedBlockIds) {
+      removeExternalStudyBlock(blkId);
+    }
+    triggerHaptic('success');
+    onBuilt?.({
+      dayCount: result.dayCount,
+      cardCount: result.cardCount,
+      startDateIso,
+    });
+    onClose();
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          {/* Swiss-Manga Masthead */}
+          <View style={[styles.masthead, { borderBottomColor: t.fg }]}>
+            <View style={styles.flex}>
+              <Text style={[styles.title, { color: t.fg }]}>
+                {(titleOverride ?? 'MAKE A PLAN').toUpperCase()}
+              </Text>
+              <Text style={[styles.sub, { color: t.inkMuted }]}>
+                Pick what to study &amp; how many days — Kuon spreads it cleanly
+              </Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close make a plan"
+              style={styles.closeBtn}
+            >
+              <X size={22} color={t.fg} strokeWidth={2.2} />
+            </Pressable>
+          </View>
+          <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
+
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* 1. Scope */}
+            <Text style={[styles.secLabel, { color: t.inkMuted }]}>1. WHAT TO STUDY</Text>
+            <View style={[styles.segRow, { borderColor: t.fg }]}>
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setMode('FULL');
+                }}
+                accessibilityRole="button"
+                style={[
+                  styles.segBtn,
+                  { backgroundColor: mode === 'FULL' ? accentFill : t.plane },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segText,
+                    { color: mode === 'FULL' ? t.onFill : t.fg },
+                  ]}
+                >
+                  FULL LEFT ({allUnfinished.length})
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setMode('PICK');
+                }}
+                accessibilityRole="button"
+                style={[
+                  styles.segBtn,
+                  styles.segDivider,
+                  {
+                    borderLeftColor: t.fg,
+                    backgroundColor: mode === 'PICK' ? accentFill : t.plane,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segText,
+                    { color: mode === 'PICK' ? t.onFill : t.fg },
+                  ]}
+                >
+                  PICK TOPICS ({chosenItems.length})
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* 2. Days & Pace */}
+            <Text style={[styles.secLabel, { color: t.inkMuted }]}>2. START &amp; DAYS</Text>
+            <View style={[styles.box, { backgroundColor: t.plane, borderColor: t.hairline }]}>
+              <View style={styles.inlineBtnRow}>
+                {[
+                  { label: 'TODAY', iso: todayIso },
+                  { label: 'TOMORROW', iso: addDays(todayIso as StudyDate, 1) },
+                ].map((opt) => {
+                  const sel = startDateIso === opt.iso;
+                  return (
+                    <Pressable
+                      key={opt.label}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setStartDateIso(opt.iso);
+                        setShowCal(false);
+                      }}
+                      style={[
+                        styles.rectBtn,
+                        {
+                          borderColor: sel ? accentFill : t.hairline,
+                          backgroundColor: sel ? accentFill : t.bg,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.rectText, { color: sel ? t.onFill : t.fg }]}>
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => setShowCal((v) => !v)}
+                  style={[styles.rectBtn, { borderColor: t.hairline, backgroundColor: t.bg }]}
+                >
+                  <Calendar size={13} color={accentText} strokeWidth={2} />
+                  <Text style={[styles.rectText, { color: t.fg }]}>
+                    {formatFriendlyDate(startDateIso).toUpperCase()}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {showCal ? (
+                <SimpleCalendarPicker
+                  selectedDate={startDateIso}
+                  minDate={todayIso}
+                  accentColor={accentFill}
+                  onSelectDate={(iso) => {
+                    setStartDateIso(iso);
+                    setShowCal(false);
+                  }}
+                />
+              ) : null}
+
+              <Text style={[styles.fieldLabel, { color: t.inkMuted }]}>
+                Spread across how many days
+              </Text>
+              <View style={styles.inlineBtnRow}>
+                {DAY_PRESETS.map((d) => {
+                  const sel = totalDays === d;
+                  return (
+                    <Pressable
+                      key={d}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setDaysInput(String(d));
+                      }}
+                      style={[
+                        styles.numBtn,
+                        {
+                          borderColor: sel ? accentFill : t.hairline,
+                          backgroundColor: sel ? accentFill : t.bg,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.rectText, { color: sel ? t.onFill : t.fg }]}>
+                        {d}D
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <TextInput
+                  value={daysInput}
+                  onChangeText={(txt) => setDaysInput(txt.replace(/[^0-9]/g, ''))}
+                  keyboardType="number-pad"
+                  placeholder="Days"
+                  placeholderTextColor={t.inkMuted}
+                  style={[
+                    styles.daysInput,
+                    { color: t.fg, borderColor: t.fg, backgroundColor: t.bg },
+                  ]}
+                />
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: t.inkMuted }]}>Tasks per day</Text>
+              <View style={styles.inlineBtnRow}>
+                {DAILY_PRESETS.map((n) => {
+                  const sel = dailyTasks === n;
+                  return (
+                    <Pressable
+                      key={n}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setDailyTasks(n);
+                      }}
+                      style={[
+                        styles.numBtn,
+                        {
+                          borderColor: sel ? accentFill : t.hairline,
+                          backgroundColor: sel ? accentFill : t.bg,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.rectText, { color: sel ? t.onFill : t.fg }]}>
+                        {n}/DAY
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* 3. Topic Picker (when PICK mode active) */}
+            {mode === 'PICK' ? (
+              <>
+                <Text style={[styles.secLabel, { color: t.inkMuted }]}>
+                  3. CHECK TOPICS TO INCLUDE
+                </Text>
+                {catalog.map((group) => (
+                  <View
+                    key={group.groupKey}
+                    style={[styles.groupBox, { borderColor: t.fg, backgroundColor: t.bg }]}
+                  >
+                    <View
+                      style={[
+                        styles.groupHead,
+                        { backgroundColor: t.plane, borderBottomColor: t.fg },
+                      ]}
+                    >
+                      <Text style={[styles.groupTitle, { color: t.fg }]}>
+                        {group.groupLabel.toUpperCase()}
+                      </Text>
+                      <Pressable
+                        onPress={() => toggleGroup(group.items)}
+                        accessibilityRole="button"
+                        style={[styles.selectAllBtn, { borderColor: t.hairline }]}
+                      >
+                        <Text style={[styles.selectAllText, { color: accentText }]}>
+                          TOGGLE LEFT
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {group.items.map((item, idx) => {
+                      const checked = Boolean(selectedIds[item.id]);
+                      const done = Boolean(doneById.get(item.id));
+                      return (
+                        <Pressable
+                          key={item.id}
+                          onPress={() => {
+                            triggerHaptic('selection');
+                            setSelectedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+                          }}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked }}
+                          style={[
+                            styles.topicRow,
+                            idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                            checked && { backgroundColor: t.accentSoft },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.checkBox,
+                              {
+                                borderColor: checked ? accentFill : t.controlOutline,
+                                backgroundColor: checked ? accentFill : 'transparent',
+                              },
+                            ]}
+                          >
+                            {checked ? (
+                              <Check size={12} color={t.onFill} strokeWidth={3} />
+                            ) : null}
+                          </View>
+                          <View style={styles.flex}>
+                            <Text
+                              style={[
+                                styles.topicTitle,
+                                {
+                                  color: done ? t.inkMuted : t.fg,
+                                  textDecorationLine: done ? 'line-through' : 'none',
+                                },
+                              ]}
+                            >
+                              {item.title}
+                            </Text>
+                            {item.note ? (
+                              <Text style={[styles.topicMeta, { color: t.inkMuted }]} numberOfLines={1}>
+                                {item.note}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </>
+            ) : null}
+          </ScrollView>
+
+          <View
+            style={[styles.footer, { backgroundColor: t.bg, borderTopColor: t.fg }]}
+          >
+            <Text style={[styles.summaryText, { color: t.inkMuted }]}>
+              {chosenItems.length} {chosenItems.length === 1 ? 'TOPIC' : 'TOPICS'} · {dailyTasks}
+              /DAY · {totalDays}D FROM {formatFriendlyDate(startDateIso).toUpperCase()}
+            </Text>
+            <Pressable
+              onPress={handleBuild}
+              accessibilityRole="button"
+              style={[styles.buildBtn, { backgroundColor: accentFill }]}
+            >
+              <Text style={[styles.buildBtnText, { color: t.onFill }]}>BUILD PLAN</Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  flex: { flex: 1 },
+  masthead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    gap: 8,
+  },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, lineHeight: 32, letterSpacing: 0.6 },
+  sub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
+  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
+  secLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.8, marginTop: 4 },
+  segRow: { flexDirection: 'row', borderWidth: 1.5 },
+  segBtn: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  segDivider: { borderLeftWidth: 1.5 },
+  segText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.6 },
+  box: { borderWidth: 1, padding: 12, gap: 10 },
+  inlineBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+  rectBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.control,
+  },
+  numBtn: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rectText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4, fontVariant: ['tabular-nums'] },
+  fieldLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4, marginTop: 2 },
+  daysInput: {
+    minWidth: 62,
+    minHeight: 36,
+    borderWidth: 1.5,
+    paddingHorizontal: 8,
+    fontFamily: FONTS.condensed,
+    fontSize: 18,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  groupBox: { borderWidth: 1.5, overflow: 'hidden' },
+  groupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1.5,
+    gap: 8,
+  },
+  groupTitle: { flex: 1, fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.4 },
+  selectAllBtn: { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 },
+  selectAllText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
+  topicRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 46,
+  },
+  checkBox: {
+    width: 20,
+    height: 20,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topicTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
+  topicMeta: { fontFamily: FONTS.regular, fontSize: 11, marginTop: 1 },
+  footer: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderTopWidth: 2,
+    gap: 8,
+  },
+  summaryText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 0.5,
+    fontVariant: ['tabular-nums'],
+  },
+  buildBtn: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buildBtnText: { fontFamily: FONTS.condensed, fontSize: 20, letterSpacing: 1 },
+});
