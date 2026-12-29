@@ -59,6 +59,10 @@ describe('syllabusSpreader (Hybrid Working Planner)', () => {
       items: [
         { id: 't1', subject: 'AHN-I', title: 'Shock', mins: 45 },
         { id: 't2', subject: 'Micro & IC', title: 'PPE', mins: 45 },
+        { id: 't3', subject: 'Pharm-I', title: 'PPIs', mins: 45 },
+        { id: 't4', subject: 'Path-I', title: 'Necrosis', mins: 45 },
+        { id: 't5', subject: 'AHN-I', title: 'COPD', mins: 45 },
+        { id: 't6', subject: 'Micro & IC', title: 'BMW Rules', mins: 45 },
       ],
       nowMs: 1000,
     });

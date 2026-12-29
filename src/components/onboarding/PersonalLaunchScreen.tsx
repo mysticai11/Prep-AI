@@ -48,7 +48,7 @@ export function PersonalLaunchScreen({
     const cleanName = nameInput.trim();
     if (role === 'his_competitive') {
       activatePersonalHisProfile({
-        displayName: cleanName || 'My Prep',
+        displayName: cleanName || (canDismiss ? undefined : 'My Prep'),
         examDates: {
           jkbank_ba: null,
           jkssb_ja: null,
@@ -60,7 +60,7 @@ export function PersonalLaunchScreen({
       });
     } else {
       activatePersonalHerProfile({
-        displayName: cleanName || 'Motu Panda',
+        displayName: cleanName || (canDismiss ? undefined : 'Motu Panda'),
         nursingSemester: 3,
         semesterExamDate: null,
       });

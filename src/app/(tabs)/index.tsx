@@ -109,12 +109,30 @@ export default function TodayScreen() {
   const [carryDismissedDate, setCarryDismissedDate] = useState<string | null>(null);
 
   const yesterdayIso = useMemo(() => addDays(todayIso as StudyDate, -1), [todayIso]);
-  const yesterdayPendingCount = useMemo(
-    () => (cardsByDate[yesterdayIso] ?? EMPTY_WEEKLY_CARDS).filter((c) => c.state === 'PENDING').length,
-    [cardsByDate, yesterdayIso],
-  );
+  const missedCarryInfo = useMemo(() => {
+    let total = 0;
+    const dates: string[] = [];
+    for (let d = 1; d <= 7; d += 1) {
+      const iso = addDays(todayIso as StudyDate, -d);
+      const count = (cardsByDate[iso] ?? EMPTY_WEEKLY_CARDS).filter((c) => c.state === 'PENDING').length;
+      if (count > 0) {
+        total += count;
+        dates.push(iso);
+      }
+    }
+    return { total, dates };
+  }, [cardsByDate, todayIso]);
 
   const dayClearedFiredForDateRef = useRef<string | null>(null);
+  const prevWorkspaceRef = useRef<string>(activeWorkspaceId);
+
+  useEffect(() => {
+    if (prevWorkspaceRef.current !== activeWorkspaceId) {
+      prevWorkspaceRef.current = activeWorkspaceId;
+      prevCompleteRef.current = null;
+      setCarryDismissedDate(null);
+    }
+  }, [activeWorkspaceId]);
 
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
@@ -144,11 +162,11 @@ export default function TodayScreen() {
   );
   const reasoningLoggedTodayCount = useMemo(
     () =>
-      reasoning.history.filter(
-        (h) =>
-          h.dateIso === todayIso &&
-          (!reasoning.activeTopicId || h.topicId === reasoning.activeTopicId),
-      ).length,
+      reasoning.activeTopicId
+        ? reasoning.history.filter(
+            (h) => h.dateIso === todayIso && h.topicId === reasoning.activeTopicId,
+          ).length
+        : 0,
     [reasoning.history, reasoning.activeTopicId, todayIso],
   );
 
@@ -249,7 +267,7 @@ export default function TodayScreen() {
       triggerSakuga({
         kind: 'DAY_CLEARED',
         nonce: Date.now(),
-        dayNumber: 1,
+        dayNumber: Number(todayIso.slice(8, 10)) || 1,
         label: 'DAY CLEARED',
         variant: isHer ? 'SAKURA' : 'SHONEN',
       });
@@ -396,9 +414,12 @@ export default function TodayScreen() {
   };
 
   const handleCardSetState = (card: WeeklyCard, nextState: WeeklyCardState) => {
+    const prevState = card.state;
+    const prevLogBlockId = card.logBlockId ?? null;
+    const prevWasLogged = prevState === 'DONE' || prevState === 'STUDIED';
     const logBlockId =
       nextState === 'DONE' || nextState === 'STUDIED'
-        ? `snap_${todayIso}_${card.id}`
+        ? `snap_${todayIso}_${card.id}_${nextState}_${Date.now().toString(36)}`
         : null;
     setCardState(todayIso, card.id, nextState, { logBlockId });
     if (nextState === 'DONE' || nextState === 'STUDIED') {
@@ -422,24 +443,49 @@ export default function TodayScreen() {
           if (undone?.insertedBlockId) {
             removeExternalStudyBlock(undone.insertedBlockId);
           }
-          if (card.topicId) {
+          if (prevWasLogged && prevLogBlockId) {
+            logExternalStudyBlock({
+              id: prevLogBlockId,
+              title: card.title,
+              subject: card.subject,
+              mins: card.mins,
+              topicId: card.topicId,
+              markTopicDone:
+                prevState === 'DONE' &&
+                (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
+              completedAtDateIso: todayIso,
+            });
+          } else if (card.topicId) {
             reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
           }
         },
       );
     } else if (nextState === 'PENDING') {
-      if (card.logBlockId) removeExternalStudyBlock(card.logBlockId);
+      if (prevLogBlockId) removeExternalStudyBlock(prevLogBlockId);
       if (card.topicId) {
         reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
       }
       triggerHaptic('selection');
     } else if (nextState === 'SKIPPED') {
-      if (card.logBlockId) removeExternalStudyBlock(card.logBlockId);
+      if (prevLogBlockId) removeExternalStudyBlock(prevLogBlockId);
       if (card.topicId) {
         reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
       }
       showToastWithUndo(`Skipped: ${card.title}`, () => {
         undoLastCardState();
+        if (prevWasLogged && prevLogBlockId) {
+          logExternalStudyBlock({
+            id: prevLogBlockId,
+            title: card.title,
+            subject: card.subject,
+            mins: card.mins,
+            topicId: card.topicId,
+            markTopicDone:
+              prevState === 'DONE' &&
+              (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
+            completedAtDateIso: todayIso,
+          });
+        }
       });
     }
   };
@@ -448,6 +494,9 @@ export default function TodayScreen() {
     const tomorrow = addDays(todayIso as StudyDate, 1);
     const { moved, removedBlockIds } = moveCardToDate(todayIso, card.id, tomorrow);
     for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+    if (card.topicId && removedBlockIds.length > 0) {
+      reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
+    }
     if (moved) {
       triggerHaptic('selection');
       showToastWithUndo(`Moved to ${formatCalendarDayLabel(tomorrow)}`);
@@ -603,8 +652,8 @@ export default function TodayScreen() {
               </Pressable>
             ) : null}
 
-            {/* Calm dismissible chip for unfinished tasks from yesterday (never red, never forced) */}
-            {yesterdayPendingCount > 0 && carryDismissedDate !== todayIso ? (
+            {/* Calm dismissible chip for unfinished tasks from recent days (never red, never forced) */}
+            {missedCarryInfo.total > 0 && carryDismissedDate !== todayIso ? (
               <View
                 style={[
                   styles.carryChip,
@@ -612,11 +661,17 @@ export default function TodayScreen() {
                 ]}
               >
                 <Text style={[styles.carryText, { color: t.inkSecondary }]}>
-                  {yesterdayPendingCount} unfinished from yesterday
+                  {missedCarryInfo.total} unfinished from{' '}
+                  {missedCarryInfo.dates.length === 1 && missedCarryInfo.dates[0] === yesterdayIso
+                    ? 'yesterday'
+                    : `past ${missedCarryInfo.dates.length} days`}
                 </Text>
                 <Pressable
                   onPress={() => {
-                    const moved = moveUnfinishedFromDate(yesterdayIso, todayIso);
+                    let moved = 0;
+                    for (const iso of missedCarryInfo.dates) {
+                      moved += moveUnfinishedFromDate(iso, todayIso);
+                    }
                     if (moved > 0) {
                       triggerHaptic('selection');
                       showToastWithUndo(`Moved ${moved} ${moved === 1 ? 'task' : 'tasks'} to today`);
@@ -918,7 +973,20 @@ export default function TodayScreen() {
         accent={accentFill}
         isHer={isHer}
         onSetState={handleCardSetState}
-        onSaveEdit={(card, patch) => updateCard(todayIso, card.id, patch)}
+        onSaveEdit={(card, patch) => {
+          updateCard(todayIso, card.id, patch);
+          if ((card.state === 'DONE' || card.state === 'STUDIED') && card.logBlockId) {
+            logExternalStudyBlock({
+              id: card.logBlockId,
+              title: patch.title ?? card.title,
+              subject: patch.subject ?? card.subject,
+              mins: patch.mins ?? card.mins,
+              topicId: card.topicId,
+              markTopicDone: card.state === 'DONE' && (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
+              completedAtDateIso: todayIso,
+            });
+          }
+        }}
         onRemove={(card) => {
           const { removedBlockIds } = removeCard(todayIso, card.id);
           for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
@@ -931,6 +999,9 @@ export default function TodayScreen() {
         onMoveToDate={(card, toDateIso) => {
           const { moved, removedBlockIds } = moveCardToDate(todayIso, card.id, toDateIso);
           for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          if (card.topicId && removedBlockIds.length > 0) {
+            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
+          }
           if (moved) {
             triggerHaptic('selection');
             showToastWithUndo(`Moved to ${formatCalendarDayLabel(toDateIso)}`);

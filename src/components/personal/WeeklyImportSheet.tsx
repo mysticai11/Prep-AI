@@ -57,6 +57,25 @@ function shiftPayloadToMonday(
   const baseDate = (payload.weekStart || sortedDates[0]) as StudyDate;
   const offset = diffDays(baseDate, targetMondayIso as StudyDate);
   if (offset === 0) return payload;
+
+  // Preserve weekday slots (so Revision / CA digest stays on Sunday instead of shifting to Wednesday).
+  const isWeeklyPreset = sortedDates.length === 7 && sortedDates.some((d) => {
+    const cards = payload.days[d] ?? [];
+    return cards.some((c) => c.subject === 'Revision' || c.subject === 'CA digest');
+  });
+
+  if (isWeeklyPreset) {
+    const nextDays: WeeklyImportPayload['days'] = {};
+    for (const dateIso of sortedDates) {
+      const [y, m, d] = dateIso.split('-').map(Number);
+      const dayOfWeek = new Date(y, m - 1, d, 12, 0, 0).getDay(); // 0 = Sun
+      const monIndex = (dayOfWeek + 6) % 7; // Mon=0 .. Sun=6
+      const targetIso = addDays(targetMondayIso as StudyDate, monIndex);
+      nextDays[targetIso] = payload.days[dateIso];
+    }
+    return { weekStart: targetMondayIso, days: nextDays };
+  }
+
   const nextDays: WeeklyImportPayload['days'] = {};
   for (const [dateIso, cards] of Object.entries(payload.days)) {
     const shifted = addDays(dateIso as StudyDate, offset);
@@ -105,8 +124,10 @@ export function WeeklyImportSheet({
   }) => void;
 }) {
   const t = useTokens();
+  const cardsByDate = useWeeklyStore((s) => s.cardsByDate);
   const importWeek = useWeeklyStore((s) => s.importWeek);
   const removeExternalStudyBlock = useExamStore((s) => s.removeExternalStudyBlock);
+  const reconcileTopicMasteryOnUndo = useExamStore((s) => s.reconcileTopicMasteryOnUndo);
 
   const [rawText, setRawText] = useState('');
   const [keepDone, setKeepDone] = useState(true);
@@ -160,15 +181,32 @@ export function WeeklyImportSheet({
       );
       return;
     }
+    const overwrittenTopicIds = !keepDone
+      ? Object.keys(effectivePayload.days)
+          .flatMap((d) => cardsByDate[d] ?? [])
+          .filter((c) => c.state === 'DONE' && c.topicId)
+          .map((c) => c.topicId!)
+      : [];
     const res = importWeek(effectivePayload, { keepDone });
     for (const blkId of res.removedBlockIds) {
       removeExternalStudyBlock(blkId);
+    }
+    if (overwrittenTopicIds.length > 0) {
+      const remainingCards = Object.values(useWeeklyStore.getState().cardsByDate).flat();
+      for (const topicId of new Set(overwrittenTopicIds)) {
+        const stillDone = remainingCards.some(
+          (c) => c.topicId === topicId && c.state === 'DONE',
+        );
+        reconcileTopicMasteryOnUndo(topicId, stillDone);
+      }
     }
     const firstDateIso = Object.keys(effectivePayload.days).sort()[0] ?? null;
     triggerHaptic('success');
     onSaved?.({ dayCount: res.dayCount, cardCount: res.cardCount, firstDateIso });
     setRawText('');
     setMapToSelectedWeek(false);
+    setKeepDone(true);
+    setShowSampleBox(false);
     onClose();
   };
 

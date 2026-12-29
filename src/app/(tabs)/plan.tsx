@@ -70,6 +70,9 @@ function formatRangeLabel(startIso: string, endIso: string): string {
   const eDt = new Date(ey, em - 1, ed, 12, 0, 0);
   const sMo = sDt.toLocaleDateString('en-US', { month: 'short' });
   const eMo = eDt.toLocaleDateString('en-US', { month: 'short' });
+  if (sy !== ey) {
+    return `${sMo} ${sd}, ${sy} – ${eMo} ${ed}, ${ey}`;
+  }
   return `${sMo} ${sd} – ${eMo} ${ed}, ${ey}`;
 }
 
@@ -82,6 +85,7 @@ export default function PlanScreen() {
   const examMilestones = useExamStore((s) => s.examMilestones);
   const logExternalStudyBlock = useExamStore((s) => s.logExternalStudyBlock);
   const removeExternalStudyBlock = useExamStore((s) => s.removeExternalStudyBlock);
+  const reconcileTopicMasteryOnUndo = useExamStore((s) => s.reconcileTopicMasteryOnUndo);
   const showToastWithUndo = useExamStore((s) => s.showToastWithUndo);
   const openClassTest = useModalHostStore((s) => s.openClassTest);
 
@@ -184,9 +188,9 @@ export default function PlanScreen() {
     return DAY_LETTERS.map((letter, idx) => {
       const dateIso = addDays(weekStartIso, idx);
       const cards = cardsByDate[dateIso] ?? EMPTY_WEEKLY_CARDS;
-      const allDone =
-        cards.length > 0 &&
-        cards.every((c) => c.state === 'DONE' || c.state === 'STUDIED');
+      const doneCnt = cards.filter((c) => c.state === 'DONE' || c.state === 'STUDIED').length;
+      const pendingCnt = cards.filter((c) => c.state === 'PENDING').length;
+      const allDone = cards.length > 0 && doneCnt > 0 && pendingCnt === 0;
       return {
         dateIso,
         letter,
@@ -198,12 +202,11 @@ export default function PlanScreen() {
     });
   }, [weekStartIso, cardsByDate, todayIso]);
 
-  const selectedDayDone = useMemo(
-    () =>
-      selectedCards.length > 0 &&
-      selectedCards.every((c) => c.state === 'DONE' || c.state === 'STUDIED'),
-    [selectedCards],
-  );
+  const selectedDayDone = useMemo(() => {
+    const doneCnt = selectedCards.filter((c) => c.state === 'DONE' || c.state === 'STUDIED').length;
+    const pendingCnt = selectedCards.filter((c) => c.state === 'PENDING').length;
+    return selectedCards.length > 0 && doneCnt > 0 && pendingCnt === 0;
+  }, [selectedCards]);
 
   const [showArchivedTests, setShowArchivedTests] = useState(false);
 
@@ -265,7 +268,13 @@ export default function PlanScreen() {
           text: 'Clear Day',
           style: 'destructive',
           onPress: () => {
+            const removedTopics = selectedCards
+              .filter((c) => c.topicId && c.state === 'DONE')
+              .map((c) => ({ topicId: c.topicId!, cardId: c.id }));
             clearDay(selectedDateIso).forEach((blkId) => removeExternalStudyBlock(blkId));
+            for (const rt of removedTopics) {
+              reconcileTopicMasteryOnUndo(rt.topicId, hasOtherDoneCards(rt.topicId, rt.cardId));
+            }
             triggerHaptic('selection');
             showToastWithUndo(`Cleared ${formatDayHeading(selectedDateIso)}`);
           },
@@ -286,6 +295,17 @@ export default function PlanScreen() {
     showToastWithUndo(`Copied to ${count} ${count === 1 ? 'day' : 'days'}`);
   };
 
+  const hasOtherDoneCards = (topicId: string, excludeCardId: string): boolean => {
+    for (const list of Object.values(cardsByDate)) {
+      for (const c of list) {
+        if (c.id !== excludeCardId && c.topicId === topicId && c.state === 'DONE') {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const hasOtherPendingCards = (topicId: string, excludeCardId: string): boolean => {
     for (const list of Object.values(cardsByDate)) {
       for (const c of list) {
@@ -300,7 +320,7 @@ export default function PlanScreen() {
   const handleCardSetState = (card: WeeklyCard, nextState: WeeklyCardState) => {
     const logBlockId =
       nextState === 'DONE' || nextState === 'STUDIED'
-        ? `snap_${selectedDateIso}_${card.id}`
+        ? `snap_${selectedDateIso}_${card.id}_${nextState}_${Date.now().toString(36)}`
         : null;
     setCardState(selectedDateIso, card.id, nextState, { logBlockId });
     if (nextState === 'DONE' || nextState === 'STUDIED') {
@@ -316,8 +336,17 @@ export default function PlanScreen() {
         markTopicDone: shouldMarkTopicDone,
         completedAtDateIso: selectedDateIso,
       });
-    } else if ((nextState === 'PENDING' || nextState === 'SKIPPED') && card.logBlockId) {
-      removeExternalStudyBlock(card.logBlockId);
+      triggerHaptic('success');
+      showToastWithUndo(`${nextState === 'DONE' ? 'Finished' : 'Studied part'}: ${card.title}`);
+    } else if (nextState === 'PENDING' || nextState === 'SKIPPED') {
+      if (card.logBlockId) removeExternalStudyBlock(card.logBlockId);
+      if (card.topicId) {
+        reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
+      }
+      triggerHaptic('selection');
+      showToastWithUndo(
+        nextState === 'SKIPPED' ? `Skipped: ${card.title}` : `Reopened: ${card.title}`,
+      );
     }
   };
 
@@ -754,16 +783,35 @@ export default function PlanScreen() {
         accent={accentFill}
         isHer={isHer}
         onSetState={handleCardSetState}
-        onSaveEdit={(card, patch) => updateCard(selectedDateIso, card.id, patch)}
+        onSaveEdit={(card, patch) => {
+          updateCard(selectedDateIso, card.id, patch);
+          if ((card.state === 'DONE' || card.state === 'STUDIED') && card.logBlockId) {
+            logExternalStudyBlock({
+              id: card.logBlockId,
+              title: patch.title ?? card.title,
+              subject: patch.subject ?? card.subject,
+              mins: patch.mins ?? card.mins,
+              topicId: card.topicId,
+              markTopicDone: card.state === 'DONE' && (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
+              completedAtDateIso: selectedDateIso,
+            });
+          }
+        }}
         onRemove={(card) => {
           const { removedBlockIds } = removeCard(selectedDateIso, card.id);
           for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          if (card.topicId) {
+            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
+          }
           showToastWithUndo(`Removed: ${card.title}`);
         }}
         onMoveToTomorrow={(card) => {
           const nextDate = addDays(selectedDateIso as StudyDate, 1);
           const { moved, removedBlockIds } = moveCardToDate(selectedDateIso, card.id, nextDate);
           for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          if (card.topicId && removedBlockIds.length > 0) {
+            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
+          }
           if (moved) {
             triggerHaptic('selection');
             showToastWithUndo(`Moved to ${formatDayHeading(nextDate)}`);
@@ -772,6 +820,9 @@ export default function PlanScreen() {
         onMoveToDate={(card, toDateIso) => {
           const { moved, removedBlockIds } = moveCardToDate(selectedDateIso, card.id, toDateIso);
           for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
+          if (card.topicId && removedBlockIds.length > 0) {
+            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
+          }
           if (moved) {
             triggerHaptic('selection');
             showToastWithUndo(`Moved to ${formatDayHeading(toDateIso)}`);

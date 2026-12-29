@@ -46,6 +46,7 @@ export interface CompletedReasoningTopic {
   topicTitle: string;
   classesDone: number;
   finishedOn: string;
+  completedAt?: number;
 }
 
 export interface ReasoningTopicLog {

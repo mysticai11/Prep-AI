@@ -149,8 +149,11 @@ export function PlanTargetSheet({
     [flatAll, doneById],
   );
 
+  const prevVisibleRef = React.useRef(false);
   useEffect(() => {
-    if (!visible) return;
+    const justOpened = visible && !prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (!justOpened) return;
     setStartDateIso(todayIso);
     setShowCal(false);
     setDaysInput(String(preselectedDays && preselectedDays > 0 ? preselectedDays : 7));
@@ -166,14 +169,38 @@ export function PlanTargetSheet({
       setMode('FULL');
       setSelectedIds({});
     }
-  }, [visible, preselectedIds, preselectedDays, todayIso]);
+  }, [visible, preselectedIds, preselectedDays, todayIso, isHer]);
 
   const chosenItems = useMemo(() => {
     if (mode === 'FULL') return allUnfinished;
     return flatAll.filter((it) => selectedIds[it.id]);
   }, [mode, allUnfinished, flatAll, selectedIds]);
 
-  const totalDays = Math.max(1, Math.min(180, parseInt(daysInput, 10) || 7));
+  const parsedDays = parseInt(daysInput, 10);
+  const daysValid = Number.isFinite(parsedDays) && parsedDays >= 1;
+  const totalDays = daysValid ? Math.min(180, parsedDays) : 1;
+
+  const spreadPreview = useMemo(() => {
+    const hasSunday = totalDays >= 7 && chosenItems.length >= 6;
+    let studyDays = 0;
+    let existingPendingToReplace = 0;
+    for (let i = 0; i < totalDays; i += 1) {
+      const iso = addDays(startDateIso as StudyDate, i);
+      const [y, m, d] = iso.split('-').map(Number);
+      const isSun = new Date(y, m - 1, d, 12, 0, 0).getDay() === 0;
+      if (!(hasSunday && isSun)) studyDays += 1;
+      const list = cardsByDate[iso] ?? [];
+      existingPendingToReplace += list.filter(
+        (c) => c.state === 'PENDING' && !c.pinned,
+      ).length;
+    }
+    const targetDays = Math.max(1, studyDays);
+    const capacity = targetDays * dailyTasks;
+    const overflowCount = Math.max(0, chosenItems.length - capacity);
+    const requiredDaily = Math.ceil(chosenItems.length / targetDays);
+    const requiredDays = Math.ceil(chosenItems.length / dailyTasks) + (chosenItems.length >= 6 ? Math.floor(Math.ceil(chosenItems.length / dailyTasks) / 6) : 0);
+    return { capacity, overflowCount, requiredDaily, requiredDays, existingPendingToReplace };
+  }, [totalDays, chosenItems.length, startDateIso, dailyTasks, cardsByDate]);
 
   const toggleGroup = (items: SpreadTopicInput[]) => {
     triggerHaptic('selection');
@@ -187,11 +214,7 @@ export function PlanTargetSheet({
     });
   };
 
-  const handleBuild = () => {
-    if (chosenItems.length === 0) {
-      showKuonAlert('Nothing selected', 'Pick at least one topic or switch to Full Syllabus.');
-      return;
-    }
+  const commitBuild = () => {
     const result = buildSpreadDays({
       workspaceId: activeWorkspaceId,
       startDateIso,
@@ -212,6 +235,29 @@ export function PlanTargetSheet({
       startDateIso,
     });
     onClose();
+  };
+
+  const handleBuild = () => {
+    if (!daysValid) {
+      showKuonAlert('Enter valid days', 'Type at least 1 day to build your plan.');
+      return;
+    }
+    if (chosenItems.length === 0) {
+      showKuonAlert('Nothing selected', 'Pick at least one topic or switch to Full Syllabus.');
+      return;
+    }
+    if (spreadPreview.existingPendingToReplace > 0) {
+      showKuonAlert(
+        'Replace pending tasks?',
+        `${spreadPreview.existingPendingToReplace} unpinned pending cards in this date range will be replaced. Done, studied, and pinned cards stay safe.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Build plan', onPress: commitBuild },
+        ],
+      );
+      return;
+    }
+    commitBuild();
   };
 
   return (
@@ -509,9 +555,34 @@ export function PlanTargetSheet({
           <View
             style={[styles.footer, { backgroundColor: t.bg, borderTopColor: t.fg }]}
           >
+            {spreadPreview.overflowCount > 0 ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[styles.summaryText, { color: t.nowText, flex: 1 }]}>
+                  OVERLOADED BY {spreadPreview.overflowCount} — NEEDS ~{spreadPreview.requiredDaily}/DAY OR {spreadPreview.requiredDays}D
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setDaysInput(String(Math.min(180, spreadPreview.requiredDays)));
+                  }}
+                  accessibilityRole="button"
+                  style={{
+                    borderWidth: 1.5,
+                    borderColor: t.nowFill,
+                    paddingHorizontal: 10,
+                    minHeight: 36,
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: t.nowText }}>
+                    FIT {Math.min(180, spreadPreview.requiredDays)}D
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
             <Text style={[styles.summaryText, { color: t.inkMuted }]}>
               {chosenItems.length} {chosenItems.length === 1 ? 'TOPIC' : 'TOPICS'} · {dailyTasks}
-              /DAY · {totalDays}D FROM {formatFriendlyDate(startDateIso).toUpperCase()}
+              /DAY · {daysValid ? `${totalDays}D` : 'INVALID DAYS'} FROM {formatFriendlyDate(startDateIso).toUpperCase()}
             </Text>
             <Pressable
               onPress={handleBuild}

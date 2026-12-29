@@ -21,6 +21,7 @@ export const USER_PREF_KEYS = [
   'drill_topic_links_json',
   'haptics_enabled',
   'personal_role',
+  'her_favorite_note_indices',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];

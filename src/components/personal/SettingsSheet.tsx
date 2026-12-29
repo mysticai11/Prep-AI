@@ -193,7 +193,9 @@ export function SettingsSheet({
   const handleResetWorkspace = () => {
     showKuonAlert(
       'Reset this profile?',
-      'Clears completed chapters, weekly plans, and class logs for this profile. Your name, theme, exam dates, notes, and Class Tests stay safe.',
+      isHer
+        ? 'Clears completed chapters, weekly plans, class logs, internals scores, and clinical logbook progress for this profile. Your name, theme, exam dates, notes, and Class Tests stay safe.'
+        : 'Clears completed chapters, weekly plans, and class logs for this profile. Your name, theme, exam dates, and notes stay safe.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

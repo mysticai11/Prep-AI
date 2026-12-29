@@ -138,13 +138,16 @@ export function mergeImportedDayCards(
   const keptKeys = new Set(
     kept.map((c) => `${c.subject.toLowerCase()}::${c.title.toLowerCase()}`),
   );
+  const keptTopicIds = new Set(
+    kept.map((c) => c.topicId).filter((id): id is string => Boolean(id)),
+  );
 
   const appended: WeeklyCard[] = [];
   let pos = kept.length;
   for (let i = 0; i < importedInputs.length; i += 1) {
     const inp = importedInputs[i];
     const key = `${inp.subject.toLowerCase()}::${inp.title.toLowerCase()}`;
-    if (options.keepDone && keptKeys.has(key)) {
+    if (options.keepDone && (keptKeys.has(key) || (inp.topicId && keptTopicIds.has(inp.topicId)))) {
       continue;
     }
     const id = options.idFactory

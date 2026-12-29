@@ -2198,6 +2198,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       theme: nextTheme,
       toastMessage: 'My Prep ready.',
     });
+    useWeeklyStore.getState().hydrateForWorkspace(workspaceId);
   },
 
   activatePersonalHerProfile: (payload) => {
@@ -2290,6 +2291,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       s.theme === 'MIDNIGHT' || s.theme === 'AMOLED' ? s.theme : 'SAKURA';
     setPref('personal_role', 'her_nursing');
     setPref('theme', nextTheme);
+    useWeeklyStore.getState().hydrateForWorkspace(ws.id);
     set({
       workspaces: s.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
       onboardingCompleted: true,
@@ -2366,9 +2368,18 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       profile_json: JSON.stringify(nextProfile),
     };
     insertWorkspaceRow(nextWs);
+    const onlyNameChanged =
+      patch.displayName !== undefined &&
+      patch.dailyMinutes === undefined &&
+      patch.examDates === undefined &&
+      patch.subjectWeekdays === undefined &&
+      patch.revisionWeekday === undefined &&
+      patch.semesterExamDate === undefined &&
+      patch.nursingSemester === undefined &&
+      patch.nursingSubjectExamDates === undefined;
     set({
       workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
-      toastMessage: 'Exam date saved.',
+      toastMessage: onlyNameChanged ? 'Name saved.' : 'Schedule saved.',
     });
   },
 
@@ -2896,6 +2907,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       ...prev,
       vacationPaused: paused,
       vacationPausedAt: paused ? todayIso : null,
+      ...(paused ? {} : { vacationPausedUntil: null }),
     };
     const nextWs: DbWorkspaceRow = { ...ws, profile_json: JSON.stringify(nextProfile) };
     insertWorkspaceRow(nextWs);
@@ -3057,7 +3069,15 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const clean = body.trim();
     if (!clean) return;
     const now = Date.now();
-    const cleanTag = tag && tag !== 'General' ? `tag:${tag.trim()}` : '';
+    const existingNote = id ? s.dailyNotes.find((n) => n.id === id) : undefined;
+    const prevSummary = existingNote?.applied_summary ?? '';
+    const isLegacyNonTag = prevSummary.length > 0 && !prevSummary.startsWith('tag:');
+    const cleanTag =
+      tag && tag !== 'General'
+        ? `tag:${tag.trim()}`
+        : isLegacyNonTag
+          ? prevSummary
+          : '';
     const noteRow: DbDailyNoteRow = {
       id: id ?? `note_${ws.id}_${dateIso}_${now}`,
       workspace_id: ws.id,
@@ -3173,15 +3193,25 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
   setActiveWorkspace: (workspaceId) => {
     const s = get();
     const ws = s.workspaces.find((w) => w.id === workspaceId);
+    const prof = ws ? parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm) : null;
+    const isTargetHer = Boolean(
+      prof && (prof.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prof)),
+    );
+    const nextTheme = !isTargetHer && s.theme === 'SAKURA' ? 'SYSTEM' : s.theme;
+    if (nextTheme !== s.theme) {
+      setPref('theme', nextTheme);
+    }
     const todayInfo = computeTodayDayIndex(ws?.start_date, getLogicalStudyDate(Date.now()));
     setPref('active_workspace', workspaceId);
     setPref('selected_day', String(todayInfo.todayDay));
+    useWeeklyStore.getState().hydrateForWorkspace(workspaceId);
     set({
       activeWorkspaceId: workspaceId,
       selectedDayIndex: todayInfo.todayDay,
       todayDayIndex: todayInfo.todayDay,
       startsInDays: todayInfo.startsInDays,
       isTwoHourDay: false,
+      theme: nextTheme,
       toastMessage: 'Switched workspace.',
     });
   },
@@ -5858,11 +5888,16 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       syncV16CurriculaIfNeeded();
       const snap = loadFullSnapshot();
       const theme = getThemePref();
-      const activeWorkspaceId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
+      const rawActiveWsId = getPref('active_workspace', snap.workspaces[0]?.id ?? 'jkssb');
+      const activeWorkspaceId = snap.workspaces.some((w) => w.id === rawActiveWsId)
+        ? rawActiveWsId
+        : (snap.workspaces[0]?.id ?? 'jkssb');
+      setPref('active_workspace', activeWorkspaceId);
       useWeeklyStore.getState().hydrateForWorkspace(activeWorkspaceId);
       const selectedDayIndex = Number(getPref('selected_day', '1')) || 1;
       const ifThenCue = getPref('if_then_cue', 'Start with 5 minutes as soon as you sit down.');
-    const userProfile = parseUserProfile(getPref(USER_PROFILE_PREF_KEY, ''));
+      const userProfile = parseUserProfile(getPref(USER_PROFILE_PREF_KEY, ''));
+      const onboardingCompleted = getPref('onboarding_completed', '1') === '1';
       useSakugaStore.getState().hydratePrefs();
       set({
         ...snap,
@@ -5870,6 +5905,9 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         activeWorkspaceId,
         selectedDayIndex,
         ifThenCue,
+        userProfile,
+        onboardingCompleted,
+        showSetupWizard: !onboardingCompleted,
         pyqPacks: snap.pyqPacks ?? [],
         pyqPassages: snap.pyqPassages ?? [],
         pyqQuestions: snap.pyqQuestions ?? [],
@@ -6527,6 +6565,7 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       set({ hydrated: false });
       get().hydrate();
       useLearningStore.getState().hydrate();
+      useSakugaStore.getState().hydratePrefs();
       useWeeklyStore.getState().hydrateForWorkspace(get().activeWorkspaceId);
       set({
         showSetupWizard: true,

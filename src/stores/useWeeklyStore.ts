@@ -611,7 +611,10 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     const priorCount = prev.history.filter(
       (h) =>
         h.topicId === topicId &&
-        (!completedEntry || h.dateIso > completedEntry.finishedOn),
+        (!completedEntry ||
+          (completedEntry.completedAt !== undefined
+            ? h.loggedAt > completedEntry.completedAt
+            : h.dateIso > completedEntry.finishedOn)),
     ).length;
     const next: ReasoningTopicLog = {
       ...prev,
@@ -621,7 +624,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     };
     const db = getDatabase();
     saveClassLogState(db, wsId, 'REASONING_YT', next);
-    set({ reasoning: next });
+    set({ reasoning: next, lastUndo: null });
   },
 
   logReasoningClass: (todayIso, blockId) => {
@@ -664,6 +667,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       topicTitle: prev.activeTopicTitle,
       classesDone: prev.activeClassesDone,
       finishedOn: todayIso,
+      completedAt: Date.now(),
     };
     const nextCompleted = [
       ...prev.completedTopics.filter((t) => t.topicId !== finished.topicId),
@@ -678,7 +682,7 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
     };
     const db = getDatabase();
     saveClassLogState(db, wsId, 'REASONING_YT', next);
-    set({ reasoning: next });
+    set({ reasoning: next, lastUndo: null });
     return {
       topicId: finished.topicId,
       topicTitle: finished.topicTitle,
@@ -711,10 +715,19 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       return { removed: true, removedBlockId: removedEntry.blockId ?? null };
     }
     const prev = get().reasoning;
+    const completedForTopic = topicId
+      ? prev.completedTopics.find((c) => c.topicId === topicId)
+      : undefined;
     let idx = -1;
     for (let i = prev.history.length - 1; i >= 0; i -= 1) {
       const entry = prev.history[i];
-      if (entry.dateIso === todayIso && (!topicId || entry.topicId === topicId)) {
+      const matchesTopic = !topicId || entry.topicId === topicId;
+      const inCurrentRun =
+        !completedForTopic ||
+        (completedForTopic.completedAt !== undefined
+          ? entry.loggedAt > completedForTopic.completedAt
+          : entry.dateIso > completedForTopic.finishedOn);
+      if (entry.dateIso === todayIso && matchesTopic && (prev.activeTopicId ? inCurrentRun : true)) {
         idx = i;
         break;
       }

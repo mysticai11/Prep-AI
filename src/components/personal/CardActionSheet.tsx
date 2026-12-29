@@ -30,6 +30,8 @@ import {
 } from '../../seeds/nursing/sem3CleanChapters';
 import { findCleanChapterForAtomicId } from '../../seeds/nursing/nursingIdBridge';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
+import { showKuonAlert } from '../../stores/useDialogStore';
+import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
@@ -64,6 +66,7 @@ export function CardActionSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const showToastWithUndo = useExamStore((s) => s.showToastWithUndo);
   const insets = useSafeAreaInsets();
   const { todayIso } = useLiveCalendarDate();
 
@@ -111,13 +114,31 @@ export function CardActionSheet({
   const subjectChips = isHer ? HER_SUBJECT_CHIPS : HIS_SUBJECT_CHIPS;
   const accentTextColor = t.isDark ? (isHer ? t.nowText : t.actionText) : accent;
 
+  const isEditDirty =
+    editing &&
+    (titleDraft.trim() !== card.title ||
+      subjectDraft.trim() !== card.subject ||
+      minsDraft !== card.mins ||
+      noteDraft.trim() !== (card.note ?? '').trim());
+
+  const handleRequestClose = () => {
+    if (isEditDirty) {
+      showKuonAlert('Discard edits?', 'Unsaved changes to this task will be lost.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => { setEditing(false); onClose(); } },
+      ]);
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal visible={Boolean(card)} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={Boolean(card)} transparent animationType="slide" onRequestClose={handleRequestClose}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <Pressable style={[styles.backdrop, { backgroundColor: t.scrim }]} onPress={onClose}>
+        <Pressable style={[styles.backdrop, { backgroundColor: t.scrim }]} onPress={handleRequestClose}>
           <Pressable
             style={[
               styles.sheet,
@@ -298,6 +319,13 @@ export function CardActionSheet({
                     minDate={todayIso}
                     accentColor={accent}
                     onSelectDate={(iso) => {
+                      if (iso === card.dateIso) {
+                        triggerHaptic('selection');
+                        showToastWithUndo('Already on that day');
+                        setPickingDate(false);
+                        onClose();
+                        return;
+                      }
                       onMoveToDate(card, iso);
                       setPickingDate(false);
                       onClose();

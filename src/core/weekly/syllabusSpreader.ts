@@ -30,6 +30,10 @@ export interface BuildSpreadDaysResult {
   days: Record<string, WeeklyCard[]>;
   dayCount: number;
   cardCount: number;
+  capacity: number;
+  overflowCount: number;
+  requiredDaily: number;
+  preservedPinnedCount: number;
 }
 
 function getWeekday(dateIso: string): number {
@@ -102,16 +106,24 @@ export function buildSpreadDays(params: BuildSpreadDaysParams): BuildSpreadDaysR
   const days: Record<string, WeeklyCard[]> = {};
   const studyDates: string[] = [];
 
-  // Initialize every date in range, preserving existing DONE / STUDIED cards.
+  // Initialize every date in range, preserving existing DONE / STUDIED and pinned cards.
+  let preservedPinnedCount = 0;
+  const shouldAddSundayRevision = includeSundayRevision && safeDays >= 7 && expanded.length >= 6;
   for (let offset = 0; offset < safeDays; offset++) {
     const dateIso = addDays(startDateIso as StudyDate, offset);
     const preserved = (existingCardsByDate[dateIso] ?? [])
-      .filter((c) => c.state === 'DONE' || c.state === 'STUDIED')
+      .filter((c) => {
+        const keep = c.state === 'DONE' || c.state === 'STUDIED' || c.pinned;
+        if (keep && c.pinned && c.state !== 'DONE' && c.state !== 'STUDIED') {
+          preservedPinnedCount += 1;
+        }
+        return keep;
+      })
       .map((c, idx) => ({ ...c, position: idx }));
     days[dateIso] = preserved;
 
     const isSunday = getWeekday(dateIso) === 0;
-    if (includeSundayRevision && safeDays >= 7 && isSunday) {
+    if (shouldAddSundayRevision && isSunday) {
       const revCard: WeeklyCard = {
         id: `wk_sp_${dateIso}_rev_${nowMs.toString(36)}`,
         workspaceId,
@@ -136,6 +148,10 @@ export function buildSpreadDays(params: BuildSpreadDaysParams): BuildSpreadDaysR
 
   // Fallback: if every day was somehow Sunday (e.g. safeDays = 1 on Sunday), use all dates.
   const targetDates = studyDates.length > 0 ? studyDates : Object.keys(days).sort();
+  const capacity = targetDates.length * safeDaily;
+  const overflowCount = Math.max(0, expanded.length - capacity);
+  const requiredDaily =
+    targetDates.length > 0 ? Math.ceil(expanded.length / targetDates.length) : expanded.length;
 
   let itemIdx = 0;
   for (let pass = 0; pass < safeDaily && itemIdx < expanded.length; pass++) {
@@ -193,5 +209,5 @@ export function buildSpreadDays(params: BuildSpreadDaysParams): BuildSpreadDaysR
     if (list.length > 0) dayCount += 1;
     cardCount += list.length;
   }
-  return { days, dayCount, cardCount };
+  return { days, dayCount, cardCount, capacity, overflowCount, requiredDaily, preservedPinnedCount };
 }

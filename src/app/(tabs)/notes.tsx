@@ -125,7 +125,7 @@ export default function NotesScreen() {
   };
 
   const handleCloseEditor = () => {
-    const dirty = noteBody !== initialBody || noteTag !== initialTag;
+    const dirty = noteBody.trim() !== initialBody.trim() || noteTag !== initialTag;
     if (!dirty) {
       setEditorVisible(false);
       return;
