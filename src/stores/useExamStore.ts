@@ -109,6 +109,7 @@ import {
   insertStudyBlockRow,
   insertTelemetryRow,
   insertTypingSessionRow,
+  deleteTypingSessionRow,
   insertWorkspaceRow,
   isDatabaseSeeded,
   linkTopicToWorkspace,
@@ -730,6 +731,7 @@ interface ExamStoreState {
   gradeRecallCard: (cardId: string, grade: RecallGradeKey) => void;
   logMockAttempt: (row: DbMockAttemptRow) => void;
   logTypingSession: (row: DbTypingSessionRow) => void;
+  deleteTypingSession: (id: string) => void;
   logDrillSession: (row: DbDrillSessionRow) => void;
   logTelemetry: (startedAt: number, endedAt: number, blockId: string | null, completed: boolean) => void;
   createCustomWorkspace: (name: string, subjects?: string[]) => string;
@@ -5051,6 +5053,14 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set((s) => ({
       typingSessions: [...s.typingSessions, row],
       toastMessage: label,
+    }));
+  },
+
+  deleteTypingSession: (id) => {
+    deleteTypingSessionRow(id);
+    set((s) => ({
+      typingSessions: s.typingSessions.filter((row) => row.id !== id),
+      toastMessage: 'Deleted typing score.',
     }));
   },
 

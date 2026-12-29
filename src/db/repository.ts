@@ -978,6 +978,11 @@ export function insertTypingSessionRow(ts: DbTypingSessionRow): void {
   );
 }
 
+export function deleteTypingSessionRow(id: string): void {
+  const db = getDatabase();
+  db.runSync('DELETE FROM typing_sessions WHERE id = ?;', [id]);
+}
+
 export function updateBlackbookItemRow(item: DbBlackbookItemRow): void {
   const db = getDatabase();
   db.runSync(

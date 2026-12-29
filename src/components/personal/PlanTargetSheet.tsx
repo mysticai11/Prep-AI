@@ -10,8 +10,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Calendar, Check, X } from 'lucide-react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Calendar, Check, Search, X } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
 import {
@@ -70,6 +70,7 @@ export function PlanTargetSheet({
   onBuilt?: (summary: { dayCount: number; cardCount: number; startDateIso: string }) => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const { todayIso } = useLiveCalendarDate();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
@@ -84,6 +85,7 @@ export function PlanTargetSheet({
   const [showCal, setShowCal] = useState(false);
   const [daysInput, setDaysInput] = useState('7');
   const [dailyTasks, setDailyTasks] = useState<number>(2);
+  const [pickQuery, setPickQuery] = useState('');
 
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
@@ -101,7 +103,8 @@ export function PlanTargetSheet({
     [isHer, nursingSemester, canonicalTopics],
   );
 
-  const catalog = useMemo((): Array<{
+  // Full unfiltered catalog for accurate selection resolution regardless of active exam filter
+  const allCatalog = useMemo((): Array<{
     groupKey: string;
     groupLabel: string;
     items: SpreadTopicInput[];
@@ -124,6 +127,29 @@ export function PlanTargetSheet({
     }
 
     return buildHisSelfStudyCatalog({
+      examFilter: 'ALL',
+      canonicalTopics,
+    }).map((grp) => ({
+      groupKey: grp.groupKey,
+      groupLabel: grp.groupLabel,
+      items: grp.items.map((it) => ({
+        id: it.id,
+        subject: it.subject,
+        title: it.title,
+        mins: it.mins,
+        blocks: it.blocks,
+        note: it.note,
+      })),
+    }));
+  }, [isHer, herCatalog, canonicalTopics]);
+
+  const catalog = useMemo((): Array<{
+    groupKey: string;
+    groupLabel: string;
+    items: SpreadTopicInput[];
+  }> => {
+    if (isHer) return allCatalog;
+    return buildHisSelfStudyCatalog({
       examFilter: hisExamFilter,
       canonicalTopics,
     }).map((grp) => ({
@@ -138,12 +164,17 @@ export function PlanTargetSheet({
         note: it.note,
       })),
     }));
-  }, [isHer, herCatalog, hisExamFilter, canonicalTopics]);
+  }, [isHer, allCatalog, hisExamFilter, canonicalTopics]);
 
+  const allFlatUnfiltered = useMemo(() => allCatalog.flatMap((g) => g.items), [allCatalog]);
   const flatAll = useMemo(() => catalog.flatMap((g) => g.items), [catalog]);
   const allUnfinished = useMemo(
     () => flatAll.filter((it) => !doneById.get(it.id)),
     [flatAll, doneById],
+  );
+  const pickedCount = useMemo(
+    () => allFlatUnfiltered.filter((it) => selectedIds[it.id]).length,
+    [allFlatUnfiltered, selectedIds],
   );
 
   const prevVisibleRef = React.useRef(false);
@@ -170,8 +201,9 @@ export function PlanTargetSheet({
 
   const chosenItems = useMemo(() => {
     if (mode === 'FULL') return allUnfinished;
-    return flatAll.filter((it) => selectedIds[it.id]);
-  }, [mode, allUnfinished, flatAll, selectedIds]);
+    // Resolve picked IDs against the FULL unfiltered catalog so switching exam filters never drops picks
+    return allFlatUnfiltered.filter((it) => selectedIds[it.id]);
+  }, [mode, allUnfinished, allFlatUnfiltered, selectedIds]);
 
   const parsedDays = parseInt(daysInput, 10);
   const daysValid = Number.isFinite(parsedDays) && parsedDays >= 1;
@@ -323,7 +355,7 @@ export function PlanTargetSheet({
                     { color: mode === 'FULL' ? t.onFill : t.fg },
                   ]}
                 >
-                  FULL LEFT ({allUnfinished.length})
+                  ALL REMAINING ({allUnfinished.length})
                 </Text>
               </Pressable>
               <Pressable
@@ -347,7 +379,7 @@ export function PlanTargetSheet({
                     { color: mode === 'PICK' ? t.onFill : t.fg },
                   ]}
                 >
-                  PICK TOPICS ({chosenItems.length})
+                  PICK TOPICS ({pickedCount})
                 </Text>
               </Pressable>
             </View>
@@ -462,17 +494,20 @@ export function PlanTargetSheet({
                     </Pressable>
                   );
                 })}
-                <TextInput
-                  value={daysInput}
-                  onChangeText={(txt) => setDaysInput(txt.replace(/[^0-9]/g, ''))}
-                  keyboardType="number-pad"
-                  placeholder="Days"
-                  placeholderTextColor={t.inkMuted}
-                  style={[
-                    styles.daysInput,
-                    { color: t.fg, borderColor: t.fg, backgroundColor: t.bg },
-                  ]}
-                />
+                <View style={styles.daysInputWrap}>
+                  <TextInput
+                    value={daysInput}
+                    onChangeText={(txt) => setDaysInput(txt.replace(/[^0-9]/g, ''))}
+                    keyboardType="number-pad"
+                    placeholder="7"
+                    placeholderTextColor={t.inkMuted}
+                    style={[
+                      styles.daysInput,
+                      { color: t.fg, borderColor: t.fg, backgroundColor: t.bg },
+                    ]}
+                  />
+                  <Text style={[styles.rectText, { color: t.inkMuted }]}>DAYS</Text>
+                </View>
               </View>
 
               <Text style={[styles.fieldLabel, { color: t.inkMuted }]}>Tasks per day</Text>
@@ -527,90 +562,137 @@ export function PlanTargetSheet({
                       })
                     }
                   />
-                ) : catalog.map((group) => (
-                  <View
-                    key={group.groupKey}
-                    style={[styles.groupBox, { borderColor: t.fg, backgroundColor: t.bg }]}
-                  >
-                    <View
-                      style={[
-                        styles.groupHead,
-                        { backgroundColor: t.plane, borderBottomColor: t.fg },
-                      ]}
-                    >
-                      <Text style={[styles.groupTitle, { color: t.fg }]}>
-                        {group.groupLabel.toUpperCase()}
-                      </Text>
-                      <Pressable
-                        onPress={() => toggleGroup(group.items)}
-                        accessibilityRole="button"
-                        style={[styles.selectAllBtn, { borderColor: t.hairline }]}
-                      >
-                        <Text style={[styles.selectAllText, { color: accentText }]}>
-                          TOGGLE LEFT
-                        </Text>
-                      </Pressable>
-                    </View>
-                    {group.items.map((item, idx) => {
-                      const checked = Boolean(selectedIds[item.id]);
-                      const done = Boolean(doneById.get(item.id));
-                      return (
+                ) : (
+                  <>
+                    <View style={[styles.pickSearchRow, { borderColor: t.fg, backgroundColor: t.plane }]}>
+                      <Search size={15} color={t.inkMuted} strokeWidth={2} />
+                      <TextInput
+                        value={pickQuery}
+                        onChangeText={setPickQuery}
+                        placeholder="Search topics to pick..."
+                        placeholderTextColor={t.inkMuted}
+                        returnKeyType="search"
+                        style={[styles.pickSearchInput, { color: t.fg }]}
+                      />
+                      {pickQuery ? (
                         <Pressable
-                          key={item.id}
-                          onPress={() => {
-                            triggerHaptic('selection');
-                            setSelectedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
-                          }}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked }}
-                          style={[
-                            styles.topicRow,
-                            idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
-                            checked && { backgroundColor: t.accentSoft },
-                          ]}
+                          onPress={() => setPickQuery('')}
+                          hitSlop={10}
+                          accessibilityRole="button"
+                          accessibilityLabel="Clear topic search"
+                        >
+                          <X size={16} color={t.fg} strokeWidth={2} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {catalog
+                      .map((group) => {
+                        const q = pickQuery.trim().toLowerCase();
+                        const visibleItems = q
+                          ? group.items.filter(
+                              (it) =>
+                                it.title.toLowerCase().includes(q) ||
+                                (it.note ?? '').toLowerCase().includes(q),
+                            )
+                          : group.items;
+                        return { ...group, visibleItems };
+                      })
+                      .filter((g) => g.visibleItems.length > 0)
+                      .map((group) => (
+                        <View
+                          key={group.groupKey}
+                          style={[styles.groupBox, { borderColor: t.fg, backgroundColor: t.bg }]}
                         >
                           <View
                             style={[
-                              styles.checkBox,
-                              {
-                                borderColor: checked ? accentFill : t.controlOutline,
-                                backgroundColor: checked ? accentFill : 'transparent',
-                              },
+                              styles.groupHead,
+                              { backgroundColor: t.plane, borderBottomColor: t.fg },
                             ]}
                           >
-                            {checked ? (
-                              <Check size={12} color={t.onFill} strokeWidth={3} />
-                            ) : null}
-                          </View>
-                          <View style={styles.flex}>
-                            <Text
-                              style={[
-                                styles.topicTitle,
-                                {
-                                  color: done ? t.inkMuted : t.fg,
-                                  textDecorationLine: done ? 'line-through' : 'none',
-                                },
-                              ]}
-                            >
-                              {item.title}
+                            <Text style={[styles.groupTitle, { color: t.fg }]}>
+                              {group.groupLabel.toUpperCase()}
                             </Text>
-                            {item.note ? (
-                              <Text style={[styles.topicMeta, { color: t.inkMuted }]} numberOfLines={1}>
-                                {item.note}
+                            <Pressable
+                              onPress={() => toggleGroup(group.items)}
+                              accessibilityRole="button"
+                              hitSlop={6}
+                              style={[styles.selectAllBtn, { borderColor: t.fg }]}
+                            >
+                              <Text style={[styles.selectAllText, { color: accentText }]}>
+                                SELECT REMAINING
                               </Text>
-                            ) : null}
+                            </Pressable>
                           </View>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                ))}
+                          {group.visibleItems.map((item, idx) => {
+                            const checked = Boolean(selectedIds[item.id]);
+                            const done = Boolean(doneById.get(item.id));
+                            return (
+                              <Pressable
+                                key={item.id}
+                                onPress={() => {
+                                  triggerHaptic('selection');
+                                  setSelectedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+                                }}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked }}
+                                style={[
+                                  styles.topicRow,
+                                  idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                                  checked && { backgroundColor: t.accentSoft },
+                                ]}
+                              >
+                                <View
+                                  style={[
+                                    styles.checkBox,
+                                    {
+                                      borderColor: checked ? accentFill : t.controlOutline,
+                                      backgroundColor: checked ? accentFill : 'transparent',
+                                    },
+                                  ]}
+                                >
+                                  {checked ? (
+                                    <Check size={12} color={t.onFill} strokeWidth={3} />
+                                  ) : null}
+                                </View>
+                                <View style={styles.flex}>
+                                  <Text
+                                    style={[
+                                      styles.topicTitle,
+                                      {
+                                        color: done ? t.inkMuted : t.fg,
+                                        textDecorationLine: done ? 'line-through' : 'none',
+                                      },
+                                    ]}
+                                  >
+                                    {item.title}
+                                    {(item.blocks ?? 1) > 1 ? ` (×${item.blocks})` : ''}
+                                  </Text>
+                                  {item.note ? (
+                                    <Text style={[styles.topicMeta, { color: t.inkMuted }]}>
+                                      {item.note}
+                                    </Text>
+                                  ) : null}
+                                </View>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ))}
+                  </>
+                )}
               </>
             ) : null}
           </ScrollView>
 
           <View
-            style={[styles.footer, { backgroundColor: t.bg, borderTopColor: t.fg }]}
+            style={[
+              styles.footer,
+              {
+                backgroundColor: t.bg,
+                borderTopColor: t.fg,
+                paddingBottom: Math.max(insets.bottom, 12),
+              },
+            ]}
           >
             {spreadPreview.overflowCount > 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -638,7 +720,8 @@ export function PlanTargetSheet({
               </View>
             ) : null}
             <Text style={[styles.summaryText, { color: t.inkMuted }]}>
-              {chosenItems.length} {chosenItems.length === 1 ? 'TOPIC' : 'TOPICS'} ({expandedBlockCount} BLOCKS) · {dailyTasks}
+              {expandedBlockCount} {expandedBlockCount === 1 ? 'SESSION' : 'SESSIONS'} ({chosenItems.length}{' '}
+              {chosenItems.length === 1 ? 'TOPIC' : 'TOPICS'}) · {dailyTasks}
               /DAY · {daysValid ? `${totalDays}D` : 'INVALID DAYS'} FROM {formatFriendlyDate(startDateIso).toUpperCase()}
             </Text>
             <Pressable
@@ -697,9 +780,10 @@ const styles = StyleSheet.create({
   },
   rectText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4, fontVariant: ['tabular-nums'] },
   fieldLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4, marginTop: 2 },
+  daysInputWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   daysInput: {
-    minWidth: 62,
-    minHeight: 36,
+    minWidth: 64,
+    minHeight: 44,
     borderWidth: 1.5,
     paddingHorizontal: 8,
     fontFamily: FONTS.condensed,
@@ -707,6 +791,15 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
+  pickSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    minHeight: 46,
+  },
+  pickSearchInput: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
   groupBox: { borderWidth: 1.5, overflow: 'hidden' },
   groupHead: {
     flexDirection: 'row',
@@ -718,7 +811,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   groupTitle: { flex: 1, fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.4 },
-  selectAllBtn: { borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 },
+  selectAllBtn: { borderWidth: 1, paddingHorizontal: 10, minHeight: 36, justifyContent: 'center' },
   selectAllText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
   topicRow: {
     flexDirection: 'row',

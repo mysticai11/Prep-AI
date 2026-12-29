@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { getPref, setPref } from '../../db/repository';
 import { MangaHankoStamp } from '../manga/MangaHankoStamp';
-import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { MangaFrame, MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
   getCachedPrivateNotes,
   getSeenLiveNoteIds,
@@ -45,6 +45,7 @@ export function PersonalNoteSlipSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const [resolvedNotes, setResolvedNotes] = useState(() =>
     resolveHerNotesWithLivePack(
       HER_PERSONAL_NOTES,
@@ -108,16 +109,11 @@ export function PersonalNoteSlipSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: t.scrim }]}>
         <Pressable style={styles.flex} onPress={onClose} accessibilityLabel="Close note" />
-        <SafeAreaView edges={['bottom']} style={styles.wrap}>
-          <View
-            style={[
-              styles.slip,
-              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
-            ]}
-          >
+        <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+          <MangaFrame borderColor={t.nowFill} tickColor={t.nowFill} style={{ backgroundColor: t.bg }}>
             <View style={[styles.header, { borderBottomColor: t.nowFill }]}>
               <Text style={[styles.eyebrow, { color: t.nowText }]}>
                 {isPinnedToday ? 'FOR TODAY · ' : 'A NOTE FOR YOU · '}
@@ -132,44 +128,60 @@ export function PersonalNoteSlipSheet({
                 >
                   <Heart
                     size={18}
-                    color={isFav ? roseColor : t.inkSecondary}
+                    color={isFav ? roseColor : t.inkMuted}
                     fill={isFav ? roseColor : 'transparent'}
                     strokeWidth={2}
                   />
                 </Pressable>
-                <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
-                  <X size={20} color={t.inkSecondary} strokeWidth={2} />
+                <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close note" style={styles.closeBtn}>
+                  <X size={20} color={t.fg} strokeWidth={2.2} />
                 </Pressable>
               </View>
             </View>
-            <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.18} />
+            <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.2} />
 
             <View style={styles.noteArea}>
-              <Text style={[styles.noteText, { color: t.inkPrimary }]}>{currentNote}</Text>
+              <ScrollView style={{ maxHeight: 280 }}>
+                <Text style={[styles.noteText, { color: t.fg }]}>{currentNote}</Text>
+              </ScrollView>
               <View style={styles.stampRow}>
-                <Pressable
-                  onPress={() => {
-                    if (favList.length === 0) return;
-                    triggerHaptic('selection');
-                    setFavsOnly((v) => !v);
-                    setNoteIdx(0);
-                  }}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.noteCount, { color: favsOnly ? roseColor : t.inkSecondary }]}>
+                <View style={styles.stampLeft}>
+                  <Text style={[styles.noteCount, { color: t.inkMuted }]}>
                     {safePos + 1} / {total}
-                    {favList.length > 0
-                      ? favsOnly
-                        ? ' · Saved only (tap for all)'
-                        : ` · ${favList.length} saved`
-                      : ''}
                   </Text>
-                </Pressable>
-                <MangaHankoStamp size={26} color={roseColor} accessibilityLabel="Rose seal" />
+                  {favList.length > 0 ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setFavsOnly((v) => !v);
+                        setNoteIdx(0);
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.savedChip,
+                        {
+                          borderColor: favsOnly ? t.nowFill : t.fg,
+                          backgroundColor: favsOnly ? t.accentSoft : t.plane,
+                        },
+                      ]}
+                    >
+                      <Heart
+                        size={12}
+                        color={favsOnly ? roseColor : t.fg}
+                        fill={favsOnly ? roseColor : 'transparent'}
+                        strokeWidth={2}
+                      />
+                      <Text style={[styles.savedChipText, { color: favsOnly ? roseColor : t.fg }]}>
+                        {favsOnly ? 'ALL NOTES' : `SAVED (${favList.length})`}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <MangaHankoStamp size={28} color={roseColor} accessibilityLabel="Rose seal" />
               </View>
             </View>
 
-            <View style={[styles.footer, { borderTopColor: t.borderHairline }]}>
+            <View style={[styles.footer, { borderTopColor: t.fg }]}>
               <Pressable
                 onPress={() => {
                   if (total <= 1) return;
@@ -178,10 +190,10 @@ export function PersonalNoteSlipSheet({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Previous note"
-                style={[styles.navBtn, { borderColor: t.borderHairline }]}
+                style={[styles.navBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
               >
-                <ChevronLeft size={16} color={t.inkPrimary} strokeWidth={2} />
-                <Text style={[styles.secondaryText, { color: t.inkPrimary }]}>Prev</Text>
+                <ChevronLeft size={16} color={t.fg} strokeWidth={2.2} />
+                <Text style={[styles.secondaryText, { color: t.fg }]}>PREV</Text>
               </Pressable>
 
               <Pressable
@@ -192,22 +204,14 @@ export function PersonalNoteSlipSheet({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Next note"
-                style={[styles.navBtn, { borderColor: t.borderHairline }]}
-              >
-                <Text style={[styles.secondaryText, { color: t.inkPrimary }]}>Next</Text>
-                <ChevronRight size={16} color={t.inkPrimary} strokeWidth={2} />
-              </Pressable>
-
-              <Pressable
-                onPress={onClose}
-                accessibilityRole="button"
                 style={[styles.primaryBtn, { backgroundColor: t.nowFill }]}
               >
-                <Text style={[styles.primaryText, { color: t.onFill }]}>Close</Text>
+                <Text style={[styles.primaryText, { color: t.onFill }]}>NEXT NOTE</Text>
+                <ChevronRight size={16} color={t.onFill} strokeWidth={2.4} />
               </Pressable>
             </View>
-          </View>
-        </SafeAreaView>
+          </MangaFrame>
+        </View>
       </View>
     </Modal>
   );
@@ -216,51 +220,60 @@ export function PersonalNoteSlipSheet({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   backdrop: { flex: 1, justifyContent: 'flex-end' },
-  wrap: { paddingHorizontal: GRID.outerMargin, paddingBottom: 24 },
-  slip: {
-    borderRadius: RADIUS.sheet,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
+  wrap: { paddingHorizontal: GRID.outerMargin },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingLeft: 16,
     paddingRight: 4,
-    minHeight: 50,
-    borderBottomWidth: 1,
+    minHeight: 52,
+    borderBottomWidth: 1.5,
+    gap: 8,
   },
   headerRight: { flexDirection: 'row', alignItems: 'center' },
-  eyebrow: { fontFamily: FONTS.semibold, fontSize: 12 },
+  eyebrow: { flex: 1, fontFamily: FONTS.condensed, fontSize: 15, letterSpacing: 0.8 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  noteArea: { paddingHorizontal: 20, paddingVertical: 24, gap: 18 },
-  noteText: { fontFamily: FONTS.medium, fontSize: 18, lineHeight: 27 },
-  stampRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  noteCount: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
+  noteArea: { paddingHorizontal: 20, paddingVertical: 22, gap: 18 },
+  noteText: { fontFamily: FONTS.medium, fontSize: 18, lineHeight: 28 },
+  stampRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  stampLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  noteCount: { fontFamily: FONTS.bold, fontSize: 11, fontVariant: ['tabular-nums'] },
+  savedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.control,
+  },
+  savedChipText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
   footer: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
     padding: 14,
-    borderTopWidth: 1,
+    borderTopWidth: 1.5,
   },
   navBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderRadius: RADIUS.card,
+    gap: 4,
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderWidth: 1.5,
+    borderRadius: RADIUS.none,
   },
-  secondaryText: { fontFamily: FONTS.medium, fontSize: 13 },
+  secondaryText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
   primaryBtn: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: RADIUS.card,
+    flexDirection: 'row',
+    gap: 4,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  primaryText: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 0.8 },
 });

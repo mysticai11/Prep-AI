@@ -10,19 +10,21 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Calendar,
   CalendarPlus,
   Check,
   Pencil,
+  Search,
   Trash2,
   X,
 } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { addDays, diffDays } from '../../core/time/studyDate';
-import { MangaHalftoneBand } from '../manga/MangaPrimitives';
+import { MangaHandTick } from '../manga/MangaHandTick';
+import { MangaFrame, MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
 import { buildHerSemesterCatalog } from '../../core/catalog/personalCatalog';
 import {
@@ -30,11 +32,7 @@ import {
   formatFriendlyDate,
 } from '../primitives/SimpleCalendarPicker';
 import { findIncAtomicSeedById, isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
-import { Search } from 'lucide-react-native';
-import {
-  isNursingWorkspaceProfile,
-  parseWorkspaceProfile,
-} from '../../core/onboarding/onboardingGuard';
+import { parseWorkspaceProfile } from '../../core/onboarding/onboardingGuard';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
@@ -55,6 +53,7 @@ export function ClassTestSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
@@ -70,11 +69,6 @@ export function ClassTestSheet({
     [activeWs],
   );
   const nursingSemester = activeProfile?.nursingSemester ?? 3;
-  const isHer = Boolean(
-    activeProfile &&
-      (activeProfile.personalRole === 'her_nursing' ||
-        isNursingWorkspaceProfile(activeProfile)),
-  );
   const examMilestones = useExamStore((s) => s.examMilestones);
   const createExamMilestone = useExamStore((s) => s.createExamMilestone);
   const updateExamMilestone = useExamStore((s) => s.updateExamMilestone);
@@ -308,9 +302,27 @@ export function ClassTestSheet({
   const showForm = !activeMilestone || isEditingExisting;
   const roseIcon = t.isDark ? t.nowText : t.nowFill;
 
+  const handleRequestClose = () => {
+    if (isEditingExisting) {
+      showKuonAlert('Discard edits?', 'Unsaved changes to this class test will be lost.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => setIsEditingExisting(false) },
+      ]);
+      return;
+    }
+    if (!activeMilestone && (title.trim().length > 0 || selectedCount > 0)) {
+      showKuonAlert('Discard class test?', 'Your new class test draft has not been saved yet.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onClose },
+      ]);
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+    <Modal visible={visible} animationType="slide" onRequestClose={handleRequestClose}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -327,191 +339,201 @@ export function ClassTestSheet({
               </Text>
               {!showForm ? (
                 <Text style={[styles.headerSub, { color: t.inkMuted }]}>
-                  Tap a chapter to tick ready, or + Plan to schedule it
+                  Tick updates Syllabus automatically · Tap Plan to schedule
                 </Text>
               ) : null}
             </View>
             <Pressable
-              onPress={() => {
-                if (isEditingExisting) {
-                  showKuonAlert('Discard edits?', 'Unsaved changes to this class test will be lost.', [
-                    { text: 'Keep editing', style: 'cancel' },
-                    { text: 'Discard', style: 'destructive', onPress: () => setIsEditingExisting(false) },
-                  ]);
-                } else {
-                  onClose();
-                }
-              }}
+              onPress={handleRequestClose}
               accessibilityRole="button"
+              accessibilityLabel="Close class test"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.fg} strokeWidth={2.2} />
+              <X size={22} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
           <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.18} />
 
           {!showForm && activeMilestone && viewData ? (
-            <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-              <View
-                style={[
-                  styles.summaryCard,
-                  { backgroundColor: t.accentSoft, borderColor: t.borderHairline },
-                ]}
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={[
+                styles.content,
+                { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+              ]}
+            >
+              <MangaFrame
+                borderColor={t.nowFill}
+                tickColor={t.nowFill}
+                style={{ backgroundColor: t.accentSoft }}
               >
-                <Text style={[styles.summaryDays, { color: t.nowText }]}>
-                  {viewData.daysLeft > 0
-                    ? `${viewData.daysLeft} ${viewData.daysLeft === 1 ? 'day' : 'days'} left`
-                    : viewData.daysLeft === 0
-                      ? 'Today'
-                      : 'Passed'}
-                </Text>
-                <Text style={[styles.summaryMeta, { color: t.inkPrimary }]}>
-                  {viewData.done} / {viewData.total} chapters ready ·{' '}
-                  {formatFriendlyDate(activeMilestone.exam_date)}
-                </Text>
-              </View>
-
-              {/* Inline + Plan picker for a chosen chapter */}
-              {planningItem ? (
-                <View
-                  style={[
-                    styles.planBox,
-                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
-                  ]}
-                >
-                  <View style={styles.planBoxHead}>
-                    <Text style={[styles.planBoxTitle, { color: t.inkPrimary }]}>
-                      Schedule: {planningItem.title}
-                    </Text>
-                    <Pressable
-                      onPress={() => {
-                        setPlanningItem(null);
-                        setPlanPickCal(false);
-                      }}
-                      accessibilityRole="button"
-                    >
-                      <X size={16} color={t.inkSecondary} />
-                    </Pressable>
-                  </View>
-                  <View style={styles.planBtnRow}>
-                    <Pressable
-                      onPress={() => handleScheduleItem(todayIso)}
-                      accessibilityRole="button"
-                      style={[styles.planChoiceBtn, { backgroundColor: t.nowFill }]}
-                    >
-                      <Text style={[styles.planChoiceText, { color: t.onFill }]}>Today</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => handleScheduleItem(addDays(todayIso as StudyDate, 1))}
-                      accessibilityRole="button"
-                      style={[
-                        styles.planChoiceBtn,
-                        { backgroundColor: t.bgPaper, borderWidth: 1, borderColor: t.borderHairline },
-                      ]}
-                    >
-                      <Text style={[styles.planChoiceText, { color: t.inkPrimary }]}>Tomorrow</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setPlanPickCal((v) => !v)}
-                      accessibilityRole="button"
-                      style={[
-                        styles.planChoiceBtn,
-                        { backgroundColor: t.bgPaper, borderWidth: 1, borderColor: t.borderHairline },
-                      ]}
-                    >
-                      <Text style={[styles.planChoiceText, { color: t.inkPrimary }]}>Pick date</Text>
-                    </Pressable>
-                  </View>
-                  {planPickCal ? (
-                    <SimpleCalendarPicker
-                      selectedDate={todayIso}
-                      minDate={todayIso}
-                      accentColor={t.nowFill}
-                      onSelectDate={(iso) => handleScheduleItem(iso)}
-                    />
-                  ) : null}
+                <View style={styles.summaryCard}>
+                  <Text style={[styles.summaryDays, { color: t.nowText }]}>
+                    {viewData.daysLeft > 0
+                      ? `D-${viewData.daysLeft}`
+                      : viewData.daysLeft === 0
+                        ? 'TODAY'
+                        : 'PASSED'}
+                  </Text>
+                  <Text style={[styles.summaryMeta, { color: t.fg }]}>
+                    {viewData.done} / {viewData.total} CHAPTERS READY ·{' '}
+                    {formatFriendlyDate(activeMilestone.exam_date).toUpperCase()}
+                  </Text>
                 </View>
-              ) : null}
+              </MangaFrame>
 
               <View
                 style={[
                   styles.paperCard,
-                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                  { backgroundColor: t.plane, borderColor: t.fg },
                 ]}
               >
-                {viewData.items.map((item, idx) => (
-                  <View
-                    key={item.id}
-                    style={[
-                      styles.itemRow,
-                      idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
-                      item.done && { backgroundColor: t.successSoft },
-                    ]}
-                  >
-                    <Pressable
-                      onPress={() => {
-                        triggerHaptic(item.done ? 'selection' : 'success');
-                        toggleTopicLearned(item.id);
-                      }}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: item.done }}
-                      style={styles.itemCheckTap}
+                {viewData.items.map((item, idx) => {
+                  const isPlanningThis = planningItem?.id === item.id;
+                  return (
+                    <View
+                      key={item.id}
+                      style={[
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                        item.done && { backgroundColor: t.successSoft },
+                      ]}
                     >
-                      <View
-                        style={[
-                          styles.checkbox,
-                          {
-                            borderColor: item.done ? t.success : t.controlOutline,
-                            backgroundColor: item.done ? t.success : 'transparent',
-                          },
-                        ]}
-                      >
-                        {item.done ? <Check size={13} color={t.onSuccess} strokeWidth={2.8} /> : null}
-                      </View>
-                      <View style={styles.itemText}>
-                        <Text
-                          style={[
-                            styles.itemTitle,
-                            {
-                              color: item.done ? t.inkSecondary : t.inkPrimary,
-                              textDecorationLine: item.done ? 'line-through' : 'none',
-                            },
-                          ]}
+                      <View style={styles.itemRow}>
+                        <MangaHandTick
+                          checked={item.done}
+                          tone="now"
+                          size={24}
+                          accessibilityLabel={`Toggle ${item.title}`}
+                          onPress={() => {
+                            triggerHaptic(item.done ? 'selection' : 'success');
+                            toggleTopicLearned(item.id);
+                          }}
+                        />
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic(item.done ? 'selection' : 'success');
+                            toggleTopicLearned(item.id);
+                          }}
+                          style={styles.itemText}
                         >
-                          {item.title}
-                        </Text>
-                        {item.subject ? (
-                          <Text style={[styles.itemMeta, { color: t.inkSecondary }]}>
-                            {item.subject}
+                          <Text
+                            style={[
+                              styles.itemTitle,
+                              {
+                                color: item.done ? t.inkMuted : t.fg,
+                                textDecorationLine: item.done ? 'line-through' : 'none',
+                              },
+                            ]}
+                          >
+                            {item.title}
                           </Text>
+                          {item.subject ? (
+                            <Text style={[styles.itemMeta, { color: t.inkMuted }]}>
+                              {item.subject.toUpperCase()}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                        {!item.done ? (
+                          <Pressable
+                            onPress={() => {
+                              triggerHaptic('selection');
+                              if (isPlanningThis) {
+                                setPlanningItem(null);
+                                setPlanPickCal(false);
+                              } else {
+                                setPlanningItem({
+                                  id: item.id,
+                                  title: item.title,
+                                  subject: item.subject,
+                                  mins: item.mins,
+                                });
+                                setPlanPickCal(false);
+                              }
+                            }}
+                            hitSlop={6}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Plan ${item.title}`}
+                            style={[
+                              styles.miniPlanBtn,
+                              {
+                                borderColor: isPlanningThis ? t.nowFill : t.fg,
+                                backgroundColor: isPlanningThis ? t.nowFill : t.bg,
+                              },
+                            ]}
+                          >
+                            <CalendarPlus
+                              size={14}
+                              color={isPlanningThis ? t.onFill : roseIcon}
+                              strokeWidth={2}
+                            />
+                            <Text
+                              style={[
+                                styles.miniPlanText,
+                                { color: isPlanningThis ? t.onFill : roseIcon },
+                              ]}
+                            >
+                              {isPlanningThis ? 'HIDE' : 'PLAN'}
+                            </Text>
+                          </Pressable>
                         ) : null}
                       </View>
-                    </Pressable>
-                    {!item.done ? (
-                      <Pressable
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setPlanningItem({
-                            id: item.id,
-                            title: item.title,
-                            subject: item.subject,
-                            mins: item.mins,
-                          });
-                          setPlanPickCal(false);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Plan ${item.title}`}
-                        style={[
-                          styles.miniPlanBtn,
-                          { borderColor: t.borderHairline, backgroundColor: t.bgPaper },
-                        ]}
-                      >
-                        <CalendarPlus size={13} color={roseIcon} strokeWidth={2} />
-                        <Text style={[styles.miniPlanText, { color: roseIcon }]}>Plan</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ))}
+
+                      {/* Inline scheduler directly under the tapped chapter row */}
+                      {isPlanningThis ? (
+                        <View
+                          style={[
+                            styles.inlinePlanBox,
+                            { backgroundColor: t.bg, borderTopColor: t.nowFill },
+                          ]}
+                        >
+                          <View style={styles.planBtnRow}>
+                            <Pressable
+                              onPress={() => handleScheduleItem(todayIso)}
+                              accessibilityRole="button"
+                              style={[styles.planChoiceBtn, { backgroundColor: t.nowFill }]}
+                            >
+                              <Text style={[styles.planChoiceText, { color: t.onFill }]}>
+                                TODAY
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => handleScheduleItem(addDays(todayIso as StudyDate, 1))}
+                              accessibilityRole="button"
+                              style={[
+                                styles.planChoiceBtn,
+                                { backgroundColor: t.plane, borderWidth: 1.5, borderColor: t.fg },
+                              ]}
+                            >
+                              <Text style={[styles.planChoiceText, { color: t.fg }]}>
+                                TOMORROW
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => setPlanPickCal((v) => !v)}
+                              accessibilityRole="button"
+                              style={[
+                                styles.planChoiceBtn,
+                                { backgroundColor: t.plane, borderWidth: 1.5, borderColor: t.fg },
+                              ]}
+                            >
+                              <Text style={[styles.planChoiceText, { color: t.fg }]}>
+                                PICK DATE
+                              </Text>
+                            </Pressable>
+                          </View>
+                          {planPickCal ? (
+                            <SimpleCalendarPicker
+                              selectedDate={todayIso}
+                              minDate={todayIso}
+                              accentColor={t.nowFill}
+                              onSelectDate={(iso) => handleScheduleItem(iso)}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
               </View>
 
               <View style={styles.actionRow}>
@@ -520,20 +542,20 @@ export function ClassTestSheet({
                   accessibilityRole="button"
                   style={[
                     styles.secondaryActionBtn,
-                    { borderColor: t.borderHairline, backgroundColor: t.bgSurface },
+                    { borderColor: t.fg, backgroundColor: t.plane },
                   ]}
                 >
-                  <Pencil size={15} color={t.inkPrimary} strokeWidth={1.8} />
-                  <Text style={[styles.secondaryActionText, { color: t.inkPrimary }]}>Edit</Text>
+                  <Pencil size={15} color={t.fg} strokeWidth={2} />
+                  <Text style={[styles.secondaryActionText, { color: t.fg }]}>EDIT</Text>
                 </Pressable>
                 <Pressable
                   onPress={handleArchiveDone}
                   accessibilityRole="button"
                   style={[styles.primaryDoneBtn, { backgroundColor: t.nowFill }]}
                 >
-                  <Check size={16} color={t.onFill} strokeWidth={2.4} />
+                  <Check size={16} color={t.onFill} strokeWidth={2.5} />
                   <Text style={[styles.saveBtnText, { color: t.onFill }]}>
-                    {activeMilestone.status !== 'ACTIVE' ? 'Reopen test' : 'Mark done'}
+                    {activeMilestone.status !== 'ACTIVE' ? 'REOPEN TEST' : 'MARK DONE'}
                   </Text>
                 </Pressable>
               </View>
@@ -543,11 +565,11 @@ export function ClassTestSheet({
                 accessibilityRole="button"
                 style={[
                   styles.deleteBtn,
-                  { borderColor: t.borderHairline, backgroundColor: t.bgSurface },
+                  { borderColor: t.nowFill, backgroundColor: t.plane },
                 ]}
               >
-                <Trash2 size={16} color={t.nowText} strokeWidth={1.8} />
-                <Text style={[styles.deleteText, { color: t.nowText }]}>Delete test</Text>
+                <Trash2 size={16} color={t.nowText} strokeWidth={2} />
+                <Text style={[styles.deleteText, { color: t.nowText }]}>DELETE TEST</Text>
               </Pressable>
             </ScrollView>
           ) : (
@@ -557,19 +579,19 @@ export function ClassTestSheet({
                 contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
               >
-                <Text style={[styles.label, { color: t.inkSecondary }]}>Test name</Text>
+                <Text style={[styles.label, { color: t.inkMuted }]}>TEST NAME</Text>
                 <TextInput
                   value={title}
                   onChangeText={setTitle}
                   placeholder="e.g. Pathology Internal"
-                  placeholderTextColor={t.inkSecondary}
+                  placeholderTextColor={t.inkMuted}
                   returnKeyType="done"
                   style={[
                     styles.input,
                     {
-                      color: t.inkPrimary,
-                      backgroundColor: t.bgSurface,
-                      borderColor: t.borderHairline,
+                      color: t.fg,
+                      backgroundColor: t.plane,
+                      borderColor: t.fg,
                     },
                   ]}
                 />
@@ -579,11 +601,11 @@ export function ClassTestSheet({
                   accessibilityRole="button"
                   style={[
                     styles.dateRow,
-                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                    { backgroundColor: t.plane, borderColor: t.fg },
                   ]}
                 >
-                  <Calendar size={17} color={t.nowText} strokeWidth={1.8} />
-                  <Text style={[styles.dateLabel, { color: t.inkPrimary }]}>Test date</Text>
+                  <Calendar size={17} color={t.nowText} strokeWidth={2} />
+                  <Text style={[styles.dateLabel, { color: t.fg }]}>Test date</Text>
                   <Text style={[styles.dateValue, { color: t.nowText }]}>
                     {formatFriendlyDate(testDate)}
                   </Text>
@@ -601,28 +623,28 @@ export function ClassTestSheet({
                   />
                 ) : null}
 
-                <Text style={[styles.label, { color: t.inkSecondary, marginTop: 8 }]}>
-                  Select units or subtopics ({selectedCount})
+                <Text style={[styles.label, { color: t.inkMuted, marginTop: 8 }]}>
+                  SELECT UNITS OR SUBTOPICS ({selectedCount})
                 </Text>
 
                 <View
                   style={[
                     styles.dateRow,
-                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                    { backgroundColor: t.plane, borderColor: t.fg },
                   ]}
                 >
-                  <Search size={16} color={t.inkSecondary} />
+                  <Search size={16} color={t.inkMuted} strokeWidth={2} />
                   <TextInput
                     value={searchQuery}
                     onChangeText={setSearchQuery}
-                    placeholder="Search unit or subtopic"
-                    placeholderTextColor={t.inkSecondary}
+                    placeholder="Search unit or subtopic..."
+                    placeholderTextColor={t.inkMuted}
                     returnKeyType="search"
-                    style={{ flex: 1, fontFamily: FONTS.regular, fontSize: 14, color: t.inkPrimary }}
+                    style={{ flex: 1, fontFamily: FONTS.medium, fontSize: 14, color: t.fg }}
                   />
                   {searchQuery ? (
-                    <Pressable onPress={() => setSearchQuery('')} accessibilityRole="button">
-                      <X size={16} color={t.inkSecondary} />
+                    <Pressable onPress={() => setSearchQuery('')} hitSlop={12} accessibilityRole="button">
+                      <X size={16} color={t.fg} strokeWidth={2} />
                     </Pressable>
                   ) : null}
                 </View>
@@ -650,7 +672,11 @@ export function ClassTestSheet({
               <View
                 style={[
                   styles.footer,
-                  { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline },
+                  {
+                    backgroundColor: t.bg,
+                    borderTopColor: t.fg,
+                    paddingBottom: Math.max(insets.bottom, 12),
+                  },
                 ]}
               >
                 <Pressable
@@ -665,10 +691,14 @@ export function ClassTestSheet({
                   <Text
                     style={[
                       styles.saveBtnText,
-                      { color: selectedCount > 0 ? t.onFill : t.inkSecondary },
+                      { color: selectedCount > 0 ? t.onFill : t.inkMuted },
                     ]}
                   >
-                    {isEditingExisting ? 'Save changes' : 'Create Class Test'}
+                    {selectedCount === 0
+                      ? 'SELECT UNITS TO INCLUDE'
+                      : isEditingExisting
+                        ? 'SAVE CHANGES'
+                        : 'CREATE CLASS TEST'}
                   </Text>
                 </Pressable>
               </View>
@@ -697,35 +727,31 @@ const styles = StyleSheet.create({
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
   summaryCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
     padding: 16,
-    gap: 4,
+    gap: 2,
   },
-  summaryDays: { fontFamily: FONTS.bold, fontSize: 22, fontVariant: ['tabular-nums'] },
-  summaryMeta: { fontFamily: FONTS.medium, fontSize: 13 },
-  planBox: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
+  summaryDays: { fontFamily: FONTS.condensed, fontSize: 32, lineHeight: 34, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
+  summaryMeta: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
+  inlinePlanBox: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderTopWidth: 1.5,
+    gap: 8,
   },
-  planBoxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  planBoxTitle: { flex: 1, fontFamily: FONTS.semibold, fontSize: 13 },
-  planBtnRow: { flexDirection: 'row', gap: 8 },
+  planBtnRow: { flexDirection: 'row', gap: 6 },
   planChoiceBtn: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: RADIUS.control,
+    minHeight: 40,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  planChoiceText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  label: { fontFamily: FONTS.semibold, fontSize: 12 },
+  planChoiceText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
+  label: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
   input: {
-    minHeight: 46,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     paddingHorizontal: 14,
     fontFamily: FONTS.medium,
     fontSize: 15,
@@ -735,92 +761,75 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     minHeight: 48,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     paddingHorizontal: 14,
   },
   dateLabel: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
-  dateValue: { fontFamily: FONTS.semibold, fontSize: 14, fontVariant: ['tabular-nums'] },
-  groupWrap: { gap: 6 },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 6,
-  },
-  groupTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
-  groupBadge: { fontFamily: FONTS.semibold, fontSize: 11 },
-  paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
+  dateValue: { fontFamily: FONTS.bold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  paperCard: { borderRadius: RADIUS.none, borderWidth: 1.5, overflow: 'hidden' },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    gap: 10,
+    paddingRight: 12,
+    paddingVertical: 6,
+    minHeight: 54,
+    gap: 4,
   },
-  itemCheckTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemText: { flex: 1, gap: 2 },
-  itemTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
-  itemMeta: { fontFamily: FONTS.regular, fontSize: 11 },
+  itemText: { flex: 1, gap: 2, paddingVertical: 6 },
+  itemTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
+  itemMeta: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.4 },
   miniPlanBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: 32,
-    paddingHorizontal: 9,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    gap: 5,
+    minHeight: 38,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
-  miniPlanText: { fontFamily: FONTS.semibold, fontSize: 11 },
+  miniPlanText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   secondaryActionBtn: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  secondaryActionText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  secondaryActionText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
   primaryDoneBtn: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: RADIUS.card,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   deleteBtn: {
-    minHeight: 46,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  deleteText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  deleteText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
   footer: {
     paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 12,
-    borderTopWidth: 1,
+    paddingTop: 12,
+    borderTopWidth: 2,
   },
   saveBtn: {
-    minHeight: 48,
-    borderRadius: RADIUS.card,
+    minHeight: 50,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  saveBtnText: { fontFamily: FONTS.condensed, fontSize: 19, letterSpacing: 0.9 },
 });

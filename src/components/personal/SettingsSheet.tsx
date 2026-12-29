@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -83,6 +83,7 @@ export function SettingsSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const theme = useExamStore((s) => s.theme);
   const setTheme = useExamStore((s) => s.setTheme);
   const workspaces = useExamStore((s) => s.workspaces);
@@ -131,6 +132,7 @@ export function SettingsSheet({
   const [showNotesPaste, setShowNotesPaste] = useState(false);
   const [notesPasteDraft, setNotesPasteDraft] = useState('');
   const [checkingLive, setCheckingLive] = useState(false);
+  const [showLiveAdv, setShowLiveAdv] = useState(false);
   const [livePack, setLivePack] = useState(() => getCachedLivePack());
   const [lastSyncAt, setLastSyncAt] = useState(() => getLastLiveSyncAt());
 
@@ -175,8 +177,11 @@ export function SettingsSheet({
   };
 
   const handleSaveName = () => {
+    const clean = nameDraft.trim();
+    if (clean === (profile?.displayName ?? '').trim()) return;
     triggerHaptic('success');
-    updatePersonalScheduleConfig({ displayName: nameDraft.trim() });
+    updatePersonalScheduleConfig({ displayName: clean });
+    useExamStore.getState().showToastWithUndo(clean ? `Saved name: ${clean}` : 'Name cleared');
   };
 
   const handleExport = async () => {
@@ -314,51 +319,81 @@ export function SettingsSheet({
 
           <ScrollView
             style={styles.flex}
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 32) + 12 },
+            ]}
             keyboardShouldPersistTaps="handled"
           >
             {/* PROFILE */}
-            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Profile</Text>
-            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
-              <Pressable
-                onPress={() => {
-                  const targetRole = isHer ? 'his_competitive' : 'her_nursing';
-                  triggerHaptic('selection');
-                  onClose();
-                  setTimeout(() => {
-                    const switched = switchPersonalWorkspace(targetRole);
-                    if (!switched) {
-                      switchPersonalUser();
-                    }
-                  }, 120);
-                }}
-                accessibilityRole="button"
-                style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
-              >
-                <Users size={18} color={t.inkSecondary} strokeWidth={1.8} />
-                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Switch profile</Text>
-                <Text style={[styles.rowRightMeta, { color: t.inkSecondary }]}>
-                  {isHer ? 'To His Prep' : 'To Nursing'}
-                </Text>
-                <ChevronRight size={16} color={t.inkSecondary} />
-              </Pressable>
+            <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>PROFILE</Text>
+            <View style={[styles.groupCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
+              <View style={[styles.profileSegWrap, styles.rowBorder, { borderBottomColor: t.hairline }]}>
+                <View style={[styles.profileSeg, { borderColor: t.fg }]}>
+                  {(
+                    [
+                      { role: 'his_competitive', label: 'HIS PREP' },
+                      { role: 'her_nursing', label: 'HER NURSING' },
+                    ] as const
+                  ).map((item) => {
+                    const active = isHer ? item.role === 'her_nursing' : item.role === 'his_competitive';
+                    return (
+                      <Pressable
+                        key={item.role}
+                        onPress={() => {
+                          if (active) return;
+                          showKuonAlert(
+                            `Switch to ${item.label}?`,
+                            'Your current profile stays safely saved on this device.',
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Switch',
+                                onPress: () => {
+                                  triggerHaptic('selection');
+                                  onClose();
+                                  setTimeout(() => {
+                                    const switched = switchPersonalWorkspace(item.role);
+                                    if (!switched) switchPersonalUser();
+                                  }, 120);
+                                },
+                              },
+                            ],
+                          );
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        style={[
+                          styles.profileSegBtn,
+                          { backgroundColor: active ? accent : t.bg },
+                        ]}
+                      >
+                        <Text style={[styles.profileSegText, { color: active ? t.onFill : t.fg }]}>
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
 
               <View style={styles.nameWrap}>
-                <Text style={[styles.inputLabel, { color: t.inkSecondary }]}>Display name</Text>
+                <Text style={[styles.inputLabel, { color: t.inkMuted }]}>DISPLAY NAME</Text>
                 <View style={styles.nameRow}>
                   <TextInput
                     value={nameDraft}
                     onChangeText={setNameDraft}
-                    placeholder={isHer ? 'Motu Panda' : 'Your name'}
-                    placeholderTextColor={t.inkSecondary}
+                    placeholder={isHer ? 'Your nickname' : 'Your name'}
+                    placeholderTextColor={t.inkMuted}
                     returnKeyType="done"
+                    onBlur={handleSaveName}
                     onSubmitEditing={handleSaveName}
                     style={[
                       styles.nameInput,
                       {
-                        color: t.inkPrimary,
-                        borderColor: t.borderHairline,
-                        backgroundColor: t.bgPaper,
+                        color: t.fg,
+                        borderColor: t.fg,
+                        backgroundColor: t.bg,
                       },
                     ]}
                   />
@@ -367,7 +402,7 @@ export function SettingsSheet({
                     accessibilityRole="button"
                     style={[styles.saveBtn, { backgroundColor: accent }]}
                   >
-                    <Text style={[styles.saveBtnText, { color: t.onFill }]}>Save</Text>
+                    <Text style={[styles.saveBtnText, { color: t.onFill }]}>SAVE</Text>
                   </Pressable>
                 </View>
               </View>
@@ -522,8 +557,29 @@ export function SettingsSheet({
               )}
             </View>
 
+            {/* STUDY TOOLS (His Mode) */}
+            {!isHer ? (
+              <>
+                <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>STUDY TOOLS</Text>
+                <View style={[styles.groupCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
+                  <Pressable
+                    onPress={() => {
+                      onClose();
+                      setTimeout(() => openTypingLog(), 150);
+                    }}
+                    accessibilityRole="button"
+                    style={styles.groupRow}
+                  >
+                    <Keyboard size={18} color={t.fg} strokeWidth={2} />
+                    <Text style={[styles.rowTitle, { color: t.fg }]}>Typing score log</Text>
+                    <ChevronRight size={16} color={t.inkMuted} />
+                  </Pressable>
+                </View>
+              </>
+            ) : null}
+
             {/* APPEARANCE & STUDY STATUS */}
-            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Appearance &amp; preferences</Text>
+            <Text style={[styles.sectionLabel, { color: t.inkMuted }]}>APPEARANCE &amp; PREFERENCES</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -543,25 +599,25 @@ export function SettingsSheet({
                     style={[
                       styles.themePill,
                       {
-                        borderColor: selected ? accent : t.borderHairline,
-                        backgroundColor: selected ? accent : t.bgSurface,
+                        borderColor: selected ? accent : t.fg,
+                        backgroundColor: selected ? accent : t.plane,
                       },
                     ]}
                   >
-                    <Text style={[styles.themeText, { color: selected ? t.onFill : t.inkPrimary }]}>
-                      {opt.label}
+                    <Text style={[styles.themeText, { color: selected ? t.onFill : t.fg }]}>
+                      {opt.label.toUpperCase()}
                     </Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
 
-            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+            <View style={[styles.groupCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
               {isHer ? (
-                <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
+                <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.hairline }]}>
                   <View style={styles.switchTextCol}>
-                    <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Travel pause</Text>
-                    <Text style={[styles.rowSub, { color: t.inkSecondary }]}>
+                    <Text style={[styles.rowTitle, { color: t.fg }]}>Travel pause</Text>
+                    <Text style={[styles.rowSub, { color: t.inkMuted }]}>
                       Pause Today while traveling home
                     </Text>
                   </View>
@@ -571,24 +627,11 @@ export function SettingsSheet({
                       triggerHaptic('selection');
                       setHerVacationPaused(v);
                     }}
-                    trackColor={{ false: t.borderHairline, true: accent }}
+                    trackColor={{ false: t.hairline, true: accent }}
                     thumbColor={t.onFill}
                   />
                 </View>
-              ) : (
-                <Pressable
-                  onPress={() => {
-                    onClose();
-                    setTimeout(() => openTypingLog(), 150);
-                  }}
-                  accessibilityRole="button"
-                  style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}
-                >
-                  <Keyboard size={18} color={t.inkSecondary} strokeWidth={1.8} />
-                  <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Typing lab</Text>
-                  <ChevronRight size={16} color={t.inkSecondary} />
-                </Pressable>
-              )}
+              ) : null}
 
               <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
                 <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Haptics</Text>
@@ -684,38 +727,46 @@ export function SettingsSheet({
 
               {isHer ? (
                 <View style={styles.nameWrap}>
-                  <Text style={[styles.inputLabel, { color: t.inkSecondary }]}>
-                    Private notes feed URL (optional Secret Gist raw URL)
-                  </Text>
-                  <View style={styles.nameRow}>
-                    <TextInput
-                      value={privateUrlDraft}
-                      onChangeText={setPrivateUrlDraft}
-                      placeholder="https://gist.githubusercontent.com/.../raw"
-                      placeholderTextColor={t.inkSecondary}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={[
-                        styles.nameInput,
-                        {
-                          color: t.inkPrimary,
-                          borderColor: t.borderHairline,
-                          backgroundColor: t.bgPaper,
-                        },
-                      ]}
-                    />
-                    <Pressable
-                      onPress={() => {
-                        setPrivateNotesFeedUrl(privateUrlDraft);
-                        triggerHaptic('success');
-                        showKuonAlert('Saved', 'Private notes URL saved. Tap Check Now to sync.', undefined, 'action');
-                      }}
-                      accessibilityRole="button"
-                      style={[styles.saveBtn, { backgroundColor: accent }]}
-                    >
-                      <Text style={[styles.saveBtnText, { color: t.onFill }]}>Save</Text>
-                    </Pressable>
-                  </View>
+                  <Pressable
+                    onPress={() => setShowLiveAdv((v) => !v)}
+                    accessibilityRole="button"
+                    style={styles.advLinkRow}
+                  >
+                    <Text style={[styles.inputLabel, { color: t.inkMuted }]}>
+                      {showLiveAdv ? 'HIDE ADVANCED NOTES FEED ▴' : 'ADVANCED: PRIVATE NOTES FEED ▾'}
+                    </Text>
+                  </Pressable>
+                  {showLiveAdv ? (
+                    <View style={styles.nameRow}>
+                      <TextInput
+                        value={privateUrlDraft}
+                        onChangeText={setPrivateUrlDraft}
+                        placeholder="https://gist.githubusercontent.com/.../raw"
+                        placeholderTextColor={t.inkMuted}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={[
+                          styles.nameInput,
+                          {
+                            color: t.fg,
+                            borderColor: t.fg,
+                            backgroundColor: t.bg,
+                          },
+                        ]}
+                      />
+                      <Pressable
+                        onPress={() => {
+                          setPrivateNotesFeedUrl(privateUrlDraft);
+                          triggerHaptic('success');
+                          showKuonAlert('Saved', 'Private notes URL saved. Tap Check Now to sync.', undefined, 'action');
+                        }}
+                        accessibilityRole="button"
+                        style={[styles.saveBtn, { backgroundColor: accent }]}
+                      >
+                        <Text style={[styles.saveBtnText, { color: t.onFill }]}>SAVE</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -862,15 +913,21 @@ const styles = StyleSheet.create({
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, paddingBottom: 40, gap: 12 },
   sectionLabel: {
-    fontFamily: FONTS.semibold,
-    fontSize: 12,
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    letterSpacing: 0.8,
     marginTop: 8,
     marginBottom: -4,
     paddingHorizontal: 2,
   },
+  profileSegWrap: { padding: 12 },
+  profileSeg: { flexDirection: 'row', borderWidth: 1.5, overflow: 'hidden' },
+  profileSegBtn: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  profileSegText: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.8 },
+  advLinkRow: { minHeight: 34, justifyContent: 'center' },
   groupCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
   groupRow: {
@@ -926,14 +983,14 @@ const styles = StyleSheet.create({
   clearDateText: { fontFamily: FONTS.semibold, fontSize: 13 },
   themeRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
   themePill: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  themeText: { fontFamily: FONTS.medium, fontSize: 13 },
+  themeText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
   restoreCard: {
     padding: 12,
     borderRadius: RADIUS.card,

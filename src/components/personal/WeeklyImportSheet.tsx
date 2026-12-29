@@ -11,8 +11,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { AlertCircle, Check, X } from 'lucide-react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AlertCircle, Check, ChevronDown, ChevronUp, X } from 'lucide-react-native';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import { addDays, diffDays } from '../../core/time/studyDate';
@@ -140,14 +140,18 @@ export function WeeklyImportSheet({
   }) => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const cardsByDate = useWeeklyStore((s) => s.cardsByDate);
   const importWeek = useWeeklyStore((s) => s.importWeek);
   const removeExternalStudyBlock = useExamStore((s) => s.removeExternalStudyBlock);
   const reconcileTopicMasteryOnUndo = useExamStore((s) => s.reconcileTopicMasteryOnUndo);
 
   const [rawText, setRawText] = useState('');
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
   const [keepDone, setKeepDone] = useState(true);
+  // Presets default mapToSelectedWeek=true; raw JSON pastes default false (preserve exact JSON dates)
   const [mapToSelectedWeek, setMapToSelectedWeek] = useState(false);
+  const [jsonDrawerOpen, setJsonDrawerOpen] = useState(false);
   const [showSampleBox, setShowSampleBox] = useState(false);
 
   const parsed = useMemo(() => {
@@ -182,19 +186,38 @@ export function WeeklyImportSheet({
     return [...JAN_2027_WEEK_PRESETS, ...extra.filter((p) => !seen.has(p.id))];
   }, [isHer, visible]);
 
+  const destDateRange = useMemo(() => {
+    if (previewRows.length === 0) return null;
+    const first = previewRows[0].label;
+    const last = previewRows[previewRows.length - 1].label;
+    return first === last ? first : `${first} – ${last}`;
+  }, [previewRows]);
+
   const handleLoadPreset = (index: number) => {
     const preset = availablePresets[index];
     if (!preset) return;
     triggerHaptic('selection');
+    setSelectedPresetId(preset.id);
+    setMapToSelectedWeek(true);
     setRawText(JSON.stringify(preset.payload, null, 2));
   };
 
   const handleLoadNursingSample = () => {
     triggerHaptic('selection');
-    setMapToSelectedWeek(false);
+    setSelectedPresetId('nursing_sample');
+    setMapToSelectedWeek(true);
     setRawText(
       JSON.stringify(buildNursingSampleWeek(selectedWeekMondayIso, nursingSemester), null, 2),
     );
+  };
+
+  const handlePasteChange = (txt: string) => {
+    // Switching from a preset to manual/pasted JSON preserves exact JSON dates by default
+    if (selectedPresetId !== null) {
+      setSelectedPresetId(null);
+      setMapToSelectedWeek(false);
+    }
+    setRawText(txt);
   };
 
   const handleSave = () => {
@@ -230,33 +253,56 @@ export function WeeklyImportSheet({
     triggerHaptic('success');
     onSaved?.({ dayCount: res.dayCount, cardCount: res.cardCount, firstDateIso });
     setRawText('');
+    setSelectedPresetId(null);
     setMapToSelectedWeek(false);
+    setJsonDrawerOpen(false);
     setKeepDone(true);
     setShowSampleBox(false);
     onClose();
   };
 
+  const handleRequestClose = () => {
+    if (rawText.trim().length > 0) {
+      showKuonAlert('Discard import?', 'Your selected or pasted week has not been imported yet.', [
+        { text: 'Keep editing', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: () => {
+            setRawText('');
+            setSelectedPresetId(null);
+            setMapToSelectedWeek(false);
+            setJsonDrawerOpen(false);
+            onClose();
+          },
+        },
+      ]);
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+    <Modal visible={visible} animationType="slide" onRequestClose={handleRequestClose}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.header, { borderBottomColor: t.fg }]}>
             <View style={styles.flex}>
-              <Text style={[styles.title, { color: t.fg }]}>IMPORT A WEEK</Text>
+              <Text style={[styles.title, { color: t.fg }]}>READY-MADE WEEKS</Text>
               <Text style={[styles.headerSub, { color: t.inkMuted }]}>
-                Pick a ready-made week or paste a schedule
+                Tap a preset week, or expand Advanced to paste JSON
               </Text>
             </View>
             <Pressable
-              onPress={onClose}
+              onPress={handleRequestClose}
               accessibilityRole="button"
               accessibilityLabel="Close import week"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.fg} strokeWidth={2.2} />
+              <X size={22} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
           <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
@@ -266,137 +312,174 @@ export function WeeklyImportSheet({
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.topRow}>
-              <Text style={[styles.label, { color: t.inkSecondary }]}>
-                {isHer ? 'Sample Nursing week' : 'Ready-made weeks'}
-              </Text>
-              <Pressable
-                onPress={() => setShowSampleBox((v) => !v)}
-                accessibilityRole="button"
-                style={styles.sampleToggleBtn}
-              >
-                <Text style={[styles.sampleToggleText, { color: t.isDark ? (isHer ? t.nowText : t.actionText) : accent }]}>
-                  {showSampleBox ? 'Hide format' : 'Sample format'}
-                </Text>
-              </Pressable>
-            </View>
+            <Text style={[styles.label, { color: t.inkMuted }]}>
+              {isHer ? 'SAMPLE NURSING WEEKS' : 'READY-MADE WEEKS'}
+            </Text>
 
-            {showSampleBox ? (
-              <TextInput
-                value={SAMPLE_TEMPLATE_TEXT}
-                editable={false}
-                multiline
-                selectTextOnFocus
-                style={[
-                  styles.sampleBox,
-                  {
-                    color: t.inkSecondary,
-                    backgroundColor: t.bgSubtle,
-                    borderColor: t.borderHairline,
-                  },
-                ]}
-              />
-            ) : null}
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.presetRow}
-            >
+            <View style={[styles.presetList, { borderColor: t.fg, backgroundColor: t.plane }]}>
               {isHer ? (
-                <>
-                  <Pressable
-                    onPress={handleLoadNursingSample}
-                    accessibilityRole="button"
-                    style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
-                  >
-                    <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
-                      Load Sem {nursingSemester} sample week
+                <Pressable
+                  onPress={handleLoadNursingSample}
+                  accessibilityRole="button"
+                  style={[
+                    styles.presetCardRow,
+                    selectedPresetId === 'nursing_sample' && { backgroundColor: t.accentSoft },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[styles.presetTitle, { color: t.fg }]}>
+                      Sem {nursingSemester} starter week
                     </Text>
-                  </Pressable>
-                  {availablePresets.map((preset, idx) => (
-                    <Pressable
-                      key={preset.id}
-                      onPress={() => handleLoadPreset(idx)}
-                      accessibilityRole="button"
-                      style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
-                    >
-                      <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
-                        {preset.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </>
-              ) : (
-                availablePresets.map((preset, idx) => (
+                    <Text style={[styles.presetMeta, { color: t.inkMuted }]}>
+                      1st unit of each active course · maps to viewed week
+                    </Text>
+                  </View>
+                  {selectedPresetId === 'nursing_sample' ? (
+                    <Check size={18} color={accent} strokeWidth={2.6} />
+                  ) : null}
+                </Pressable>
+              ) : null}
+              {availablePresets.map((preset, idx) => {
+                const isSel = selectedPresetId === preset.id;
+                const dayCount = Object.keys(preset.payload.days).length;
+                const cardCount = Object.values(preset.payload.days).reduce(
+                  (sum, list) => sum + list.length,
+                  0,
+                );
+                return (
                   <Pressable
                     key={preset.id}
                     onPress={() => handleLoadPreset(idx)}
                     accessibilityRole="button"
-                    style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+                    style={[
+                      styles.presetCardRow,
+                      (isHer || idx > 0) && { borderTopWidth: 1, borderTopColor: t.hairline },
+                      isSel && { backgroundColor: t.accentSoft },
+                    ]}
                   >
-                    <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
-                      {preset.label}
+                    <View style={styles.flex}>
+                      <Text style={[styles.presetTitle, { color: t.fg }]}>
+                        {preset.label}
+                      </Text>
+                      <Text style={[styles.presetMeta, { color: t.inkMuted }]}>
+                        {dayCount} days · {cardCount} tasks
+                      </Text>
+                    </View>
+                    {isSel ? <Check size={18} color={accent} strokeWidth={2.6} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Collapsible Advanced JSON Drawer */}
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setJsonDrawerOpen((v) => !v);
+              }}
+              accessibilityRole="button"
+              style={[styles.advToggle, { borderColor: t.fg, backgroundColor: t.plane }]}
+            >
+              <Text style={[styles.advToggleText, { color: t.fg }]}>
+                ADVANCED: PASTE SCHEDULE JSON
+              </Text>
+              {jsonDrawerOpen ? (
+                <ChevronUp size={18} color={t.fg} strokeWidth={2.2} />
+              ) : (
+                <ChevronDown size={18} color={t.fg} strokeWidth={2.2} />
+              )}
+            </Pressable>
+
+            {jsonDrawerOpen ? (
+              <View style={styles.advBody}>
+                <View style={styles.topRow}>
+                  <Text style={[styles.label, { color: t.inkMuted }]}>
+                    RAW JSON (PRESERVES DATES BY DEFAULT)
+                  </Text>
+                  <Pressable
+                    onPress={() => setShowSampleBox((v) => !v)}
+                    accessibilityRole="button"
+                    style={styles.sampleToggleBtn}
+                  >
+                    <Text style={[styles.sampleToggleText, { color: t.isDark ? (isHer ? t.nowText : t.actionText) : accent }]}>
+                      {showSampleBox ? 'Hide format' : 'Sample format'}
                     </Text>
                   </Pressable>
-                ))
-              )}
-            </ScrollView>
+                </View>
 
-            <TextInput
-              value={rawText}
-              onChangeText={setRawText}
-              multiline
-              placeholder={'Paste schedule here, or tap a ready-made week above.'}
-              placeholderTextColor={t.inkSecondary}
-              textAlignVertical="top"
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={[
-                styles.textarea,
-                {
-                  color: t.inkPrimary,
-                  backgroundColor: t.bgSurface,
-                  borderColor: parsed && !parsed.ok ? t.nowFill : t.borderHairline,
-                },
-              ]}
-            />
+                {showSampleBox ? (
+                  <TextInput
+                    value={SAMPLE_TEMPLATE_TEXT}
+                    editable={false}
+                    multiline
+                    selectTextOnFocus
+                    style={[
+                      styles.sampleBox,
+                      {
+                        color: t.inkMuted,
+                        backgroundColor: t.bgSubtle,
+                        borderColor: t.hairline,
+                      },
+                    ]}
+                  />
+                ) : null}
+
+                <TextInput
+                  value={rawText}
+                  onChangeText={handlePasteChange}
+                  multiline
+                  placeholder={'Paste schedule JSON here...'}
+                  placeholderTextColor={t.inkMuted}
+                  textAlignVertical="top"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    styles.textarea,
+                    {
+                      color: t.fg,
+                      backgroundColor: t.plane,
+                      borderColor: parsed && !parsed.ok ? t.nowFill : t.fg,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
 
             {parsed && !parsed.ok ? (
-              <View style={[styles.errorBox, { backgroundColor: t.bgSurface, borderColor: t.nowFill }]}>
+              <View style={[styles.errorBox, { backgroundColor: t.plane, borderColor: t.nowFill }]}>
                 <AlertCircle size={16} color={t.nowText} />
                 <Text style={[styles.errorText, { color: t.nowText }]}>{parsed.error}</Text>
               </View>
             ) : null}
 
-            {!isHer ? (
-              <View style={[styles.toggleCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
-                <View style={styles.toggleTextCol}>
-                  <Text style={[styles.toggleTitle, { color: t.inkPrimary }]}>
-                    Start on this week's Monday
-                  </Text>
-                  <Text style={[styles.toggleSub, { color: t.inkSecondary }]}>
-                    Shifts dates to {formatShortDate(selectedWeekMondayIso)} so they show up right away.
-                  </Text>
-                </View>
-                <Switch
-                  value={mapToSelectedWeek}
-                  onValueChange={(v) => {
-                    triggerHaptic('selection');
-                    setMapToSelectedWeek(v);
-                  }}
-                  trackColor={{ false: t.borderHairline, true: accent }}
-                  thumbColor={t.onFill}
-                />
-              </View>
-            ) : null}
-
-            <View style={[styles.toggleCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+            <View style={[styles.toggleCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
               <View style={styles.toggleTextCol}>
-                <Text style={[styles.toggleTitle, { color: t.inkPrimary }]}>
+                <Text style={[styles.toggleTitle, { color: t.fg }]}>
+                  Map to viewed week
+                </Text>
+                <Text style={[styles.toggleSub, { color: t.inkMuted }]}>
+                  {mapToSelectedWeek
+                    ? `Shifting dates to week of ${formatShortDate(selectedWeekMondayIso)}.`
+                    : 'Keeping the exact dates stored inside the schedule.'}
+                </Text>
+              </View>
+              <Switch
+                value={mapToSelectedWeek}
+                onValueChange={(v) => {
+                  triggerHaptic('selection');
+                  setMapToSelectedWeek(v);
+                }}
+                trackColor={{ false: t.hairline, true: accent }}
+                thumbColor={t.onFill}
+              />
+            </View>
+
+            <View style={[styles.toggleCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
+              <View style={styles.toggleTextCol}>
+                <Text style={[styles.toggleTitle, { color: t.fg }]}>
                   Keep finished tasks
                 </Text>
-                <Text style={[styles.toggleSub, { color: t.inkSecondary }]}>
+                <Text style={[styles.toggleSub, { color: t.inkMuted }]}>
                   Already-done tasks stay safe on matching dates.
                 </Text>
               </View>
@@ -406,29 +489,29 @@ export function WeeklyImportSheet({
                   triggerHaptic('selection');
                   setKeepDone(v);
                 }}
-                trackColor={{ false: t.borderHairline, true: accent }}
+                trackColor={{ false: t.hairline, true: accent }}
                 thumbColor={t.onFill}
               />
             </View>
 
             {previewRows.length > 0 ? (
               <View style={styles.previewWrap}>
-                <Text style={[styles.label, { color: t.inkSecondary }]}>
-                  Preview · {parsed?.ok ? parsed.dayCount : 0} days ·{' '}
-                  {parsed?.ok ? parsed.cardCount : 0} cards
+                <Text style={[styles.label, { color: t.fg }]}>
+                  DESTINATION: {destDateRange?.toUpperCase()} · {parsed?.ok ? parsed.dayCount : 0} DAYS ·{' '}
+                  {parsed?.ok ? parsed.cardCount : 0} TASKS
                 </Text>
-                <View style={[styles.previewCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+                <View style={[styles.previewCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
                   {previewRows.map((row, idx) => (
                     <View
                       key={row.dateIso}
                       style={[
                         styles.previewRow,
-                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
                       ]}
                     >
-                      <Text style={[styles.previewDate, { color: t.inkPrimary }]}>{row.label}</Text>
-                      <Text style={[styles.previewMeta, { color: t.inkSecondary }]}>
-                        {row.count} {row.count === 1 ? 'card' : 'cards'} · {row.mins}m
+                      <Text style={[styles.previewDate, { color: t.fg }]}>{row.label}</Text>
+                      <Text style={[styles.previewMeta, { color: t.inkMuted }]}>
+                        {row.count} {row.count === 1 ? 'task' : 'tasks'} · {row.mins}m
                       </Text>
                     </View>
                   ))}
@@ -437,8 +520,16 @@ export function WeeklyImportSheet({
             ) : null}
           </ScrollView>
 
-          {/* Fixed keyboard-safe footer outside ScrollView */}
-          <View style={[styles.footer, { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline }]}>
+          <View
+            style={[
+              styles.footer,
+              {
+                backgroundColor: t.bg,
+                borderTopColor: t.fg,
+                paddingBottom: Math.max(insets.bottom, 12),
+              },
+            ]}
+          >
             <Pressable
               onPress={handleSave}
               disabled={!parsed?.ok}
@@ -449,14 +540,14 @@ export function WeeklyImportSheet({
                 { backgroundColor: parsed?.ok ? accent : t.bgSubtle },
               ]}
             >
-              <Check size={18} color={parsed?.ok ? t.onFill : t.inkSecondary} strokeWidth={2.4} />
+              <Check size={18} color={parsed?.ok ? t.onFill : t.inkMuted} strokeWidth={2.4} />
               <Text
                 style={[
                   styles.saveBtnText,
-                  { color: parsed?.ok ? t.onFill : t.inkSecondary },
+                  { color: parsed?.ok ? t.onFill : t.inkMuted },
                 ]}
               >
-                Import Week
+                IMPORT WEEK
               </Text>
             </Pressable>
           </View>
@@ -489,34 +580,41 @@ const styles = StyleSheet.create({
   },
   sampleToggleBtn: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 4 },
   sampleToggleText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  label: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
+  presetList: { borderWidth: 1.5, overflow: 'hidden' },
+  presetCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 54,
+    gap: 10,
+  },
+  presetTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
+  presetMeta: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1, fontVariant: ['tabular-nums'] },
+  advToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    minHeight: 48,
+    borderWidth: 1.5,
+  },
+  advToggleText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
+  advBody: { gap: 8 },
   sampleBox: {
-    borderRadius: RADIUS.card,
+    borderRadius: RADIUS.none,
     borderWidth: 1,
     padding: 10,
     fontFamily: FONTS.mono,
     fontSize: 11,
     lineHeight: 16,
   },
-  presetRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingBottom: 2,
-  },
-  label: { fontFamily: FONTS.semibold, fontSize: 12 },
-  samplePill: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sampleText: { fontFamily: FONTS.medium, fontSize: 12 },
   textarea: {
-    minHeight: 180,
-    maxHeight: 240,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 150,
+    maxHeight: 220,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     padding: 12,
     fontFamily: FONTS.mono,
     fontSize: 12,
@@ -527,8 +625,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
   errorText: { flex: 1, fontFamily: FONTS.medium, fontSize: 12, lineHeight: 17 },
   toggleCard: {
@@ -537,16 +635,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     padding: 14,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
   toggleTextCol: { flex: 1, gap: 2 },
-  toggleTitle: { fontFamily: FONTS.medium, fontSize: 14 },
+  toggleTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
   toggleSub: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16 },
   previewWrap: { gap: 8 },
   previewCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
   previewRow: {
@@ -560,16 +658,16 @@ const styles = StyleSheet.create({
   previewMeta: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
   footer: {
     paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 12,
-    borderTopWidth: 1,
+    paddingTop: 12,
+    borderTopWidth: 2,
   },
   saveBtn: {
-    minHeight: 48,
-    borderRadius: RADIUS.card,
+    minHeight: 50,
+    borderRadius: RADIUS.none,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  saveBtnText: { fontFamily: FONTS.condensed, fontSize: 19, letterSpacing: 0.9 },
 });

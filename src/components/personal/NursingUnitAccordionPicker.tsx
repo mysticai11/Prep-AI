@@ -43,6 +43,12 @@ export function NursingUnitAccordionPicker({
   const [expandedUnits, setExpandedUnits] = useState<Record<string, boolean>>({});
   const q = searchQuery.trim().toLowerCase();
 
+  const allUnitKeys = useMemo(
+    () => catalog.flatMap((c) => c.units.map((u) => u.unitKey)),
+    [catalog],
+  );
+  const allExpanded = allUnitKeys.length > 0 && allUnitKeys.every((k) => Boolean(expandedUnits[k]));
+
   const filteredCourses = useMemo(() => {
     return catalog
       .map((course) => {
@@ -78,6 +84,28 @@ export function NursingUnitAccordionPicker({
 
   return (
     <View style={styles.root}>
+      {allUnitKeys.length > 1 && q.length === 0 ? (
+        <View style={styles.toolbarRow}>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              if (allExpanded) {
+                setExpandedUnits({});
+              } else {
+                const next: Record<string, boolean> = {};
+                for (const k of allUnitKeys) next[k] = true;
+                setExpandedUnits(next);
+              }
+            }}
+            accessibilityRole="button"
+            style={[styles.expandAllBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
+          >
+            <Text style={[styles.expandAllText, { color: t.fg }]}>
+              {allExpanded ? 'COLLAPSE ALL UNITS' : 'EXPAND ALL UNITS'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
       {filteredCourses.map((course) => (
         <View key={course.courseCode} style={[styles.courseBox, { borderColor: t.fg, backgroundColor: t.bg }]}>
           <View style={[styles.courseHead, { backgroundColor: t.plane, borderBottomColor: t.fg }]}>
@@ -98,6 +126,7 @@ export function NursingUnitAccordionPicker({
             const selectedInUnit = unit.items.filter((it) => selectedIds[it.id]).length;
             const unitAllSelected =
               targetIds.length > 0 && targetIds.every((id) => Boolean(selectedIds[id]));
+            const unitPartialSelected = selectedInUnit > 0 && !unitAllSelected;
             const unitDone = unit.items.filter((it) => doneById.get(it.id)).length;
 
             return (
@@ -109,7 +138,7 @@ export function NursingUnitAccordionPicker({
                   style={[
                     styles.unitBar,
                     {
-                      backgroundColor: t.wash,
+                      backgroundColor: unitPartialSelected ? t.accentSoft : t.wash,
                       borderBottomColor: isExpanded ? t.hairline : 'transparent',
                       borderBottomWidth: isExpanded ? 1 : 0,
                     },
@@ -122,7 +151,9 @@ export function NursingUnitAccordionPicker({
                         onToggleUnit(targetIds, !unitAllSelected);
                       }}
                       accessibilityRole="checkbox"
-                      accessibilityState={{ checked: unitAllSelected }}
+                      accessibilityState={{
+                        checked: unitAllSelected ? true : unitPartialSelected ? 'mixed' : false,
+                      }}
                       accessibilityLabel={`Select unit ${unit.unitNumber} ${unit.unitTitle}`}
                       style={styles.unitCheckTap}
                     >
@@ -130,13 +161,24 @@ export function NursingUnitAccordionPicker({
                         style={[
                           styles.checkbox,
                           {
-                            borderColor: unitAllSelected ? accentFill : t.controlOutline,
+                            borderColor:
+                              unitAllSelected || unitPartialSelected
+                                ? accentFill
+                                : t.controlOutline,
                             backgroundColor: unitAllSelected ? accentFill : 'transparent',
                           },
                         ]}
                       >
                         {unitAllSelected ? (
                           <Check size={13} color={t.onFill} strokeWidth={2.8} />
+                        ) : unitPartialSelected ? (
+                          <View
+                            style={{
+                              width: 10,
+                              height: 2.5,
+                              backgroundColor: accentFill,
+                            }}
+                          />
                         ) : null}
                       </View>
                     </Pressable>
@@ -292,6 +334,15 @@ export function NursingUnitAccordionPicker({
 
 const styles = StyleSheet.create({
   root: { gap: 12 },
+  toolbarRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+  expandAllBtn: {
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandAllText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
   flex: { flex: 1 },
   emptyBox: { borderWidth: 1, padding: 14 },
   emptyText: { fontFamily: FONTS.medium, fontSize: 13 },
@@ -342,17 +393,17 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 46,
+    minHeight: 48,
   },
   checkbox: {
-    width: 20,
-    height: 20,
+    width: 22,
+    height: 22,
     borderWidth: 1.5,
-    borderRadius: 2,
+    borderRadius: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  itemTitle: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 19 },
+  itemTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' },
   itemMeta: { fontFamily: FONTS.semibold, fontSize: 10, letterSpacing: 0.4 },
   customTag: { borderWidth: 1, paddingHorizontal: 5, paddingVertical: 1 },

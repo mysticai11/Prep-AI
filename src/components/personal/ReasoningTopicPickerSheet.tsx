@@ -10,8 +10,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Search, X } from 'lucide-react-native';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
   CURATED_REASONING_TOPICS,
@@ -37,6 +38,7 @@ export function ReasoningTopicPickerSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
 
   const doneMap = useMemo(() => {
@@ -67,16 +69,16 @@ export function ReasoningTopicPickerSheet({
         onClose();
       }}
     >
-      <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-        <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
-          <View>
-            <Text style={[styles.title, { color: t.inkPrimary }]}>Reasoning topic</Text>
-            <Text style={[styles.headerSub, { color: t.inkSecondary }]}>
-              {doneMap.size} of {CURATED_REASONING_TOPICS.length} done
+        <View style={[styles.header, { borderBottomColor: t.fg }]}>
+          <View style={styles.flex}>
+            <Text style={[styles.title, { color: t.fg }]}>REASONING TOPIC</Text>
+            <Text style={[styles.headerSub, { color: t.inkMuted }]}>
+              {doneMap.size} / {CURATED_REASONING_TOPICS.length} TOPICS DONE
             </Text>
           </View>
           <Pressable
@@ -85,35 +87,72 @@ export function ReasoningTopicPickerSheet({
               onClose();
             }}
             accessibilityRole="button"
+            accessibilityLabel="Close Reasoning topic picker"
             style={styles.closeBtn}
           >
-            <X size={20} color={t.inkSecondary} strokeWidth={2} />
+            <X size={22} color={t.fg} strokeWidth={2.2} />
           </Pressable>
         </View>
+        <MangaHalftoneBand color={t.actionFill} height={8} rows={2} opacity={0.18} />
 
         <View style={styles.searchWrap}>
-          <View style={[styles.searchBox, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
-            <Search size={16} color={t.inkSecondary} />
+          <View style={[styles.searchBox, { backgroundColor: t.plane, borderColor: t.fg }]}>
+            <Search size={16} color={t.inkMuted} strokeWidth={2} />
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search topic"
-              placeholderTextColor={t.inkSecondary}
-              style={[styles.searchInput, { color: t.inkPrimary }]}
+              placeholder="Search or type a topic..."
+              placeholderTextColor={t.inkMuted}
+              returnKeyType="search"
+              style={[styles.searchInput, { color: t.fg }]}
             />
             {query ? (
-              <Pressable onPress={() => setQuery('')} accessibilityRole="button">
-                <X size={16} color={t.inkSecondary} />
+              <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
+                <X size={16} color={t.fg} strokeWidth={2} />
               </Pressable>
             ) : null}
           </View>
         </View>
 
-        <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          {groups.length === 0 && query.trim() ? (
+            <View style={[styles.emptyCard, { borderColor: t.fg, backgroundColor: t.plane }]}>
+              <Text style={[styles.emptyTitle, { color: t.fg }]}>
+                NO LISTED MATCH
+              </Text>
+              <Text style={[styles.emptySub, { color: t.inkMuted }]}>
+                Use your search text as a custom Reasoning topic.
+              </Text>
+              <Pressable
+                onPress={() => {
+                  const clean = query.trim();
+                  const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+                  triggerHaptic('selection');
+                  onSelect({ id: `rs_custom_${slug || Date.now()}`, title: clean });
+                  setQuery('');
+                  onClose();
+                }}
+                accessibilityRole="button"
+                style={[styles.useCustomBtn, { backgroundColor: t.actionFill }]}
+              >
+                <Text style={[styles.useCustomText, { color: t.onFill }]}>
+                  USE &ldquo;{query.trim().toUpperCase()}&rdquo;
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           {groups.map((grp) => (
             <View key={grp.key} style={styles.groupWrap}>
-              <Text style={[styles.groupLabel, { color: t.inkSecondary }]}>{grp.label}</Text>
-              <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <Text style={[styles.groupLabel, { color: t.inkMuted }]}>{grp.label.toUpperCase()}</Text>
+              <View style={[styles.paperCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
                 {grp.items.map((item, idx) => {
                   const isActive = activeTopicId === item.id;
                   const done = doneMap.get(item.id);
@@ -129,31 +168,35 @@ export function ReasoningTopicPickerSheet({
                       accessibilityRole="button"
                       style={[
                         styles.row,
-                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
-                        isActive && { backgroundColor: t.accentSoft },
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                        isActive && {
+                          backgroundColor: t.accentSoft,
+                          borderLeftWidth: 4,
+                          borderLeftColor: t.actionFill,
+                        },
                       ]}
                     >
                       <Text
                         style={[
                           styles.rowTitle,
-                          { color: isActive ? t.actionText : t.inkPrimary },
+                          { color: isActive ? t.actionText : t.fg },
                         ]}
                       >
                         {item.title}
                       </Text>
                       {item.tag ? (
-                        <View style={[styles.tagPill, { backgroundColor: t.bgSubtle }]}>
-                          <Text style={[styles.tagText, { color: t.inkSecondary }]}>
-                            {item.tag}
+                        <View style={[styles.tagPill, { borderColor: t.hairline }]}>
+                          <Text style={[styles.tagText, { color: t.inkMuted }]}>
+                            {item.tag.toUpperCase()}
                           </Text>
                         </View>
                       ) : null}
                       {done ? (
                         <View style={styles.doneMeta}>
-                          <Text style={[styles.doneText, { color: t.inkSecondary }]}>
-                            Done · {done.classesDone} {done.classesDone === 1 ? 'class' : 'classes'}
+                          <Text style={[styles.doneText, { color: t.inkMuted }]}>
+                            {done.classesDone}C
                           </Text>
-                          <Check size={14} color={t.success} strokeWidth={2.4} />
+                          <Check size={14} color={t.success} strokeWidth={2.6} />
                         </View>
                       ) : null}
                     </Pressable>
@@ -177,37 +220,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    minHeight: 56,
-    borderBottomWidth: 1,
+    minHeight: 58,
+    paddingVertical: 10,
+    borderBottomWidth: 2,
+    gap: 8,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
-  headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
-  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, lineHeight: 32, letterSpacing: 0.6 },
+  headerSub: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
+  closeBtn: { width: GRID.touchMin, minHeight: GRID.touchMin, alignItems: 'center', justifyContent: 'center' },
   searchWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 4 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 44,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
-  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 14 },
-  content: { padding: GRID.outerMargin, gap: 16, paddingBottom: 32 },
+  searchInput: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
+  content: { padding: GRID.outerMargin, gap: 16 },
+  emptyCard: { borderWidth: 1.5, padding: 16, gap: 8 },
+  emptyTitle: { fontFamily: FONTS.condensed, fontSize: 20, letterSpacing: 0.6 },
+  emptySub: { fontFamily: FONTS.regular, fontSize: 13 },
+  useCustomBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  useCustomText: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 0.8 },
   groupWrap: { gap: 8 },
-  groupLabel: { fontFamily: FONTS.semibold, fontSize: 12 },
-  paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
+  groupLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.8 },
+  paperCard: { borderRadius: RADIUS.none, borderWidth: 1.5, overflow: 'hidden' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
-    minHeight: 50,
+    minHeight: 52,
     gap: 8,
   },
-  rowTitle: { flex: 1, fontFamily: FONTS.medium, fontSize: 15 },
-  tagPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
-  tagText: { fontFamily: FONTS.medium, fontSize: 11 },
+  rowTitle: { flex: 1, fontFamily: FONTS.semibold, fontSize: 15 },
+  tagPill: { borderWidth: 1, paddingHorizontal: 6, paddingVertical: 1, borderRadius: RADIUS.none },
+  tagText: { fontFamily: FONTS.bold, fontSize: 9, letterSpacing: 0.5 },
   doneMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  doneText: { fontFamily: FONTS.regular, fontSize: 11, fontVariant: ['tabular-nums'] },
+  doneText: { fontFamily: FONTS.bold, fontSize: 11, fontVariant: ['tabular-nums'] },
 });

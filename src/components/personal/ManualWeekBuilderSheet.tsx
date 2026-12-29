@@ -98,7 +98,6 @@ export function ManualWeekBuilderSheet({
   onSaved?: (summary: { dayCount: number; cardCount: number }) => void;
   onOpenPresets?: () => void;
 }) {
-  void onOpenPresets;
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
@@ -321,18 +320,30 @@ export function ManualWeekBuilderSheet({
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: t.fg }]}>
             <View style={styles.flex}>
-              <Text style={[styles.title, { color: t.fg }]}>EDIT WEEK</Text>
+              <Text style={[styles.title, { color: t.fg }]}>BUILD WEEK</Text>
               <Text style={[styles.sub, { color: t.inkMuted }]}>
-                Tap a day, then tap topics to add
+                Tap a day, then add topics or pick a preset
               </Text>
             </View>
+            {onOpenPresets ? (
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('selection');
+                  onOpenPresets();
+                }}
+                accessibilityRole="button"
+                style={[styles.presetsBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
+              >
+                <Text style={[styles.presetsBtnText, { color: t.fg }]}>PRESETS</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleRequestClose}
               accessibilityRole="button"
-              accessibilityLabel="Close edit week"
+              accessibilityLabel="Close build week"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.fg} strokeWidth={2.2} />
+              <X size={22} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
           <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
@@ -342,7 +353,7 @@ export function ManualWeekBuilderSheet({
             <View
               style={[
                 styles.stripCard,
-                { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                { backgroundColor: t.plane, borderColor: t.fg },
               ]}
             >
               {weekDates.map((dateIso, idx) => {
@@ -359,20 +370,20 @@ export function ManualWeekBuilderSheet({
                     accessibilityState={{ selected: sel }}
                     style={[
                       styles.dayPill,
+                      idx > 0 && { borderLeftWidth: 1, borderLeftColor: t.hairline },
                       {
-                        backgroundColor: sel ? accent : 'transparent',
-                        borderColor: sel ? accent : 'transparent',
+                        backgroundColor: sel ? accent : t.bg,
                       },
                     ]}
                   >
-                    <Text style={[styles.dayLetter, { color: sel ? t.onFill : t.inkSecondary }]}>
+                    <Text style={[styles.dayLetter, { color: sel ? t.onFill : t.inkMuted }]}>
                       {DAY_LETTERS[idx]}
                     </Text>
-                    <Text style={[styles.dayNum, { color: sel ? t.onFill : t.inkPrimary }]}>
+                    <Text style={[styles.dayNum, { color: sel ? t.onFill : t.fg }]}>
                       {Number(dateIso.slice(8, 10))}
                     </Text>
-                    <Text style={[styles.dayCount, { color: sel ? t.onFill : t.inkSecondary }]}>
-                      {count}
+                    <Text style={[styles.dayCount, { color: sel ? t.onFill : count > 0 ? t.fg : t.inkMuted }]}>
+                      {count > 0 ? count : '—'}
                     </Text>
                   </Pressable>
                 );
@@ -819,109 +830,116 @@ const styles = StyleSheet.create({
     paddingHorizontal: GRID.outerMargin,
     minHeight: 58,
     borderBottomWidth: 2,
+    gap: 8,
   },
   title: { fontFamily: FONTS.condensed, fontSize: 28, letterSpacing: 0.5 },
   sub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
-  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  presetsBtn: {
+    minHeight: 38,
+    paddingHorizontal: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetsBtnText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
+  closeBtn: { width: GRID.touchMin, minHeight: GRID.touchMin, alignItems: 'center', justifyContent: 'center' },
   stripWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 6 },
   stripCard: {
     flexDirection: 'row',
-    padding: 4,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
-    gap: 4,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
+    overflow: 'hidden',
   },
   dayPill: {
     flex: 1,
-    minHeight: 56,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
+    minHeight: 58,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 1,
   },
-  dayLetter: { fontFamily: FONTS.medium, fontSize: 10 },
-  dayNum: { fontFamily: FONTS.semibold, fontSize: 14, fontVariant: ['tabular-nums'] },
-  dayCount: { fontFamily: FONTS.regular, fontSize: 10, fontVariant: ['tabular-nums'] },
+  dayLetter: { fontFamily: FONTS.bold, fontSize: 10 },
+  dayNum: { fontFamily: FONTS.condensed, fontSize: 18, fontVariant: ['tabular-nums'] },
+  dayCount: { fontFamily: FONTS.bold, fontSize: 10, fontVariant: ['tabular-nums'] },
   content: { paddingHorizontal: GRID.outerMargin, paddingTop: 8, paddingBottom: 24, gap: 16 },
   sectionBlock: { gap: 8 },
-  sectionLabel: { fontFamily: FONTS.semibold, fontSize: 12, fontVariant: ['tabular-nums'] },
-  paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
+  sectionLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
+  paperCard: { borderRadius: RADIUS.none, borderWidth: 1.5, overflow: 'hidden' },
   emptyHint: { fontFamily: FONTS.regular, fontSize: 13, padding: 14 },
   stagedRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 48,
+    minHeight: 50,
     gap: 8,
   },
   stagedText: { flex: 1, gap: 2 },
-  stagedTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
-  stagedMeta: { fontFamily: FONTS.regular, fontSize: 11 },
+  stagedTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
+  stagedMeta: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.4 },
   durPill: {
-    minHeight: 32,
+    minHeight: 38,
     paddingHorizontal: 10,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  durText: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
-  doneIconWrap: { width: 32, alignItems: 'center', justifyContent: 'center' },
-  removeBtn: { width: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
-  quickChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  durText: { fontFamily: FONTS.bold, fontSize: 12, fontVariant: ['tabular-nums'] },
+  doneIconWrap: { width: 40, alignItems: 'center', justifyContent: 'center' },
+  removeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  quickChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 34,
+    minHeight: 38,
     paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    borderWidth: 1.5,
   },
-  quickChipText: { fontFamily: FONTS.medium, fontSize: 12 },
+  quickChipText: { fontFamily: FONTS.semibold, fontSize: 12 },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   filterPill: {
-    minHeight: 32,
+    minHeight: 38,
     paddingHorizontal: 11,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: RADIUS.control,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterText: { fontFamily: FONTS.medium, fontSize: 12 },
+  filterText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.3 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 42,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
-  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 14 },
+  searchInput: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
   topicRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 52,
+    minHeight: 54,
     gap: 8,
   },
   topicText: { flex: 1, gap: 2 },
-  topicTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
+  topicTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
   topicMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   topicMeta: { fontFamily: FONTS.regular, fontSize: 11 },
-  stakeBadge: { borderRadius: RADIUS.pill, paddingHorizontal: 7, paddingVertical: 1 },
-  stakeBadgeText: { fontFamily: FONTS.semibold, fontSize: 10 },
-  countBadge: { borderRadius: RADIUS.pill, paddingHorizontal: 7, paddingVertical: 2 },
-  countBadgeText: { fontFamily: FONTS.semibold, fontSize: 11, fontVariant: ['tabular-nums'] },
+  stakeBadge: { borderRadius: RADIUS.none, paddingHorizontal: 6, paddingVertical: 1 },
+  stakeBadgeText: { fontFamily: FONTS.bold, fontSize: 10 },
+  countBadge: { borderRadius: RADIUS.none, paddingHorizontal: 7, paddingVertical: 2 },
+  countBadgeText: { fontFamily: FONTS.bold, fontSize: 11, fontVariant: ['tabular-nums'] },
   addTopicBtn: {
-    width: 36,
-    minHeight: 36,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
+    width: 44,
+    minHeight: 44,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -931,16 +949,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 12,
-    borderTopWidth: 1,
+    borderTopWidth: 2,
     gap: 12,
   },
-  footerMeta: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  footerMeta: { fontFamily: FONTS.bold, fontSize: 12, fontVariant: ['tabular-nums'] },
   saveBtn: {
-    minHeight: 44,
-    paddingHorizontal: 20,
-    borderRadius: RADIUS.card,
+    minHeight: 48,
+    paddingHorizontal: 22,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  saveBtnText: { fontFamily: FONTS.condensed, fontSize: 19, letterSpacing: 0.9 },
 });
