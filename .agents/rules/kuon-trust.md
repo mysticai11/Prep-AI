@@ -44,3 +44,8 @@ trigger: always_on
 - Never hardcode `todayIso` as an uneditable plan start date, and never force binary `PENDING`/`DONE` on multi-concept tasks; always support editable start dates and partial completion ("Finished part" → carry remaining forward).
 - Whenever adding a new `SwissThemeMode` in `src/theme/tokens.ts`, update `getThemePref()` in `src/db/repository.ts` and add the palette (plus any tint/wash surface) to `src/__tests__/wcagContrast.test.ts` so the theme persists across restarts and stays WCAG AA compliant.
 - Gate Her Mode personalized layers (`SAKURA` default, greeting, note envelope, blossom hanko stamps, Travel Home card) strictly behind `isHer === true`, keep `displayName` editable with graceful blank fallback, and reset `SAKURA` back to `SYSTEM` when switching to His Mode.
+- Backup restore (`executeAtomicRestore`) clears one-time curriculum sync flags in `app_prefs` and re-runs idempotent curriculum sync + store hydration so restoring older backups never leaves checkboxes dead.
+- Summary syllabi (`sem3CleanChapters.ts`) map 1:1 via `(courseCode, incUnitNumber)` validated by unit tests against the verbatim official curriculum (`incBscNursingCurriculum.ts`).
+- Every external `DONE` `study_blocks` write persists its `blockId` for paired deletion on undo/move/clear/overwrite and passes the target `dateIso` (never `Date.now()` for other dates).
+- Searchable multi-select pickers always resolve `selectedIds` against the full unfiltered catalog and reset workspace-scoped draft state on profile switch.
+- `wcagContrast.test.ts` asserts `onSuccess` on `success` and dark-surface accents (`actionText`/`nowText` on `bgSurface`), and all sheets/modals/floating toasts apply `useSafeAreaInsets().bottom`.
