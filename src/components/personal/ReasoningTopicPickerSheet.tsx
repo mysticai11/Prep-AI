@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -57,8 +59,19 @@ export function ReasoningTopicPickerSheet({
   }, [query]);
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      onRequestClose={() => {
+        setQuery('');
+        onClose();
+      }}
+    >
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
         <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
           <View>
             <Text style={[styles.title, { color: t.inkPrimary }]}>Reasoning topic</Text>
@@ -66,7 +79,14 @@ export function ReasoningTopicPickerSheet({
               {doneMap.size} of {CURATED_REASONING_TOPICS.length} done
             </Text>
           </View>
-          <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
+          <Pressable
+            onPress={() => {
+              setQuery('');
+              onClose();
+            }}
+            accessibilityRole="button"
+            style={styles.closeBtn}
+          >
             <X size={20} color={t.inkSecondary} strokeWidth={2} />
           </Pressable>
         </View>
@@ -143,6 +163,7 @@ export function ReasoningTopicPickerSheet({
             </View>
           ))}
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );

@@ -59,9 +59,15 @@ export function ManualDayBuilderSheet({
   const [customMins, setCustomMins] = useState<number>(45);
   const [customNote, setCustomNote] = useState('');
 
-  // Keep default custom subject aligned with the active profile whenever opened or switched.
+  // Keep default custom subject aligned & clear stale drafts when closed/switched.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      setQuery('');
+      setSelectedIds({});
+      setCustomTitle('');
+      setCustomNote('');
+      return;
+    }
     setCustomSubject((prev) => {
       const allowed: readonly string[] = isHer ? HER_SUBJECTS : HIS_SUBJECTS;
       return allowed.includes(prev) ? prev : isHer ? 'AHN-I' : 'GA & J&K UT';

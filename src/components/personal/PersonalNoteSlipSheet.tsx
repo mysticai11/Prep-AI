@@ -41,16 +41,23 @@ export function PersonalNoteSlipSheet({
   const t = useTokens();
   const [noteIdx, setNoteIdx] = useState<number>(() => getDailyNoteIndex(todayIso));
   const [favorites, setFavorites] = useState<Set<number>>(() => loadFavorites());
+  const [favsOnly, setFavsOnly] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setNoteIdx(getDailyNoteIndex(todayIso));
       setFavorites(loadFavorites());
+      setFavsOnly(false);
     }
   }, [visible, todayIso]);
 
-  const total = Math.max(1, HER_PERSONAL_NOTES.length);
-  const safeIdx = ((noteIdx % total) + total) % total;
+  const favList = Array.from(favorites).sort((a, b) => a - b);
+  const displayIndices = favsOnly && favList.length > 0
+    ? favList
+    : Array.from({ length: Math.max(1, HER_PERSONAL_NOTES.length) }, (_, i) => i);
+  const total = displayIndices.length;
+  const safePos = ((noteIdx % total) + total) % total;
+  const safeIdx = displayIndices[safePos] ?? 0;
   const currentNote = HER_PERSONAL_NOTES[safeIdx] ?? '';
   const isFav = favorites.has(safeIdx);
   const roseColor = t.isDark ? t.nowText : t.nowFill;
@@ -105,10 +112,24 @@ export function PersonalNoteSlipSheet({
             <View style={styles.noteArea}>
               <Text style={[styles.noteText, { color: t.inkPrimary }]}>{currentNote}</Text>
               <View style={styles.stampRow}>
-                <Text style={[styles.noteCount, { color: t.inkSecondary }]}>
-                  {safeIdx + 1} / {total}
-                  {isFav ? ' · Saved' : ''}
-                </Text>
+                <Pressable
+                  onPress={() => {
+                    if (favList.length === 0) return;
+                    triggerHaptic('selection');
+                    setFavsOnly((v) => !v);
+                    setNoteIdx(0);
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.noteCount, { color: favsOnly ? roseColor : t.inkSecondary }]}>
+                    {safePos + 1} / {total}
+                    {favList.length > 0
+                      ? favsOnly
+                        ? ' · Saved only (tap for all)'
+                        : ` · ${favList.length} saved`
+                      : ''}
+                  </Text>
+                </Pressable>
                 <MangaHankoStamp size={26} color={roseColor} accessibilityLabel="Rose seal" />
               </View>
             </View>

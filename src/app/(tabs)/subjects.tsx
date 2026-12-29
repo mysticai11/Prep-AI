@@ -4,10 +4,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CalendarPlus } from 'lucide-react-native';
+import { CalendarPlus, Search, X } from 'lucide-react-native';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
@@ -80,6 +81,7 @@ export default function SyllabusScreen() {
   const [hisExamFilter, setHisExamFilter] = useState<'ALL' | 'LEFT' | TriExamId>('ALL');
   const [herCourseTab, setHerCourseTab] = useState<string>('ALL');
   const [herFilter, setHerFilter] = useState<'ALL' | 'UNIV' | 'INTERNAL' | 'LEFT'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
 
   const [planVisible, setPlanVisible] = useState(false);
@@ -157,8 +159,12 @@ export default function SyllabusScreen() {
             totalPoints += items.length;
             totalDone += unitDone;
 
-            const visibleItems =
-              herFilter === 'LEFT' ? items.filter((i) => !i.done) : items;
+            const q = searchQuery.trim().toLowerCase();
+            const visibleItems = items.filter((i) => {
+              if (herFilter === 'LEFT' && i.done) return false;
+              if (q && !i.text.toLowerCase().includes(q) && !unit.title.toLowerCase().includes(q)) return false;
+              return true;
+            });
             return {
               unitNumber: unit.unitNumber,
               title: unit.title,
@@ -232,9 +238,18 @@ export default function SyllabusScreen() {
       .map((sub) => {
         const subAll = TRI_EXAM_TOPICS.filter((tp) => tp.subject === sub);
         const subDone = subAll.filter((tp) => doneById.get(tp.id)).length;
+        const q = searchQuery.trim().toLowerCase();
         const filtered = subAll.filter((tp) => {
-          if (hisExamFilter === 'LEFT') return !doneById.get(tp.id);
-          if (hisExamFilter !== 'ALL' && !tp.exams.includes(hisExamFilter)) return false;
+          if (hisExamFilter === 'LEFT' && doneById.get(tp.id)) return false;
+          if (hisExamFilter !== 'ALL' && hisExamFilter !== 'LEFT' && !tp.exams.includes(hisExamFilter)) return false;
+          if (
+            q &&
+            !tp.title.toLowerCase().includes(q) &&
+            !tp.moduleLabel.toLowerCase().includes(q) &&
+            !tp.beyondSyllabusNote.toLowerCase().includes(q)
+          ) {
+            return false;
+          }
           return true;
         });
 
@@ -250,10 +265,11 @@ export default function SyllabusScreen() {
 
         const modules = moduleOrder.map((mLabel) => {
           const topics = byModule.get(mLabel)!;
+          const allInMod = subAll.filter((tp) => tp.moduleLabel === mLabel);
           return {
             label: mLabel,
-            done: topics.filter((tp) => doneById.get(tp.id)).length,
-            total: topics.length,
+            done: allInMod.filter((tp) => doneById.get(tp.id)).length,
+            total: allInMod.length,
             topics,
           };
         });
@@ -419,10 +435,44 @@ export default function SyllabusScreen() {
                 );
               })}
         </ScrollView>
+        <View style={[styles.searchRow, { borderColor: t.fg, backgroundColor: t.bg }]}>
+          <Search size={15} color={t.inkMuted} strokeWidth={2} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder={isHer ? 'Search units or topics...' : 'Search chapters or subtopics...'}
+            placeholderTextColor={t.inkMuted}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: t.fg }]}
+          />
+          {searchQuery ? (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              accessibilityRole="button"
+              accessibilityLabel="Clear syllabus search"
+              style={styles.clearSearchBtn}
+            >
+              <X size={15} color={t.inkMuted} strokeWidth={2} />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       {/* ONE-PAGE CONTINUOUS PRINTED PAPER SYLLABUS */}
       <ScrollView style={styles.flex} contentContainerStyle={styles.pageContent}>
+        {(isHer && herData && herData.courses.length === 0) ||
+        (!isHer && hisData && hisData.subjects.length === 0) ? (
+          <View style={[styles.emptyBox, { borderColor: t.fg, backgroundColor: t.plane }]}>
+            <Text style={[styles.emptyTitle, { color: t.fg }]}>
+              {searchQuery ? 'NO MATCHES' : 'ALL CAUGHT UP'}
+            </Text>
+            <Text style={[styles.emptySub, { color: t.inkMuted }]}>
+              {searchQuery
+                ? 'Try a shorter keyword or clear your search filter.'
+                : 'Every topic in this view is already checked off.'}
+            </Text>
+          </View>
+        ) : null}
         {isHer && herData
           ? herData.courses.map((course) => (
               <View key={course.courseCode} style={[styles.coursePanel, { borderColor: t.fg }]}>
@@ -528,7 +578,7 @@ export default function SyllabusScreen() {
                     <Text style={[styles.courseMeta, { color: t.inkMuted }]}>
                       {sub.canPlan
                         ? 'SELF-STUDY · TAP + PLAN TO SCHEDULE'
-                        : 'LECTURE TRACK (HIDDEN FROM TODAY/PLAN SUBTOPICS)'}
+                        : 'TRACKED BY DAILY CLASS LOG'}
                     </Text>
                   </View>
                   <Text style={[styles.courseNum, { color: accentText }]}>
@@ -626,14 +676,19 @@ export default function SyllabusScreen() {
                               {tp.beyondSyllabusNote}
                             </Text>
                           </View>
-                          {sub.canPlan && !done ? (
+                          {sub.canPlan ? (
                             <Pressable
-                              onPress={() => openPlanFor([tp.id], `PLAN: ${tp.title}`)}
+                              onPress={() =>
+                                openPlanFor(
+                                  [tp.id],
+                                  done ? `REVISE: ${tp.title}` : `PLAN: ${tp.title}`,
+                                )
+                              }
                               accessibilityRole="button"
                               style={[styles.planUnitBtn, { borderColor: t.hairline }]}
                             >
                               <Text style={[styles.planUnitText, { color: accentText }]}>
-                                + PLAN
+                                {done ? '+ REV' : '+ PLAN'}
                               </Text>
                             </Pressable>
                           ) : null}
@@ -697,14 +752,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 12,
   },
   makePlanText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
   tabStripWrap: { borderBottomWidth: 1, paddingVertical: 8, gap: 6 },
   tabStrip: { paddingHorizontal: GRID.outerMargin, gap: 6 },
   tabBox: {
-    minHeight: 34,
+    minHeight: 40,
     paddingHorizontal: 12,
     borderWidth: 1.5,
     alignItems: 'center',
@@ -713,13 +768,27 @@ const styles = StyleSheet.create({
   tabBoxText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
   filterStrip: { paddingHorizontal: GRID.outerMargin, gap: 6 },
   miniFilter: {
-    minHeight: 28,
-    paddingHorizontal: 9,
+    minHeight: 36,
+    paddingHorizontal: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   miniFilterText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: GRID.outerMargin,
+    borderWidth: 1.5,
+    paddingHorizontal: 10,
+    minHeight: 44,
+  },
+  searchInput: { flex: 1, fontFamily: FONTS.medium, fontSize: 14, paddingVertical: 6 },
+  clearSearchBtn: { width: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  emptyBox: { borderWidth: 1.5, padding: 18, gap: 4 },
+  emptyTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.5 },
+  emptySub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
   pageContent: {
     padding: GRID.outerMargin,
     gap: 18,
@@ -756,8 +825,8 @@ const styles = StyleSheet.create({
   unitTitle: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.4 },
   unitMeta: { fontFamily: FONTS.semibold, fontSize: 10, letterSpacing: 0.4, marginTop: 1, fontVariant: ['tabular-nums'] },
   planUnitBtn: {
-    minHeight: 28,
-    paddingHorizontal: 8,
+    minHeight: 36,
+    paddingHorizontal: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

@@ -909,7 +909,7 @@ export default function PlanScreen() {
                 <X size={20} color={t.inkSecondary} />
               </Pressable>
             </View>
-            <View style={styles.copyGrid}>
+            <ScrollView style={{ maxHeight: 280 }} contentContainerStyle={styles.copyGrid}>
               {weekDays
                 .filter((d) => d.dateIso !== selectedDateIso)
                 .map((d) => {
@@ -940,7 +940,7 @@ export default function PlanScreen() {
                     </Pressable>
                   );
                 })}
-            </View>
+            </ScrollView>
             <Pressable
               onPress={handleConfirmCopy}
               disabled={!Object.values(copyTargets).some(Boolean)}
@@ -996,7 +996,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 36,
+    minHeight: 42,
     paddingHorizontal: 11,
     borderRadius: 0,
     borderWidth: 1.5,
@@ -1015,8 +1015,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   navArrow: {
-    width: 40,
-    minHeight: 40,
+    width: 44,
+    minHeight: 44,
     borderRadius: 0,
     borderWidth: 1.5,
     alignItems: 'center',
@@ -1106,8 +1106,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   spreadTestBtn: {
-    minHeight: 32,
-    paddingHorizontal: 9,
+    minHeight: 40,
+    paddingHorizontal: 10,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

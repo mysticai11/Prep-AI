@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -639,7 +641,7 @@ export default function TodayScreen() {
                   { backgroundColor: t.accentSoft, borderColor: t.borderHairline },
                 ]}
               >
-                <Text style={[styles.countdownText, { color: t.inkPrimary }]} numberOfLines={1}>
+                <Text style={[styles.countdownText, { color: t.inkPrimary }]}>
                   {nextMilestone.title} ·{' '}
                   {nextMilestone.daysLeft > 0
                     ? `${nextMilestone.daysLeft}d left`
@@ -1051,6 +1053,10 @@ export default function TodayScreen() {
         animationType="fade"
         onRequestClose={() => setMathsEditVisible(false)}
       >
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
         <Pressable
           style={[styles.modalBackdrop, { backgroundColor: t.scrim }]}
           onPress={() => setMathsEditVisible(false)}
@@ -1095,11 +1101,13 @@ export default function TodayScreen() {
               <Pressable
                 onPress={() => {
                   const n = parseInt(mathsClassDraft, 10);
-                  if (!Number.isNaN(n)) {
-                    setMathsHeroClassNumber(n);
-                    triggerHaptic('selection');
-                    showToastWithUndo(`Maths Hero set to Class ${n}`);
+                  if (Number.isNaN(n)) {
+                    showKuonAlert('Enter a class number', 'Type a number like 18 or 42 before saving.');
+                    return;
                   }
+                  setMathsHeroClassNumber(n);
+                  triggerHaptic('selection');
+                  showToastWithUndo(`Maths Hero set to Class ${n}`);
                   setMathsEditVisible(false);
                 }}
                 accessibilityRole="button"
@@ -1110,6 +1118,7 @@ export default function TodayScreen() {
             </View>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1170,20 +1179,20 @@ const styles = StyleSheet.create({
   },
   carryText: { flex: 1, fontFamily: FONTS.medium, fontSize: 12 },
   carryMoveBtn: {
-    minHeight: 30,
+    minHeight: 38,
     paddingHorizontal: 10,
     borderRadius: RADIUS.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   carryMoveText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  carryCloseBtn: { width: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  carryCloseBtn: { width: 38, minHeight: 38, alignItems: 'center', justifyContent: 'center' },
   footerAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 40,
+    minHeight: 44,
     alignSelf: 'center',
     paddingHorizontal: 14,
   },

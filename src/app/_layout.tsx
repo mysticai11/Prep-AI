@@ -22,7 +22,6 @@ import { PersonalLaunchScreen } from '../components/onboarding/PersonalLaunchScr
 import { Toast } from '../components/primitives';
 import { useExamStore } from '../stores/useExamStore';
 import { useSakugaStore } from '../stores/useSakugaStore';
-import { useLearningStore } from '../stores/useLearningStore';
 import { useWeeklyStore } from '../stores/useWeeklyStore';
 import { ThemeProvider, useTokens } from '../theme/ThemeProvider';
 import { FONTS, GRID, MIDNIGHT_SWISS, MOTION, RADIUS } from '../theme/tokens';
@@ -145,7 +144,6 @@ function RootShell() {
       <StatusBar style={t.isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, animation: 'none' }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="subject/[name]" options={{ headerShown: false }} />
       </Stack>
       <SakugaOverlay />
       <Toast

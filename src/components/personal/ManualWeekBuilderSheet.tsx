@@ -104,15 +104,16 @@ export function ManualWeekBuilderSheet({
   const [remainingOnly, setRemainingOnly] = useState(false);
   const [query, setQuery] = useState('');
 
-  const initializedRef = useRef(false);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!visible) {
-      initializedRef.current = false;
+      initializedKeyRef.current = null;
       return;
     }
-    if (initializedRef.current) return;
-    initializedRef.current = true;
+    const initKey = `${weekStartIso}:${isHer ? 'her' : 'his'}`;
+    if (initializedKeyRef.current === initKey) return;
+    initializedKeyRef.current = initKey;
     const seeded: Record<string, WeeklyCard[]> = {};
     for (const dateIso of weekDates) {
       seeded[dateIso] = (cardsByDate[dateIso] ?? []).map((c) => ({ ...c }));
