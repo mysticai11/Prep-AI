@@ -221,15 +221,15 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   tabBarRoot: {
     flexDirection: 'row',
-    borderTopWidth: GRID.ruleHair,
+    borderTopWidth: 1.5,
     paddingTop: 8,
     position: 'relative',
   },
   glideBar: {
     position: 'absolute',
-    top: -1,
+    top: -1.5,
     left: 0,
-    height: 2.5,
+    height: 3,
   },
   tabItem: {
     flex: 1,
@@ -239,9 +239,9 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   tabLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    letterSpacing: 0.6,
+    fontFamily: FONTS.condensed,
+    fontSize: 12,
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
 });

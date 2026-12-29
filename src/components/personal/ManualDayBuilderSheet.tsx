@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, Plus, Search, X } from 'lucide-react-native';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
   SEM3_CLEAN_CHAPTERS,
@@ -222,15 +223,16 @@ export function ManualDayBuilderSheet({
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+          <View style={[styles.header, { borderBottomColor: t.fg }]}>
             <View>
-              <Text style={[styles.title, { color: t.inkPrimary }]}>Add to Day</Text>
-              <Text style={[styles.dateMeta, { color: t.inkSecondary }]}>{dateIso}</Text>
+              <Text style={[styles.title, { color: t.fg }]}>ADD TO DAY</Text>
+              <Text style={[styles.dateMeta, { color: t.inkMuted }]}>{dateIso}</Text>
             </View>
             <Pressable onPress={resetAndClose} accessibilityRole="button" style={styles.closeBtn}>
-              <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              <X size={20} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
+          <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
 
           <View style={[styles.tabBar, { borderBottomColor: t.borderHairline, backgroundColor: t.bgSurface }]}>
             {(['SYLLABUS', 'CUSTOM'] as const).map((k) => {
@@ -516,10 +518,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    minHeight: 56,
-    borderBottomWidth: 1,
+    minHeight: 58,
+    borderBottomWidth: 2,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, letterSpacing: 0.5 },
   dateMeta: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   tabBar: { flexDirection: 'row', borderBottomWidth: 1 },

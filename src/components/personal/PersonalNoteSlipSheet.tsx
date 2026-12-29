@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { getPref, setPref } from '../../db/repository';
 import { MangaHankoStamp } from '../manga/MangaHankoStamp';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
   getDailyNoteIndex,
   HER_PERSONAL_NOTES,
@@ -76,9 +77,9 @@ export function PersonalNoteSlipSheet({
               { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
             ]}
           >
-            <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+            <View style={[styles.header, { borderBottomColor: t.nowFill }]}>
               <Text style={[styles.eyebrow, { color: t.nowText }]}>
-                A note for you · {formatCalendarDayLabel(todayIso)}
+                A NOTE FOR YOU · {formatCalendarDayLabel(todayIso).toUpperCase()}
               </Text>
               <View style={styles.headerRight}>
                 <Pressable
@@ -99,6 +100,7 @@ export function PersonalNoteSlipSheet({
                 </Pressable>
               </View>
             </View>
+            <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.18} />
 
             <View style={styles.noteArea}>
               <Text style={[styles.noteText, { color: t.inkPrimary }]}>{currentNote}</Text>

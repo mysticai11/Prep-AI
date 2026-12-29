@@ -20,9 +20,11 @@ import {
   X,
 } from 'lucide-react-native';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
+import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import { CardActionSheet } from '../../components/personal/CardActionSheet';
 import { ManualDayBuilderSheet } from '../../components/personal/ManualDayBuilderSheet';
 import { ManualWeekBuilderSheet } from '../../components/personal/ManualWeekBuilderSheet';
+import { PlanTargetSheet } from '../../components/personal/PlanTargetSheet';
 import { WeeklyImportSheet } from '../../components/personal/WeeklyImportSheet';
 import {
   isNursingWorkspaceProfile,
@@ -95,6 +97,10 @@ export default function PlanScreen() {
   }, [todayIso, selectedDateIso, weekOffset]);
   const [builderVisible, setBuilderVisible] = useState(false);
   const [weekBuilderVisible, setWeekBuilderVisible] = useState(false);
+  const [planTargetVisible, setPlanTargetVisible] = useState(false);
+  const [spreadTestIds, setSpreadTestIds] = useState<string[] | undefined>(undefined);
+  const [spreadTestDays, setSpreadTestDays] = useState<number | undefined>(undefined);
+  const [spreadTestTitle, setSpreadTestTitle] = useState<string | undefined>(undefined);
   const [importVisible, setImportVisible] = useState(false);
   const [copyVisible, setCopyVisible] = useState(false);
   const [copyTargets, setCopyTargets] = useState<Record<string, boolean>>({});
@@ -210,6 +216,7 @@ export default function PlanScreen() {
           ids = [];
         }
         const done = ids.filter((id) => byId.get(id)?.mastery_status === 'SOLID').length;
+        const leftIds = ids.filter((id) => byId.get(id)?.mastery_status !== 'SOLID');
         return {
           id: m.id,
           title: m.title,
@@ -217,6 +224,7 @@ export default function PlanScreen() {
           daysLeft: diffDays(todayIso as StudyDate, m.exam_date as StudyDate),
           done,
           total: ids.length,
+          leftIds,
         };
       });
   }, [isHer, examMilestones, activeWorkspaceId, canonicalTopics, todayIso]);
@@ -296,13 +304,13 @@ export default function PlanScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
-      <View style={styles.header}>
+    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
+      <View style={[styles.header, { borderBottomColor: t.fg }]}>
         <View style={styles.flex}>
-          <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Weekly Plan</Text>
+          <Text style={[styles.pageTitle, { color: t.fg }]}>WEEKLY PLAN</Text>
           {nearestExamPill ? (
             <Text style={[styles.examCountdownSub, { color: accentText }]}>
-              {nearestExamPill}
+              {nearestExamPill.toUpperCase()}
             </Text>
           ) : null}
         </View>
@@ -310,75 +318,92 @@ export default function PlanScreen() {
           <Pressable
             onPress={() => {
               triggerHaptic('selection');
-              setWeekBuilderVisible(true);
+              setSpreadTestIds(undefined);
+              setSpreadTestDays(undefined);
+              setSpreadTestTitle('MAKE A PLAN');
+              setPlanTargetVisible(true);
             }}
             accessibilityRole="button"
-            accessibilityLabel="Build week from syllabus"
+            accessibilityLabel="Make a study plan"
             style={[styles.importPill, { backgroundColor: accentFill, borderColor: accentFill }]}
           >
-            <Plus size={14} color={t.onFill} strokeWidth={2.4} />
+            <Plus size={14} color={t.onFill} strokeWidth={2.5} />
             <Text style={[styles.importPillText, { color: t.onFill }]}>
-              Build Week
+              MAKE PLAN
             </Text>
           </Pressable>
           <Pressable
             onPress={() => {
               triggerHaptic('selection');
-              setImportVisible(true);
+              setWeekBuilderVisible(true);
             }}
             accessibilityRole="button"
-            accessibilityLabel="Import week schedule"
+            accessibilityLabel="Edit week manually"
             style={[
               styles.importPill,
               {
-                backgroundColor: t.bgSurface,
-                borderColor: t.borderHairline,
+                backgroundColor: t.plane,
+                borderColor: t.fg,
               },
             ]}
           >
-            <FileJson size={14} color={t.inkSecondary} strokeWidth={1.8} />
-            <Text style={[styles.importPillText, { color: t.inkPrimary }]}>
-              Import
+            <Text style={[styles.importPillText, { color: t.fg }]}>
+              EDIT WEEK
             </Text>
           </Pressable>
         </View>
       </View>
+      <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-        {/* Week range navigation */}
+        {/* Week range navigation (+ quiet Import link) */}
         <View style={styles.weekNav}>
           <Pressable
             onPress={() => handleShiftWeek(-1)}
             accessibilityRole="button"
             accessibilityLabel="Previous week"
-            style={[styles.navArrow, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+            style={[styles.navArrow, { backgroundColor: t.plane, borderColor: t.fg }]}
           >
-            <ChevronLeft size={18} color={t.inkPrimary} strokeWidth={1.8} />
+            <ChevronLeft size={18} color={t.fg} strokeWidth={2} />
           </Pressable>
           <View style={styles.weekCenter}>
-            <Text style={[styles.weekLabel, { color: t.inkPrimary }]}>
-              {formatRangeLabel(weekStartIso, weekEndIso)}
+            <Text style={[styles.weekLabel, { color: t.fg }]}>
+              {formatRangeLabel(weekStartIso, weekEndIso).toUpperCase()}
             </Text>
-            {weekOffset !== 0 ? (
+            <View style={styles.weekSubLinks}>
+              {weekOffset !== 0 ? (
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setWeekOffset(0);
+                    setSelectedDateIso(todayIso);
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.jumpText, { color: accentText }]}>THIS WEEK</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => {
                   triggerHaptic('selection');
-                  setWeekOffset(0);
-                  setSelectedDateIso(todayIso);
+                  setImportVisible(true);
                 }}
                 accessibilityRole="button"
+                accessibilityLabel="Import week schedule"
+                style={styles.importQuietBtn}
               >
-                <Text style={[styles.jumpText, { color: accentText }]}>This week</Text>
+                <FileJson size={12} color={t.inkMuted} strokeWidth={2} />
+                <Text style={[styles.jumpText, { color: t.inkMuted }]}>IMPORT</Text>
               </Pressable>
-            ) : null}
+            </View>
           </View>
           <Pressable
             onPress={() => handleShiftWeek(1)}
             accessibilityRole="button"
             accessibilityLabel="Next week"
-            style={[styles.navArrow, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+            style={[styles.navArrow, { backgroundColor: t.plane, borderColor: t.fg }]}
           >
-            <ChevronRight size={18} color={t.inkPrimary} strokeWidth={1.8} />
+            <ChevronRight size={18} color={t.fg} strokeWidth={2} />
           </Pressable>
         </View>
 
@@ -630,19 +655,21 @@ export default function PlanScreen() {
                 </View>
               ) : (
                 herTests.map((ms, idx) => (
-                  <Pressable
+                  <View
                     key={ms.id}
-                    onPress={() => {
-                      triggerHaptic('selection');
-                      openClassTest(ms.id);
-                    }}
-                    accessibilityRole="button"
                     style={[
                       styles.testRow,
                       idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
                     ]}
                   >
-                    <View style={styles.cardBody}>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        openClassTest(ms.id);
+                      }}
+                      accessibilityRole="button"
+                      style={styles.cardBody}
+                    >
                       <Text style={[styles.cardTitle, { color: t.inkPrimary }]}>{ms.title}</Text>
                       <Text style={[styles.durText, { color: t.inkSecondary }]}>
                         {ms.daysLeft > 0
@@ -652,9 +679,34 @@ export default function PlanScreen() {
                             : 'Passed'}{' '}
                         · {ms.done}/{ms.total} chapters ready
                       </Text>
-                    </View>
-                    <ChevronRight size={16} color={t.inkSecondary} />
-                  </Pressable>
+                    </Pressable>
+                    {ms.leftIds.length > 0 ? (
+                      <Pressable
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setSpreadTestIds(ms.leftIds);
+                          setSpreadTestDays(Math.max(1, ms.daysLeft - 1));
+                          setSpreadTestTitle(`SPREAD: ${ms.title}`);
+                          setPlanTargetVisible(true);
+                        }}
+                        accessibilityRole="button"
+                        style={[styles.spreadTestBtn, { borderColor: accentFill }]}
+                      >
+                        <Text style={[styles.spreadTestText, { color: accentText }]}>
+                          SPREAD TEST
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        openClassTest(ms.id);
+                      }}
+                      accessibilityRole="button"
+                    >
+                      <ChevronRight size={16} color={t.inkSecondary} />
+                    </Pressable>
+                  </View>
                 ))
               )}
             </View>
@@ -712,6 +764,24 @@ export default function PlanScreen() {
         onClose={() => setWeekBuilderVisible(false)}
         onSaved={({ dayCount, cardCount }) => {
           showToastWithUndo(`Saved ${cardCount} tasks across ${dayCount} days`);
+        }}
+      />
+
+      <PlanTargetSheet
+        visible={planTargetVisible}
+        isHer={isHer}
+        nursingSemester={(profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}
+        preselectedIds={spreadTestIds}
+        preselectedDays={spreadTestDays}
+        titleOverride={spreadTestTitle}
+        onClose={() => setPlanTargetVisible(false)}
+        onBuilt={({ dayCount, cardCount, startDateIso }) => {
+          const targetMon = getMondayOf(startDateIso);
+          const todayMon = getMondayOf(todayIso);
+          const diffWeeks = Math.round(diffDays(todayMon as StudyDate, targetMon as StudyDate) / 7);
+          setWeekOffset(diffWeeks);
+          setSelectedDateIso(startDateIso);
+          showToastWithUndo(`Plan built: ${cardCount} tasks across ${dayCount} days`);
         }}
       />
 
@@ -828,28 +898,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    paddingTop: 12,
-    paddingBottom: 12,
-    gap: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 2,
+    gap: 10,
   },
-  pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
-  examCountdownSub: { fontFamily: FONTS.semibold, fontSize: 12, marginTop: 1, fontVariant: ['tabular-nums'] },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 33, letterSpacing: 0.6 },
+  examCountdownSub: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6, marginTop: 1, fontVariant: ['tabular-nums'] },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   importPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 11,
+    borderRadius: 0,
+    borderWidth: 1.5,
   },
-  importPillText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  importPillText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
   content: {
     paddingHorizontal: GRID.outerMargin,
-    paddingTop: 4,
+    paddingTop: 12,
     paddingBottom: 36,
-    gap: 16,
+    gap: 14,
   },
   weekNav: {
     flexDirection: 'row',
@@ -860,35 +931,37 @@ const styles = StyleSheet.create({
   navArrow: {
     width: 40,
     minHeight: 40,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
+    borderRadius: 0,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  weekCenter: { flex: 1, alignItems: 'center', gap: 2 },
-  weekLabel: { fontFamily: FONTS.semibold, fontSize: 14, fontVariant: ['tabular-nums'] },
-  jumpText: { fontFamily: FONTS.medium, fontSize: 12 },
+  weekCenter: { flex: 1, alignItems: 'center', gap: 3 },
+  weekLabel: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 0.4, fontVariant: ['tabular-nums'] },
+  weekSubLinks: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  importQuietBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  jumpText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
   stripCard: {
     flexDirection: 'row',
-    padding: 6,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    padding: 4,
+    borderRadius: 0,
+    borderWidth: 1.5,
     gap: 4,
   },
   dayPill: {
     flex: 1,
     minHeight: 62,
-    borderRadius: RADIUS.control,
+    borderRadius: 0,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
     position: 'relative',
   },
-  dayLetter: { fontFamily: FONTS.medium, fontSize: 10 },
-  dayNum: { fontFamily: FONTS.semibold, fontSize: 15, fontVariant: ['tabular-nums'] },
-  dayCount: { fontFamily: FONTS.regular, fontSize: 10, fontVariant: ['tabular-nums'] },
-  doneDot: { position: 'absolute', top: 5, right: 5, width: 5, height: 5, borderRadius: 3 },
+  dayLetter: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.4 },
+  dayNum: { fontFamily: FONTS.condensed, fontSize: 18, fontVariant: ['tabular-nums'] },
+  dayCount: { fontFamily: FONTS.bold, fontSize: 10, fontVariant: ['tabular-nums'] },
+  doneDot: { position: 'absolute', top: 4, right: 4, width: 6, height: 6, borderRadius: 0 },
   dayHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -896,15 +969,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   dayTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  dayHeading: { fontFamily: FONTS.semibold, fontSize: 17, fontVariant: ['tabular-nums'] },
-  dayMetaMins: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
-  sectionTitle: { fontFamily: FONTS.semibold, fontSize: 16 },
+  dayHeading: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.4, fontVariant: ['tabular-nums'] },
+  dayMetaMins: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.3, fontVariant: ['tabular-nums'] },
+  sectionTitle: { fontFamily: FONTS.condensed, fontSize: 20, letterSpacing: 0.5 },
   dayHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   textActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
-  textAction: { fontFamily: FONTS.medium, fontSize: 13 },
+  textAction: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4 },
   paperCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: 0,
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
   emptyWrap: { padding: 18, gap: 4 },
@@ -931,13 +1004,13 @@ const styles = StyleSheet.create({
   miniBtn: { width: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   addBtn: {
     minHeight: 48,
-    borderRadius: RADIUS.card,
+    borderRadius: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  addBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  addBtnText: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 0.8 },
   testsSection: { gap: 10, marginTop: 8 },
   testRow: {
     flexDirection: 'row',
@@ -946,6 +1019,14 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 10,
   },
+  spreadTestBtn: {
+    minHeight: 32,
+    paddingHorizontal: 9,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spreadTestText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   copySheet: {
     borderTopLeftRadius: RADIUS.sheet,

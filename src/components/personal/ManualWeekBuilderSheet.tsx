@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, Plus, Search, X } from 'lucide-react-native';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import { addDays } from '../../core/time/studyDate';
 import type { WeeklyCard } from '../../core/weekly/types';
@@ -292,22 +293,23 @@ export function ManualWeekBuilderSheet({
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           {/* Header */}
-          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+          <View style={[styles.header, { borderBottomColor: t.fg }]}>
             <View style={styles.flex}>
-              <Text style={[styles.title, { color: t.inkPrimary }]}>Build Week</Text>
-              <Text style={[styles.sub, { color: t.inkSecondary }]}>
+              <Text style={[styles.title, { color: t.fg }]}>EDIT WEEK</Text>
+              <Text style={[styles.sub, { color: t.inkMuted }]}>
                 Tap a day, then tap topics to add
               </Text>
             </View>
             <Pressable
               onPress={handleRequestClose}
               accessibilityRole="button"
-              accessibilityLabel="Close build week"
+              accessibilityLabel="Close edit week"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              <X size={20} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
+          <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
 
           {/* 7-Day Selector Strip */}
           <View style={styles.stripWrap}>
@@ -735,9 +737,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     minHeight: 58,
-    borderBottomWidth: 1,
+    borderBottomWidth: 2,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, letterSpacing: 0.5 },
   sub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stripWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 6 },

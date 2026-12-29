@@ -22,6 +22,7 @@ import {
 import { triggerHaptic } from '../../core/native/haptics';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { addDays, diffDays } from '../../core/time/studyDate';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
   SimpleCalendarPicker,
   formatFriendlyDate,
@@ -240,17 +241,18 @@ export function ClassTestSheet({
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+          <View style={[styles.header, { borderBottomColor: t.nowFill }]}>
             <View style={styles.flex}>
-              <Text style={[styles.title, { color: t.inkPrimary }]}>
-                {isEditingExisting
+              <Text style={[styles.title, { color: t.fg }]}>
+                {(isEditingExisting
                   ? 'Edit Class Test'
                   : activeMilestone
                     ? activeMilestone.title
-                    : 'New Class Test'}
+                    : 'New Class Test'
+                ).toUpperCase()}
               </Text>
               {!showForm ? (
-                <Text style={[styles.headerSub, { color: t.inkSecondary }]}>
+                <Text style={[styles.headerSub, { color: t.inkMuted }]}>
                   Tap a chapter to tick ready, or + Plan to schedule it
                 </Text>
               ) : null}
@@ -263,9 +265,10 @@ export function ClassTestSheet({
               accessibilityRole="button"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              <X size={20} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
+          <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.18} />
 
           {!showForm && activeMilestone && viewData ? (
             <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
@@ -628,10 +631,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     minHeight: 58,
-    borderBottomWidth: 1,
+    borderBottomWidth: 2,
     gap: 10,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 21, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.condensed, fontSize: 26, letterSpacing: 0.5 },
   headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },

@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { SimpleCalendarPicker } from '../primitives/SimpleCalendarPicker';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import type { WeeklyCard, WeeklyCardState } from '../../core/weekly/types';
@@ -125,17 +126,17 @@ export function CardActionSheet({
             ]}
             onPress={() => undefined}
           >
-            <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+            <View style={[styles.header, { borderBottomColor: t.fg }]}>
               <View style={styles.headerText}>
                 <View style={styles.kickerRow}>
-                  <Text style={[styles.kicker, { color: t.inkSecondary }]}>
-                    {card.subject} · {card.mins}m
+                  <Text style={[styles.kicker, { color: accentTextColor }]}>
+                    {card.subject.toUpperCase()} · {card.mins}M
                   </Text>
                   {contextInfo.stakePill ? (
                     <View
                       style={[
                         styles.stakePill,
-                        { backgroundColor: t.bgSubtle, borderColor: t.borderHairline },
+                        { backgroundColor: t.bgSubtle, borderColor: t.fg },
                       ]}
                     >
                       <Text style={[styles.stakeText, { color: accentTextColor }]}>
@@ -144,7 +145,7 @@ export function CardActionSheet({
                     </View>
                   ) : null}
                 </View>
-                <Text style={[styles.title, { color: t.inkPrimary }]}>{card.title}</Text>
+                <Text style={[styles.title, { color: t.fg }]}>{card.title}</Text>
               </View>
               <Pressable
                 onPress={onClose}
@@ -152,9 +153,10 @@ export function CardActionSheet({
                 accessibilityLabel="Close task options"
                 style={styles.closeBtn}
               >
-                <X size={20} color={t.inkSecondary} strokeWidth={2} />
+                <X size={20} color={t.fg} strokeWidth={2.2} />
               </Pressable>
             </View>
+            <MangaHalftoneBand color={accent} height={6} rows={2} opacity={0.16} />
 
             <ScrollView
               contentContainerStyle={[
@@ -484,12 +486,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 14,
-    borderBottomWidth: 1,
+    borderBottomWidth: 2,
     gap: 10,
   },
   headerText: { flex: 1, gap: 4 },
   kickerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  kicker: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  kicker: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
   stakePill: {
     borderRadius: RADIUS.pill,
     borderWidth: 1,
@@ -497,7 +499,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   stakeText: { fontFamily: FONTS.semibold, fontSize: 10 },
-  title: { fontFamily: FONTS.semibold, fontSize: 18, lineHeight: 24 },
+  title: { fontFamily: FONTS.bold, fontSize: 18, lineHeight: 24 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   body: { padding: GRID.outerMargin, gap: 12 },
   factsBox: {

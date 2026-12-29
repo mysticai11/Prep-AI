@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -247,17 +248,18 @@ export function SettingsSheet({
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
-            <Text style={[styles.title, { color: t.inkPrimary }]}>Settings</Text>
+          <View style={[styles.header, { borderBottomColor: t.fg }]}>
+            <Text style={[styles.title, { color: t.fg }]}>SETTINGS</Text>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
               accessibilityLabel="Close settings"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              <X size={20} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
+          <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
 
           <ScrollView
             style={styles.flex}
@@ -629,10 +631,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    minHeight: 56,
-    borderBottomWidth: 1,
+    minHeight: 58,
+    borderBottomWidth: 2,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, letterSpacing: 0.5 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, paddingBottom: 40, gap: 12 },
   sectionLabel: {

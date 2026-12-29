@@ -20,10 +20,13 @@ import {
   X,
 } from 'lucide-react-native';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
+import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
+import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import { CardActionSheet } from '../../components/personal/CardActionSheet';
 import { ManualDayBuilderSheet } from '../../components/personal/ManualDayBuilderSheet';
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
+import { PlanTargetSheet } from '../../components/personal/PlanTargetSheet';
 import { ReasoningTopicPickerSheet } from '../../components/personal/ReasoningTopicPickerSheet';
 import {
   isNursingWorkspaceProfile,
@@ -98,6 +101,7 @@ export default function TodayScreen() {
   const [noteSlipVisible, setNoteSlipVisible] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [addVisible, setAddVisible] = useState(false);
+  const [planVisible, setPlanVisible] = useState(false);
   const [actionCard, setActionCard] = useState<WeeklyCard | null>(null);
   const [mathsEditVisible, setMathsEditVisible] = useState(false);
   const [mathsClassDraft, setMathsClassDraft] = useState('');
@@ -449,19 +453,19 @@ export default function TodayScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
-      {/* Strict Minimal Header — Greeting + Date left, Settings (+ Mail for Her) right */}
-      <View style={styles.header}>
+      {/* Swiss-Manga Masthead — Condensed Greeting + Tabular Date + Halftone Band */}
+      <View style={[styles.header, { borderBottomColor: t.fg }]}>
         <View style={styles.headerTextCol}>
           <Text
-            style={[styles.greeting, { color: t.inkPrimary }]}
+            style={[styles.greeting, { color: t.fg }]}
             adjustsFontSizeToFit
-            minimumFontScale={0.82}
+            minimumFontScale={0.8}
             numberOfLines={2}
           >
-            {greetingText}
+            {greetingText.toUpperCase()}
           </Text>
-          <Text style={[styles.dateSub, { color: t.inkSecondary }]}>
-            {formatCalendarDayLabel(todayIso)}
+          <Text style={[styles.dateSub, { color: t.inkMuted }]}>
+            {formatCalendarDayLabel(todayIso).toUpperCase()}
           </Text>
         </View>
         <View style={styles.headerIcons}>
@@ -475,7 +479,7 @@ export default function TodayScreen() {
               accessibilityLabel="Open note for today"
               style={styles.iconBtn}
             >
-              <Mail size={20} color={t.inkSecondary} strokeWidth={1.8} />
+              <Mail size={20} color={t.fg} strokeWidth={2} />
               {isDayComplete ? (
                 <View style={[styles.mailDot, { backgroundColor: t.nowFill }]} />
               ) : null}
@@ -487,26 +491,27 @@ export default function TodayScreen() {
             accessibilityLabel="Open settings"
             style={styles.iconBtn}
           >
-            <Settings size={20} color={t.inkSecondary} strokeWidth={1.8} />
+            <Settings size={20} color={t.fg} strokeWidth={2} />
           </Pressable>
         </View>
       </View>
+      <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-        {/* 7-Day Consistency Strip (M T W T F S S) */}
-        <View style={[styles.stripCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+        {/* 7-Day Square Ledger Consistency Strip (M T W T F S S) */}
+        <View style={[styles.stripCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
           {weekDots.map((dot) => {
             const activeBg = dot.done
-              ? t.success
+              ? accentFill
               : dot.isToday
                 ? t.accentSoft
-                : 'transparent';
+                : t.bg;
             return (
               <View key={dot.key} style={styles.dotCol}>
                 <Text
                   style={[
                     styles.dotLetter,
-                    { color: dot.isToday ? accentText : t.inkSecondary },
+                    { color: dot.isToday ? accentText : t.inkMuted },
                   ]}
                 >
                   {dot.label}
@@ -517,20 +522,21 @@ export default function TodayScreen() {
                     {
                       backgroundColor: activeBg,
                       borderColor: dot.done
-                        ? t.success
+                        ? accentFill
                         : dot.isToday
-                          ? accentFill
-                          : t.borderHairline,
+                          ? t.fg
+                          : t.hairline,
+                      borderWidth: dot.isToday ? 2 : 1,
                     },
                   ]}
                 >
                   {dot.done ? (
-                    <Check size={12} color={t.onFill} strokeWidth={2.6} />
+                    <Check size={12} color={t.onFill} strokeWidth={3} />
                   ) : (
                     <Text
                       style={[
                         styles.dotNum,
-                        { color: dot.isToday ? accentText : t.inkSecondary },
+                        { color: dot.isToday ? t.fg : t.inkMuted },
                       ]}
                     >
                       {dot.dayNum}
@@ -636,23 +642,13 @@ export default function TodayScreen() {
                 <>
                   {/* Maths Hero */}
                   <View style={[styles.row, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
-                    <Pressable
-                      onPress={handleToggleMathsHeroToday}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: mathsLoggedTodayCount > 0 }}
+                    <MangaHandTick
+                      checked={mathsLoggedTodayCount > 0}
+                      tone="action"
+                      size={28}
                       accessibilityLabel="Toggle Maths Hero class logged today"
-                      style={[
-                        styles.checkbox,
-                        {
-                          borderColor: mathsLoggedTodayCount > 0 ? t.success : t.controlOutline,
-                          backgroundColor: mathsLoggedTodayCount > 0 ? t.success : 'transparent',
-                        },
-                      ]}
-                    >
-                      {mathsLoggedTodayCount > 0 ? (
-                        <Check size={14} color={t.onSuccess} strokeWidth={2.8} />
-                      ) : null}
-                    </Pressable>
+                      onPress={handleToggleMathsHeroToday}
+                    />
                     <View style={styles.rowBody}>
                       <Text
                         style={[
@@ -703,23 +699,13 @@ export default function TodayScreen() {
                       { borderBottomColor: t.borderHairline },
                     ]}
                   >
-                    <Pressable
-                      onPress={handleToggleReasoningToday}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: reasoningLoggedTodayCount > 0 }}
+                    <MangaHandTick
+                      checked={reasoningLoggedTodayCount > 0}
+                      tone="action"
+                      size={28}
                       accessibilityLabel="Toggle Reasoning class logged today"
-                      style={[
-                        styles.checkbox,
-                        {
-                          borderColor: reasoningLoggedTodayCount > 0 ? t.success : t.controlOutline,
-                          backgroundColor: reasoningLoggedTodayCount > 0 ? t.success : 'transparent',
-                        },
-                      ]}
-                    >
-                      {reasoningLoggedTodayCount > 0 ? (
-                        <Check size={14} color={t.onSuccess} strokeWidth={2.8} />
-                      ) : null}
-                    </Pressable>
+                      onPress={handleToggleReasoningToday}
+                    />
                     <Pressable
                       onPress={() => {
                         triggerHaptic('selection');
@@ -793,25 +779,15 @@ export default function TodayScreen() {
                       },
                     ]}
                   >
-                    <Pressable
+                    <MangaHandTick
+                      checked={isDone}
+                      tone={isHer ? 'now' : 'action'}
+                      size={28}
+                      accessibilityLabel={`Toggle ${card.title}`}
                       onPress={() =>
                         handleCardSetState(card, isDone ? 'PENDING' : 'DONE')
                       }
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: isDone }}
-                      accessibilityLabel={`Toggle ${card.title}`}
-                      style={[
-                        styles.checkbox,
-                        {
-                          borderColor: isDone ? t.success : t.controlOutline,
-                          backgroundColor: isDone ? t.success : 'transparent',
-                        },
-                      ]}
-                    >
-                      {isDone ? (
-                        <Check size={14} color={t.onSuccess} strokeWidth={2.8} />
-                      ) : null}
-                    </Pressable>
+                    />
                     <Pressable
                       onPress={() => {
                         triggerHaptic('selection');
@@ -846,7 +822,7 @@ export default function TodayScreen() {
                 );
               })}
 
-              {/* Empty state for self-study cards */}
+              {/* Empty state — never a dead end! */}
               {todayCards.length === 0 ? (
                 <View
                   style={[
@@ -855,30 +831,37 @@ export default function TodayScreen() {
                     { borderTopColor: t.borderHairline },
                   ]}
                 >
-                  <Text style={[styles.emptyText, { color: t.inkSecondary }]}>
+                  <Text style={[styles.emptyText, { color: t.inkMuted }]}>
                     {isHer
-                      ? 'Nothing planned for today yet.'
-                      : 'No self-study blocks planned for today.'}
+                      ? 'No tasks scheduled for today yet.'
+                      : 'No self-study blocks scheduled for today yet.'}
                   </Text>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('selection');
-                      if (isHer) {
+                  <View style={styles.emptyBtnRow}>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setPlanVisible(true);
+                      }}
+                      accessibilityRole="button"
+                      style={[styles.emptyPrimaryBtn, { backgroundColor: accentFill }]}
+                    >
+                      <Text style={[styles.emptyPrimaryText, { color: t.onFill }]}>
+                        MAKE A PLAN
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
                         setAddVisible(true);
-                      } else {
-                        router.push('/plan' as never);
-                      }
-                    }}
-                    accessibilityRole="button"
-                    style={styles.emptyActionBtn}
-                  >
-                    {isHer ? (
-                      <Plus size={14} color={accentText} strokeWidth={2.2} />
-                    ) : null}
-                    <Text style={[styles.emptyActionText, { color: accentText }]}>
-                      {isHer ? 'Add to Today' : 'Open Plan'}
-                    </Text>
-                  </Pressable>
+                      }}
+                      accessibilityRole="button"
+                      style={[styles.emptyOutlineBtn, { borderColor: t.fg }]}
+                    >
+                      <Text style={[styles.emptyOutlineText, { color: t.fg }]}>
+                        + ADD TODAY
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : null}
             </View>
@@ -959,6 +942,16 @@ export default function TodayScreen() {
         isHer={isHer}
         accent={accentFill}
         onClose={() => setAddVisible(false)}
+      />
+
+      <PlanTargetSheet
+        visible={planVisible}
+        isHer={isHer}
+        nursingSemester={(profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}
+        onClose={() => setPlanVisible(false)}
+        onBuilt={({ dayCount, cardCount }) => {
+          showToastWithUndo(`Plan ready: ${cardCount} tasks across ${dayCount} days`);
+        }}
       />
 
       {isHer ? (
@@ -1056,21 +1049,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 2,
     gap: 12,
   },
   headerTextCol: { flex: 1, gap: 2 },
   greeting: {
-    fontFamily: FONTS.bold,
-    fontSize: 26,
+    fontFamily: FONTS.condensed,
+    fontSize: 28,
     lineHeight: 32,
-    letterSpacing: -0.4,
+    letterSpacing: 0.4,
   },
   dateSub: {
-    fontFamily: FONTS.medium,
-    fontSize: 13,
-    lineHeight: 18,
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    lineHeight: 16,
+    letterSpacing: 0.7,
     fontVariant: ['tabular-nums'],
   },
   headerIcons: { flexDirection: 'row', alignItems: 'center' },
@@ -1171,24 +1166,24 @@ const styles = StyleSheet.create({
   stripCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 0,
+    borderWidth: 1.5,
   },
-  dotCol: { alignItems: 'center', gap: 6, flex: 1 },
-  dotLetter: { fontFamily: FONTS.medium, fontSize: 11 },
+  dotCol: { alignItems: 'center', gap: 5, flex: 1 },
+  dotLetter: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.4 },
   dotCircle: {
     width: 28,
     height: 28,
-    borderRadius: RADIUS.pill,
+    borderRadius: 0,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dotNum: {
-    fontFamily: FONTS.medium,
-    fontSize: 11,
+    fontFamily: FONTS.condensed,
+    fontSize: 14,
     fontVariant: ['tabular-nums'],
   },
   countdownPill: {
@@ -1197,19 +1192,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     minHeight: 44,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: 0,
+    borderWidth: 1.5,
     gap: 8,
   },
   countdownText: {
     flex: 1,
-    fontFamily: FONTS.medium,
-    fontSize: 13,
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    letterSpacing: 0.3,
     fontVariant: ['tabular-nums'],
   },
   paperCard: {
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: 0,
+    borderWidth: 1.5,
     overflow: 'hidden',
   },
   row: {
@@ -1218,26 +1214,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 56,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
   },
   rowBorder: { borderBottomWidth: 1 },
   rowTopBorder: { borderTopWidth: 1 },
   checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 0,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rowBody: { flex: 1, gap: 2 },
-  rowTitle: { fontFamily: FONTS.medium, fontSize: 15, lineHeight: 22 },
+  rowTitle: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 },
   rowMeta: {
-    fontFamily: FONTS.regular,
-    fontSize: 13,
-    lineHeight: 18,
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    lineHeight: 17,
     fontVariant: ['tabular-nums'],
   },
   reasoningRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -1245,39 +1241,44 @@ const styles = StyleSheet.create({
     minWidth: 34,
     minHeight: 30,
     paddingHorizontal: 8,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1,
+    borderRadius: 0,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusOneText: { fontFamily: FONTS.semibold, fontSize: 12, fontVariant: ['tabular-nums'] },
+  plusOneText: { fontFamily: FONTS.bold, fontSize: 12, fontVariant: ['tabular-nums'] },
   textLinkBtn: { minHeight: 32, paddingHorizontal: 4, justifyContent: 'center' },
-  textLink: { fontFamily: FONTS.semibold, fontSize: 13 },
+  textLink: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.3 },
   emptyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingVertical: 16,
-    gap: 10,
+    gap: 12,
   },
-  emptyText: { flex: 1, fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
-  emptyActionBtn: {
-    flexDirection: 'row',
+  emptyText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
+  emptyBtnRow: { flexDirection: 'row', gap: 10 },
+  emptyPrimaryBtn: {
+    flex: 1,
+    minHeight: 42,
     alignItems: 'center',
-    gap: 4,
-    minHeight: 36,
-    paddingHorizontal: 4,
+    justifyContent: 'center',
   },
-  emptyActionText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  emptyPrimaryText: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.8 },
+  emptyOutlineBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyOutlineText: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.8 },
   completeCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    borderRadius: 0,
+    borderWidth: 2,
     gap: 12,
   },
   completeTextCol: { flex: 1, gap: 2 },

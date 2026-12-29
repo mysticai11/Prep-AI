@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertCircle, Check, X } from 'lucide-react-native';
+import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import { addDays, diffDays } from '../../core/time/studyDate';
 import type { StudyDate } from '../../types/schema';
@@ -178,10 +179,10 @@ export function WeeklyImportSheet({
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
+          <View style={[styles.header, { borderBottomColor: t.fg }]}>
             <View style={styles.flex}>
-              <Text style={[styles.title, { color: t.inkPrimary }]}>Import a Week</Text>
-              <Text style={[styles.headerSub, { color: t.inkSecondary }]}>
+              <Text style={[styles.title, { color: t.fg }]}>IMPORT A WEEK</Text>
+              <Text style={[styles.headerSub, { color: t.inkMuted }]}>
                 Pick a ready-made week or paste a schedule
               </Text>
             </View>
@@ -191,9 +192,10 @@ export function WeeklyImportSheet({
               accessibilityLabel="Close import week"
               style={styles.closeBtn}
             >
-              <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              <X size={20} color={t.fg} strokeWidth={2.2} />
             </Pressable>
           </View>
+          <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
 
           <ScrollView
             style={styles.flex}
@@ -395,9 +397,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     minHeight: 56,
-    borderBottomWidth: 1,
+    borderBottomWidth: 2,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, lineHeight: 32, letterSpacing: 0.6 },
   headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 2 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 24 },

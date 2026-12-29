@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronRight, Mail, Plus, Search, Trash2, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
+import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
 import {
   isNursingWorkspaceProfile,
@@ -178,18 +179,19 @@ export default function NotesScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
-      <View style={styles.header}>
-        <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Notes</Text>
+      <View style={[styles.header, { borderBottomColor: t.fg }]}>
+        <Text style={[styles.pageTitle, { color: t.fg }]}>NOTES</Text>
         <Pressable
           onPress={openNewNote}
           accessibilityRole="button"
           accessibilityLabel="New note"
           style={[styles.newBtn, { backgroundColor: accentFill }]}
         >
-          <Plus size={16} color={t.onFill} strokeWidth={2.4} />
-          <Text style={[styles.newBtnText, { color: t.onFill }]}>New Note</Text>
+          <Plus size={15} color={t.onFill} strokeWidth={2.5} />
+          <Text style={[styles.newBtnText, { color: t.onFill }]}>NEW NOTE</Text>
         </Pressable>
       </View>
+      <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.16} />
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
         {isHer ? (
@@ -442,20 +444,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 2,
     gap: 10,
   },
-  pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
+  pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 34, letterSpacing: 0.6 },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS.pill,
+    minHeight: 36,
+    paddingHorizontal: 12,
   },
-  newBtnText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  newBtnText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
   content: { paddingHorizontal: GRID.outerMargin, paddingTop: 4, paddingBottom: 32, gap: 12 },
   envelopeCard: {
     flexDirection: 'row',
