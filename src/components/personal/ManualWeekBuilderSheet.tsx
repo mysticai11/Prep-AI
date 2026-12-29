@@ -87,6 +87,7 @@ export function ManualWeekBuilderSheet({
   accent,
   onClose,
   onSaved,
+  onOpenPresets,
 }: {
   visible: boolean;
   weekStartIso: string;
@@ -95,7 +96,9 @@ export function ManualWeekBuilderSheet({
   accent: string;
   onClose: () => void;
   onSaved?: (summary: { dayCount: number; cardCount: number }) => void;
+  onOpenPresets?: () => void;
 }) {
+  void onOpenPresets;
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);

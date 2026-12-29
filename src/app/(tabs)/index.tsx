@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Check,
@@ -24,7 +24,8 @@ import {
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
-import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
+import { MangaFrame, MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
+import { Stamp } from '../../components/primitives';
 import { CardActionSheet } from '../../components/personal/CardActionSheet';
 import { ManualDayBuilderSheet } from '../../components/personal/ManualDayBuilderSheet';
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
@@ -73,6 +74,7 @@ const WEEK_DOT_DAYS = [
 
 export default function TodayScreen() {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
 
   const workspaces = useExamStore((s) => s.workspaces);
@@ -119,6 +121,8 @@ export default function TodayScreen() {
   const [actionCard, setActionCard] = useState<WeeklyCard | null>(null);
   const [mathsEditVisible, setMathsEditVisible] = useState(false);
   const [mathsTopicsVisible, setMathsTopicsVisible] = useState(false);
+  const [mathsSheetVisible, setMathsSheetVisible] = useState(false);
+  const [reasoningSheetVisible, setReasoningSheetVisible] = useState(false);
   const [mathsClassDraft, setMathsClassDraft] = useState('');
   const [carryDismissedDate, setCarryDismissedDate] = useState<string | null>(null);
 
@@ -654,13 +658,14 @@ export default function TodayScreen() {
 
         {/* Her Travel Pause state */}
         {pausedForTravel ? (
-          <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+          <MangaFrame borderColor={t.nowFill} tickColor={t.nowFill} style={{ backgroundColor: t.plane }}>
+            <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.18} />
             <View style={styles.pauseWrap}>
-              <Home size={20} color={t.nowText} strokeWidth={1.8} />
-              <Text style={[styles.pauseTitle, { color: t.inkPrimary }]}>
-                {rawName ? `Safe travels home, ${rawName}` : 'Safe travels home'}
+              <Home size={20} color={t.nowText} strokeWidth={2} />
+              <Text style={[styles.pauseTitle, { color: t.fg }]}>
+                {rawName ? `SAFE TRAVELS HOME, ${rawName.toUpperCase()}` : 'SAFE TRAVELS HOME'}
               </Text>
-              <Text style={[styles.pauseSub, { color: t.inkSecondary }]}>
+              <Text style={[styles.pauseSub, { color: t.inkMuted }]}>
                 Your study plan is paused. Resume anytime here or in Settings.
               </Text>
               <Pressable
@@ -671,10 +676,10 @@ export default function TodayScreen() {
                 accessibilityRole="button"
                 style={[styles.primaryPill, { backgroundColor: t.nowFill }]}
               >
-                <Text style={[styles.primaryPillText, { color: t.onFill }]}>Resume</Text>
+                <Text style={[styles.primaryPillText, { color: t.onFill }]}>RESUME PLAN</Text>
               </Pressable>
             </View>
-          </View>
+          </MangaFrame>
         ) : (
           <>
             {/* Her Mode: single compact upcoming Class Test countdown pill */}
@@ -688,19 +693,19 @@ export default function TodayScreen() {
                 accessibilityLabel={`Open class test ${nextMilestone.title}`}
                 style={[
                   styles.countdownPill,
-                  { backgroundColor: t.accentSoft, borderColor: t.borderHairline },
+                  { backgroundColor: t.accentSoft, borderColor: t.fg },
                 ]}
               >
-                <Text style={[styles.countdownText, { color: t.inkPrimary }]}>
-                  {nextMilestone.title} ·{' '}
+                <Text style={[styles.countdownText, { color: t.fg }]}>
+                  {nextMilestone.title.toUpperCase()} ·{' '}
                   {nextMilestone.daysLeft > 0
-                    ? `${nextMilestone.daysLeft}d left`
+                    ? `${nextMilestone.daysLeft}D LEFT`
                     : nextMilestone.daysLeft === 0
-                      ? 'Today'
-                      : 'Passed'}{' '}
-                  · {nextMilestone.done}/{nextMilestone.total} chapters
+                      ? 'TODAY'
+                      : 'PASSED'}{' '}
+                  · {nextMilestone.done}/{nextMilestone.total} CHAPTERS
                 </Text>
-                <ChevronRight size={16} color={accentText} strokeWidth={2} />
+                <ChevronRight size={18} color={accentText} strokeWidth={2.2} />
               </Pressable>
             ) : null}
 
@@ -709,10 +714,10 @@ export default function TodayScreen() {
               <View
                 style={[
                   styles.carryChip,
-                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                  { backgroundColor: t.plane, borderColor: t.fg },
                 ]}
               >
-                <Text style={[styles.carryText, { color: t.inkSecondary }]}>
+                <Text style={[styles.carryText, { color: t.fg }]}>
                   {missedCarryInfo.total} unfinished from{' '}
                   {missedCarryInfo.dates.length === 1 && missedCarryInfo.dates[0] === yesterdayIso
                     ? 'yesterday'
@@ -730,9 +735,9 @@ export default function TodayScreen() {
                     }
                   }}
                   accessibilityRole="button"
-                  style={[styles.carryMoveBtn, { backgroundColor: t.bgSubtle }]}
+                  style={[styles.carryMoveBtn, { backgroundColor: t.bgSubtle, borderColor: t.fg }]}
                 >
-                  <Text style={[styles.carryMoveText, { color: t.inkPrimary }]}>Move here</Text>
+                  <Text style={[styles.carryMoveText, { color: t.fg }]}>MOVE HERE</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setCarryDismissedDate(todayIso)}
@@ -740,18 +745,35 @@ export default function TodayScreen() {
                   accessibilityLabel="Dismiss yesterday reminder"
                   style={styles.carryCloseBtn}
                 >
-                  <X size={15} color={t.inkSecondary} />
+                  <X size={16} color={t.fg} strokeWidth={2} />
                 </Pressable>
               </View>
             ) : null}
 
-            {/* Unified Daily Checklist Card */}
-            <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
-              {/* His Lecture Rows (top of unified list) */}
+            {/* Unified 56dp Left Time-Column Swiss-Manga Checklist */}
+            <View style={[styles.paperCard, { backgroundColor: t.bg, borderColor: t.fg }]}>
+              {/* His Lecture Rows (calm 2-zone ledger — tapping row opens spacious 48dp sheet) */}
               {!isHer ? (
                 <>
                   {/* Maths Hero */}
-                  <View style={[styles.row, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
+                  <View
+                    style={[
+                      styles.ledgerRow,
+                      styles.rowBorder,
+                      {
+                        borderBottomColor: t.hairline,
+                        backgroundColor: mathsLoggedTodayCount > 0 ? t.accentSoft : 'transparent',
+                      },
+                    ]}
+                  >
+                    <View style={[styles.timeCol, { borderRightColor: t.hairline }]}>
+                      <Text style={[styles.timeVal, { color: mathsLoggedTodayCount > 0 ? accentText : t.fg }]}>
+                        C·{mathsHero.classesDone}
+                      </Text>
+                      <Text style={[styles.timeUnit, { color: t.inkMuted }]}>
+                        {mathsLoggedTodayCount > 1 ? `${mathsLoggedTodayCount}×` : '120M'}
+                      </Text>
+                    </View>
                     <MangaHandTick
                       checked={mathsLoggedTodayCount > 0}
                       tone="action"
@@ -759,57 +781,28 @@ export default function TodayScreen() {
                       accessibilityLabel="Toggle Maths Hero class logged today"
                       onPress={handleToggleMathsHeroToday}
                     />
-                    <View style={styles.rowBody}>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setMathsSheetVisible(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open Maths Hero options"
+                      style={styles.rowBody}
+                    >
                       <Text
                         style={[
                           styles.rowTitle,
-                          {
-                            color: mathsLoggedTodayCount > 0 ? t.inkSecondary : t.inkPrimary,
-                          },
+                          { color: mathsLoggedTodayCount > 0 ? t.inkMuted : t.fg },
                         ]}
                       >
                         Maths Hero
                       </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                        <Pressable
-                          onPress={() => {
-                            setMathsClassDraft(String(mathsHero.classesDone));
-                            setMathsEditVisible(true);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel="Set Maths Hero class number"
-                          hitSlop={6}
-                        >
-                          <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
-                            Class {mathsHero.classesDone}
-                            {mathsLoggedTodayCount > 1 ? ` · ${mathsLoggedTodayCount} today` : ''} · Edit
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => {
-                            triggerHaptic('selection');
-                            setMathsTopicsVisible(true);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel="Open Maths Hero covered chapters checklist"
-                          hitSlop={6}
-                        >
-                          <Text style={[styles.rowMeta, { color: accentText }]}>
-                            Topics ({mathsCoveredProgress.done}/{mathsCoveredProgress.total})
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                    {mathsLoggedTodayCount > 0 ? (
-                      <Pressable
-                        onPress={handleLogMathsHero}
-                        accessibilityRole="button"
-                        accessibilityLabel="Log another Maths Hero class"
-                        style={[styles.plusOneChip, { backgroundColor: t.bgSubtle, borderColor: t.borderHairline }]}
-                      >
-                        <Text style={[styles.plusOneText, { color: t.inkPrimary }]}>+1</Text>
-                      </Pressable>
-                    ) : null}
+                      <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
+                        TOPICS {mathsCoveredProgress.done}/{mathsCoveredProgress.total}
+                      </Text>
+                    </Pressable>
+                    <ChevronRight size={16} color={t.inkMuted} strokeWidth={1.8} />
                     <LocalInkSlash
                       triggerKey={slashKeys.maths_hero ?? 0}
                       surface={t.isDark ? 'dark' : 'light'}
@@ -819,11 +812,22 @@ export default function TodayScreen() {
                   {/* Reasoning (no teacher name) */}
                   <View
                     style={[
-                      styles.row,
+                      styles.ledgerRow,
                       todayCards.length > 0 && styles.rowBorder,
-                      { borderBottomColor: t.borderHairline },
+                      {
+                        borderBottomColor: t.hairline,
+                        backgroundColor: reasoningLoggedTodayCount > 0 ? t.accentSoft : 'transparent',
+                      },
                     ]}
                   >
+                    <View style={[styles.timeCol, { borderRightColor: t.hairline }]}>
+                      <Text style={[styles.timeVal, { color: reasoningLoggedTodayCount > 0 ? accentText : t.fg }]}>
+                        {reasoning.activeTopicId ? `C·${reasoning.activeClassesDone}` : '—'}
+                      </Text>
+                      <Text style={[styles.timeUnit, { color: t.inkMuted }]}>
+                        {reasoningLoggedTodayCount > 1 ? `${reasoningLoggedTodayCount}×` : '45M'}
+                      </Text>
+                    </View>
                     <MangaHandTick
                       checked={reasoningLoggedTodayCount > 0}
                       tone="action"
@@ -834,50 +838,31 @@ export default function TodayScreen() {
                     <Pressable
                       onPress={() => {
                         triggerHaptic('selection');
-                        setPickerVisible(true);
+                        if (!reasoning.activeTopicId) {
+                          setPickerVisible(true);
+                        } else {
+                          setReasoningSheetVisible(true);
+                        }
                       }}
                       accessibilityRole="button"
-                      accessibilityLabel="Pick Reasoning topic"
+                      accessibilityLabel="Open Reasoning options"
                       style={styles.rowBody}
                     >
                       <Text
                         style={[
                           styles.rowTitle,
-                          {
-                            color: reasoningLoggedTodayCount > 0 ? t.inkSecondary : t.inkPrimary,
-                          },
+                          { color: reasoningLoggedTodayCount > 0 ? t.inkMuted : t.fg },
                         ]}
                       >
                         Reasoning
                       </Text>
-                      <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
+                      <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
                         {reasoning.activeTopicTitle
-                          ? `${reasoning.activeTopicTitle} · Class ${reasoning.activeClassesDone}`
-                          : 'Tap to pick topic'}
+                          ? reasoning.activeTopicTitle.toUpperCase()
+                          : 'TAP TO PICK TOPIC'}
                       </Text>
                     </Pressable>
-                    <View style={styles.reasoningRight}>
-                      {reasoningLoggedTodayCount > 0 && reasoning.activeTopicId ? (
-                        <Pressable
-                          onPress={handleLogReasoningClass}
-                          accessibilityRole="button"
-                          accessibilityLabel="Log another Reasoning class"
-                          style={[styles.plusOneChip, { backgroundColor: t.bgSubtle, borderColor: t.borderHairline }]}
-                        >
-                          <Text style={[styles.plusOneText, { color: t.inkPrimary }]}>+1</Text>
-                        </Pressable>
-                      ) : null}
-                      {reasoning.activeTopicId ? (
-                        <Pressable
-                          onPress={handleFinishReasoningTopic}
-                          accessibilityRole="button"
-                          accessibilityLabel="Finish current Reasoning topic"
-                          style={styles.textLinkBtn}
-                        >
-                          <Text style={[styles.textLink, { color: accentText }]}>Finish</Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
+                    <ChevronRight size={16} color={t.inkMuted} strokeWidth={1.8} />
                     <LocalInkSlash
                       triggerKey={slashKeys.reasoning_yt ?? 0}
                       surface={t.isDark ? 'dark' : 'light'}
@@ -888,29 +873,41 @@ export default function TodayScreen() {
 
               {/* Self-Study / Her Planned Cards */}
               {todayCards.map((card, idx) => {
-                const isDone = card.state === 'DONE' || card.state === 'STUDIED';
+                const isDone = card.state === 'DONE';
+                const isStudied = card.state === 'STUDIED';
                 const isSkipped = card.state === 'SKIPPED';
                 const isLast = idx === todayCards.length - 1;
                 return (
                   <View
                     key={card.id}
                     style={[
-                      styles.row,
+                      styles.ledgerRow,
                       !isLast && styles.rowBorder,
                       {
-                        borderBottomColor: t.borderHairline,
-                        backgroundColor: isDone ? t.successSoft : 'transparent',
-                        opacity: isSkipped ? 0.55 : 1,
+                        borderBottomColor: t.hairline,
+                        backgroundColor: isDone
+                          ? t.successSoft
+                          : isStudied
+                            ? t.accentSoft
+                            : 'transparent',
+                        opacity: isSkipped ? 0.52 : 1,
                       },
                     ]}
                   >
+                    <View style={[styles.timeCol, { borderRightColor: t.hairline }]}>
+                      <Text style={[styles.timeVal, { color: isDone ? t.inkMuted : t.fg }]}>
+                        {card.mins}
+                      </Text>
+                      <Text style={[styles.timeUnit, { color: t.inkMuted }]}>MIN</Text>
+                    </View>
                     <MangaHandTick
                       checked={isDone}
+                      partial={isStudied}
                       tone={isHer ? 'now' : 'action'}
                       size={28}
                       accessibilityLabel={`Toggle ${card.title}`}
                       onPress={() =>
-                        handleCardSetState(card, isDone ? 'PENDING' : 'DONE')
+                        handleCardSetState(card, isDone || isStudied ? 'PENDING' : 'DONE')
                       }
                     />
                     <Pressable
@@ -926,24 +923,38 @@ export default function TodayScreen() {
                         style={[
                           styles.rowTitle,
                           {
-                            color: isDone || isSkipped ? t.inkSecondary : t.inkPrimary,
-                            textDecorationLine: card.state === 'DONE' ? 'line-through' : 'none',
+                            color: isDone || isSkipped ? t.inkMuted : t.fg,
+                            textDecorationLine: isDone ? 'line-through' : 'none',
                           },
                         ]}
                       >
                         {card.title}
                       </Text>
-                      <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
-                        {card.subject} · {card.mins}m
-                        {isSkipped ? ' · Skipped' : ''}
-                      </Text>
+                      <View style={styles.metaTagRow}>
+                        <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
+                          {card.subject.toUpperCase()}
+                        </Text>
+                        {isStudied ? (
+                          <View style={[styles.stateStamp, { borderColor: accentFill }]}>
+                            <Text style={[styles.stateStampText, { color: accentText }]}>
+                              PARTIAL
+                            </Text>
+                          </View>
+                        ) : isSkipped ? (
+                          <View style={[styles.stateStamp, { borderColor: t.hairline }]}>
+                            <Text style={[styles.stateStampText, { color: t.inkMuted }]}>
+                              SKIPPED
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                       {card.note?.trim() ? (
                         <Text style={[styles.cardNoteLine, { color: t.inkMuted }]}>
                           {card.note.trim()}
                         </Text>
                       ) : null}
                     </Pressable>
-                    <ChevronRight size={16} color={t.inkSecondary} strokeWidth={1.6} />
+                    <ChevronRight size={16} color={t.inkMuted} strokeWidth={1.8} />
                     <LocalInkSlash
                       triggerKey={slashKeys[card.id] ?? 0}
                       surface={t.isDark ? 'dark' : 'light'}
@@ -952,13 +963,13 @@ export default function TodayScreen() {
                 );
               })}
 
-              {/* Empty state — never a dead end! */}
+              {/* Empty state — single clean primary action panel */}
               {todayCards.length === 0 ? (
                 <View
                   style={[
                     styles.emptyRow,
                     !isHer && styles.rowTopBorder,
-                    { borderTopColor: t.borderHairline },
+                    { borderTopColor: t.hairline },
                   ]}
                 >
                   <Text style={[styles.emptyText, { color: t.inkMuted }]}>
@@ -996,45 +1007,48 @@ export default function TodayScreen() {
               ) : null}
             </View>
 
-            {/* Always-available quiet button to add a task for today */}
-            <Pressable
-              onPress={() => {
-                triggerHaptic('selection');
-                setAddVisible(true);
-              }}
-              accessibilityRole="button"
-              style={styles.footerAddBtn}
-            >
-              <Plus size={15} color={t.inkSecondary} strokeWidth={2.2} />
-              <Text style={[styles.footerAddText, { color: t.inkSecondary }]}>
-                Add task for today
-              </Text>
-            </Pressable>
-
-            {/* Day Complete Card with 5-petal Hanko Stamp */}
-            {isDayComplete && hasAnyActivityToday ? (
-              <View
-                style={[
-                  styles.completeCard,
-                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
-                ]}
+            {/* Only render footer add bar when tasks already exist (avoids duplicate button in empty state) */}
+            {todayCards.length > 0 ? (
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setAddVisible(true);
+                }}
+                accessibilityRole="button"
+                style={[styles.footerAddBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
               >
-                <View style={styles.completeTextCol}>
-                  <Text style={[styles.completeTitle, { color: t.inkPrimary }]}>
-                    Day complete
-                  </Text>
-                  <Text style={[styles.completeSub, { color: t.inkSecondary }]}>
-                    {doneCardsCount > 0
-                      ? `${doneCardsCount} ${doneCardsCount === 1 ? 'task' : 'tasks'} done today`
-                      : 'Classes logged for today'}
-                  </Text>
+                <Plus size={16} color={t.fg} strokeWidth={2.4} />
+                <Text style={[styles.footerAddText, { color: t.fg }]}>
+                  ADD TASK FOR TODAY
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {/* Day Complete Card — MangaFrame with Her blossom hanko OR His CLEARED chop */}
+            {isDayComplete && hasAnyActivityToday ? (
+              <MangaFrame borderColor={t.fg} tickColor={accentFill} style={{ backgroundColor: t.plane }}>
+                <View style={styles.completeCardInner}>
+                  <View style={styles.completeTextCol}>
+                    <Text style={[styles.completeTitle, { color: t.fg }]}>
+                      DAY COMPLETE
+                    </Text>
+                    <Text style={[styles.completeSub, { color: t.inkMuted }]}>
+                      {doneCardsCount > 0
+                        ? `${doneCardsCount} ${doneCardsCount === 1 ? 'task' : 'tasks'} done today`
+                        : 'Classes logged for today'}
+                    </Text>
+                  </View>
+                  {isHer ? (
+                    <MangaHankoStamp
+                      size={36}
+                      color={t.isDark ? t.nowText : t.nowFill}
+                      accessibilityLabel="Day complete stamp"
+                    />
+                  ) : (
+                    <Stamp label="CLEARED" tone="action" />
+                  )}
                 </View>
-                <MangaHankoStamp
-                  size={34}
-                  color={isHer ? (t.isDark ? t.nowText : t.nowFill) : t.success}
-                  accessibilityLabel="Day complete stamp"
-                />
-              </View>
+              </MangaFrame>
             ) : null}
           </>
         )}
@@ -1125,32 +1139,197 @@ export default function TodayScreen() {
         />
       ) : null}
 
+      {/* Maths Hero Swiss-Manga Action Sheet (spacious 48dp controls) */}
+      {!isHer ? (
+        <Modal
+          visible={mathsSheetVisible}
+          transparent
+          animationType="slide"
+          statusBarTranslucent
+          onRequestClose={() => setMathsSheetVisible(false)}
+        >
+          <View style={[styles.sheetBackdrop, { backgroundColor: t.scrim }]}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setMathsSheetVisible(false)} />
+            <View style={[styles.actionSheet, { backgroundColor: t.bg, borderTopColor: t.fg, paddingBottom: Math.max(insets.bottom, 16) }]}>
+              <View style={[styles.actionSheetHead, { borderBottomColor: t.fg }]}>
+                <View style={styles.flex}>
+                  <Text style={[styles.actionSheetKicker, { color: accentText }]}>
+                    CLASS {mathsHero.classesDone} · 120M
+                  </Text>
+                  <Text style={[styles.actionSheetTitle, { color: t.fg }]}>MATHS HERO</Text>
+                </View>
+                <Pressable onPress={() => setMathsSheetVisible(false)} style={styles.sheetCloseBtn} accessibilityRole="button" accessibilityLabel="Close">
+                  <X size={22} color={t.fg} strokeWidth={2.2} />
+                </Pressable>
+              </View>
+              <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
+              <View style={styles.actionSheetBody}>
+                <Pressable
+                  onPress={() => {
+                    handleLogMathsHero();
+                    setMathsSheetVisible(false);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.sheetPrimaryBtn, { backgroundColor: accentFill }]}
+                >
+                  <Text style={[styles.sheetPrimaryText, { color: t.onFill }]}>
+                    + LOG CLASS {mathsHero.classesDone + 1}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setMathsSheetVisible(false);
+                    setMathsClassDraft(String(mathsHero.classesDone));
+                    setMathsEditVisible(true);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.sheetOutlineBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
+                >
+                  <Text style={[styles.sheetOutlineText, { color: t.fg }]}>
+                    SET CLASS NUMBER ({mathsHero.classesDone})
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setMathsSheetVisible(false);
+                    setMathsTopicsVisible(true);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.sheetOutlineBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
+                >
+                  <Text style={[styles.sheetOutlineText, { color: t.fg }]}>
+                    COVERED TOPICS ({mathsCoveredProgress.done}/{mathsCoveredProgress.total})
+                  </Text>
+                </Pressable>
+                {mathsLoggedTodayCount > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      handleToggleMathsHeroToday();
+                      setMathsSheetVisible(false);
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.sheetOutlineBtn, { borderColor: t.nowFill, backgroundColor: t.plane }]}
+                  >
+                    <Text style={[styles.sheetOutlineText, { color: t.nowText }]}>
+                      UNDO TODAY&apos;S LOG
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* Reasoning Swiss-Manga Action Sheet (separates +1 Class from Finish Chapter safely) */}
+      {!isHer ? (
+        <Modal
+          visible={reasoningSheetVisible}
+          transparent
+          animationType="slide"
+          statusBarTranslucent
+          onRequestClose={() => setReasoningSheetVisible(false)}
+        >
+          <View style={[styles.sheetBackdrop, { backgroundColor: t.scrim }]}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setReasoningSheetVisible(false)} />
+            <View style={[styles.actionSheet, { backgroundColor: t.bg, borderTopColor: t.fg, paddingBottom: Math.max(insets.bottom, 16) }]}>
+              <View style={[styles.actionSheetHead, { borderBottomColor: t.fg }]}>
+                <View style={styles.flex}>
+                  <Text style={[styles.actionSheetKicker, { color: accentText }]}>
+                    CLASS {reasoning.activeClassesDone} · 45M
+                  </Text>
+                  <Text style={[styles.actionSheetTitle, { color: t.fg }]}>
+                    {(reasoning.activeTopicTitle ?? 'REASONING').toUpperCase()}
+                  </Text>
+                </View>
+                <Pressable onPress={() => setReasoningSheetVisible(false)} style={styles.sheetCloseBtn} accessibilityRole="button" accessibilityLabel="Close">
+                  <X size={22} color={t.fg} strokeWidth={2.2} />
+                </Pressable>
+              </View>
+              <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
+              <View style={styles.actionSheetBody}>
+                <Pressable
+                  onPress={() => {
+                    handleLogReasoningClass();
+                    setReasoningSheetVisible(false);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.sheetPrimaryBtn, { backgroundColor: accentFill }]}
+                >
+                  <Text style={[styles.sheetPrimaryText, { color: t.onFill }]}>
+                    + LOG CLASS {reasoning.activeClassesDone + 1}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setReasoningSheetVisible(false);
+                    setPickerVisible(true);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.sheetOutlineBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
+                >
+                  <Text style={[styles.sheetOutlineText, { color: t.fg }]}>
+                    SWITCH TOPIC
+                  </Text>
+                </Pressable>
+                {reasoning.activeTopicId ? (
+                  <Pressable
+                    onPress={() => {
+                      setReasoningSheetVisible(false);
+                      handleFinishReasoningTopic();
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.sheetOutlineBtn, { borderColor: t.fg, backgroundColor: t.accentSoft }]}
+                  >
+                    <Text style={[styles.sheetOutlineText, { color: accentText }]}>
+                      FINISH CHAPTER
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {reasoningLoggedTodayCount > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      handleToggleReasoningToday();
+                      setReasoningSheetVisible(false);
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.sheetOutlineBtn, { borderColor: t.nowFill, backgroundColor: t.plane }]}
+                  >
+                    <Text style={[styles.sheetOutlineText, { color: t.nowText }]}>
+                      UNDO TODAY&apos;S LOG
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
       {/* Maths Hero direct class-number setter */}
       <Modal
         visible={mathsEditVisible}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setMathsEditVisible(false)}
       >
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-        <Pressable
-          style={[styles.modalBackdrop, { backgroundColor: t.scrim }]}
-          onPress={() => setMathsEditVisible(false)}
-        >
-          <Pressable
+        <View style={[styles.modalBackdrop, { backgroundColor: t.scrim }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMathsEditVisible(false)} />
+          <View
             style={[
               styles.modalCard,
-              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+              { backgroundColor: t.bg, borderColor: t.fg },
             ]}
-            onPress={() => undefined}
           >
-            <Text style={[styles.modalTitle, { color: t.inkPrimary }]}>
-              Set current class number
+            <Text style={[styles.modalTitle, { color: t.fg }]}>
+              SET CLASS NUMBER
             </Text>
-            <Text style={[styles.modalSub, { color: t.inkSecondary }]}>
+            <Text style={[styles.modalSub, { color: t.inkMuted }]}>
               Jump straight to the Maths Hero class you are on.
             </Text>
             <TextInput
@@ -1158,14 +1337,14 @@ export default function TodayScreen() {
               onChangeText={(txt) => setMathsClassDraft(txt.replace(/[^0-9]/g, ''))}
               keyboardType="number-pad"
               placeholder="e.g. 42"
-              placeholderTextColor={t.inkSecondary}
+              placeholderTextColor={t.inkMuted}
               returnKeyType="done"
               style={[
                 styles.modalInput,
                 {
-                  color: t.inkPrimary,
-                  borderColor: t.borderHairline,
-                  backgroundColor: t.bgPaper,
+                  color: t.fg,
+                  borderColor: t.fg,
+                  backgroundColor: t.plane,
                 },
               ]}
             />
@@ -1173,9 +1352,9 @@ export default function TodayScreen() {
               <Pressable
                 onPress={() => setMathsEditVisible(false)}
                 accessibilityRole="button"
-                style={[styles.modalCancelBtn, { borderColor: t.borderHairline }]}
+                style={[styles.modalCancelBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
               >
-                <Text style={[styles.modalCancelText, { color: t.inkPrimary }]}>Cancel</Text>
+                <Text style={[styles.modalCancelText, { color: t.fg }]}>CANCEL</Text>
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -1192,11 +1371,11 @@ export default function TodayScreen() {
                 accessibilityRole="button"
                 style={[styles.modalSaveBtn, { backgroundColor: accentFill }]}
               >
-                <Text style={[styles.modalSaveText, { color: t.onFill }]}>Save</Text>
+                <Text style={[styles.modalSaveText, { color: t.onFill }]}>SAVE</Text>
               </Pressable>
             </View>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
         </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
@@ -1250,32 +1429,63 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingLeft: 14,
-    paddingRight: 6,
-    minHeight: 42,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    paddingLeft: 12,
+    paddingRight: 4,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
   },
-  carryText: { flex: 1, fontFamily: FONTS.medium, fontSize: 12 },
+  carryText: { flex: 1, fontFamily: FONTS.semibold, fontSize: 12 },
   carryMoveBtn: {
-    minHeight: 38,
+    minHeight: 36,
     paddingHorizontal: 10,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.none,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  carryMoveText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  carryCloseBtn: { width: 38, minHeight: 38, alignItems: 'center', justifyContent: 'center' },
+  carryMoveText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4 },
+  carryCloseBtn: { width: 40, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   footerAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minHeight: 44,
-    alignSelf: 'center',
-    paddingHorizontal: 14,
+    gap: 8,
+    minHeight: 48,
+    borderWidth: 1.5,
+    borderRadius: RADIUS.none,
   },
-  footerAddText: { fontFamily: FONTS.medium, fontSize: 13 },
+  footerAddText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
+  sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
+  actionSheet: { borderTopWidth: 2 },
+  actionSheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 14,
+    borderBottomWidth: 2,
+    gap: 10,
+  },
+  actionSheetKicker: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
+  actionSheetTitle: { fontFamily: FONTS.condensed, fontSize: 24, lineHeight: 28, letterSpacing: 0.4 },
+  sheetCloseBtn: { width: GRID.touchMin, minHeight: GRID.touchMin, alignItems: 'center', justifyContent: 'center' },
+  actionSheetBody: { padding: GRID.outerMargin, gap: 10 },
+  sheetPrimaryBtn: {
+    minHeight: 50,
+    borderRadius: RADIUS.none,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetPrimaryText: { fontFamily: FONTS.condensed, fontSize: 19, letterSpacing: 1.0 },
+  sheetOutlineBtn: {
+    minHeight: GRID.touchMin,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetOutlineText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
   modalBackdrop: {
     flex: 1,
     alignItems: 'center',
@@ -1285,43 +1495,43 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: RADIUS.card + 2,
-    borderWidth: 1,
+    borderRadius: RADIUS.none,
+    borderWidth: 2,
     padding: 18,
     gap: 10,
   },
-  modalTitle: { fontFamily: FONTS.semibold, fontSize: 17 },
+  modalTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.6 },
   modalSub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
   modalInput: {
-    minHeight: 46,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: 48,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     paddingHorizontal: 12,
     fontFamily: FONTS.semibold,
-    fontSize: 16,
+    fontSize: 18,
     fontVariant: ['tabular-nums'],
   },
   modalBtnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   modalCancelBtn: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: RADIUS.card,
-    borderWidth: 1,
+    minHeight: GRID.touchMin,
+    borderRadius: RADIUS.none,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalCancelText: { fontFamily: FONTS.medium, fontSize: 14 },
+  modalCancelText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
   modalSaveBtn: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: RADIUS.card,
+    minHeight: GRID.touchMin,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalSaveText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  modalSaveText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
   content: {
     paddingHorizontal: GRID.outerMargin,
-    paddingTop: 4,
+    paddingTop: 12,
     paddingBottom: 32,
     gap: 16,
   },
@@ -1370,48 +1580,57 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     overflow: 'hidden',
   },
-  row: {
+  ledgerRow: {
     position: 'relative',
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 56,
-    paddingHorizontal: 12,
+    minHeight: 62,
+    paddingRight: 12,
     paddingVertical: 10,
-    gap: 10,
+    gap: 6,
+  },
+  timeCol: {
+    width: 56,
+    paddingRight: 8,
+    paddingLeft: 4,
+    borderRightWidth: 1.5,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+    gap: 1,
+  },
+  timeVal: {
+    fontFamily: FONTS.condensed,
+    fontSize: 20,
+    lineHeight: 22,
+    fontVariant: ['tabular-nums'],
+  },
+  timeUnit: {
+    fontFamily: FONTS.bold,
+    fontSize: 9,
+    letterSpacing: 0.6,
   },
   rowBorder: { borderBottomWidth: 1 },
   rowTopBorder: { borderTopWidth: 1 },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 0,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowBody: { flex: 1, gap: 2 },
+  rowBody: { flex: 1, gap: 2, paddingRight: 4 },
   rowTitle: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 21 },
+  metaTagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  stateStamp: {
+    borderWidth: 1,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: RADIUS.none,
+  },
+  stateStampText: { fontFamily: FONTS.bold, fontSize: 9, letterSpacing: 0.6 },
   cardNoteLine: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 16, marginTop: 2 },
   rowMeta: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    lineHeight: 17,
+    fontFamily: FONTS.bold,
+    fontSize: 10,
+    lineHeight: 14,
+    letterSpacing: 0.4,
     fontVariant: ['tabular-nums'],
   },
-  reasoningRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  plusOneChip: {
-    minWidth: 34,
-    minHeight: 30,
-    paddingHorizontal: 8,
-    borderRadius: 0,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  plusOneText: { fontFamily: FONTS.bold, fontSize: 12, fontVariant: ['tabular-nums'] },
-  textLinkBtn: { minHeight: 32, paddingHorizontal: 4, justifyContent: 'center' },
-  textLink: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.3 },
   emptyRow: {
     paddingHorizontal: 14,
     paddingVertical: 16,
@@ -1421,46 +1640,44 @@ const styles = StyleSheet.create({
   emptyBtnRow: { flexDirection: 'row', gap: 10 },
   emptyPrimaryBtn: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyPrimaryText: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.8 },
   emptyOutlineBtn: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 46,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyOutlineText: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.8 },
-  completeCard: {
+  completeCardInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 0,
-    borderWidth: 2,
     gap: 12,
   },
   completeTextCol: { flex: 1, gap: 2 },
-  completeTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
+  completeTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.8 },
   completeSub: { fontFamily: FONTS.regular, fontSize: 13, fontVariant: ['tabular-nums'] },
   pauseWrap: {
     padding: 20,
     gap: 8,
     alignItems: 'flex-start',
   },
-  pauseTitle: { fontFamily: FONTS.semibold, fontSize: 17 },
+  pauseTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.6 },
   pauseSub: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
   primaryPill: {
     marginTop: 6,
-    minHeight: 44,
-    paddingHorizontal: 20,
-    borderRadius: RADIUS.pill,
+    minHeight: 48,
+    paddingHorizontal: 22,
+    borderRadius: RADIUS.none,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryPillText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  primaryPillText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
 });
