@@ -27,8 +27,8 @@ import { triggerHaptic } from '../../core/native/haptics';
 import type { WeeklyCard, WeeklyCardState } from '../../core/weekly/types';
 import {
   getSem3ExamStakeBySubject,
-  SEM3_CLEAN_CHAPTERS,
 } from '../../seeds/nursing/sem3CleanChapters';
+import { findCleanChapterForAtomicId } from '../../seeds/nursing/nursingIdBridge';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
@@ -38,7 +38,6 @@ const HIS_SUBJECT_CHIPS = ['Computers', 'English', 'GA & J&K UT', 'Revision', 'G
 const HER_SUBJECT_CHIPS = ['AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I', 'General'] as const;
 
 const TRI_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
-const SEM3_BY_ID = new Map(SEM3_CLEAN_CHAPTERS.map((ch) => [ch.id, ch]));
 
 export function CardActionSheet({
   card,
@@ -89,7 +88,7 @@ export function CardActionSheet({
   const contextInfo = useMemo(() => {
     if (!card) return { label: '', text: '', stakePill: null as string | null };
     if (isHer) {
-      const ch = card.topicId ? SEM3_BY_ID.get(card.topicId) : undefined;
+      const ch = card.topicId ? findCleanChapterForAtomicId(card.topicId) : null;
       const stake = getSem3ExamStakeBySubject(ch?.subjectShort ?? card.subject);
       return {
         label: ch ? ch.unitLabel : stake ? stake.subjectName : 'Notes',

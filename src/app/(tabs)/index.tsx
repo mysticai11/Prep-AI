@@ -32,6 +32,7 @@ import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
+import { resolveMilestoneProgress } from '../../seeds/nursing/nursingIdBridge';
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
 import { addDays, diffDays, getCurrentCalendarDate } from '../../core/time/studyDate';
 import { getGreetingForHour, useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
@@ -214,15 +215,17 @@ export default function TodayScreen() {
     } catch {
       topicIds = [];
     }
-    const topicById = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
-    const done = topicIds.filter((id) => topicById.get(id)?.mastery_status === 'SOLID').length;
+    const doneIds = new Set(
+      canonicalTopics.filter((ct) => ct.mastery_status === 'SOLID').map((ct) => ct.id),
+    );
+    const prog = resolveMilestoneProgress(topicIds, doneIds);
     const daysLeft = diffDays(todayIso as StudyDate, ms.exam_date as StudyDate);
     return {
       id: ms.id,
       title: ms.title,
       daysLeft,
-      done,
-      total: topicIds.length,
+      done: prog.done,
+      total: prog.total,
     };
   }, [isHer, examMilestones, activeWorkspaceId, canonicalTopics, todayIso]);
 

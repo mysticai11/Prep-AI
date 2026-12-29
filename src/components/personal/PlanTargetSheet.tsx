@@ -26,9 +26,12 @@ import {
 } from '../../core/weekly/syllabusSpreader';
 import {
   buildNursingAtomicTopicId,
+  cleanNursingTopicTitle,
+  cleanNursingUnitTitle,
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../../seeds/nursing/incBscNursingCurriculum';
+import { expandCleanOrAtomicIdsToAtomic } from '../../seeds/nursing/nursingIdBridge';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
@@ -108,10 +111,10 @@ export function PlanTargetSheet({
             items.push({
               id,
               subject: course.shortLabel,
-              title: rawTopics[i].trim(),
+              title: cleanNursingTopicTitle(rawTopics[i].trim()),
               mins: 45,
               blocks: 1,
-              note: `Unit ${unit.unitNumber} · ${unit.title}`,
+              note: `Unit ${unit.unitNumber} · ${cleanNursingUnitTitle(unit.title)}`,
             });
           }
         }
@@ -153,8 +156,11 @@ export function PlanTargetSheet({
     setDaysInput(String(preselectedDays && preselectedDays > 0 ? preselectedDays : 7));
     if (preselectedIds && preselectedIds.length > 0) {
       setMode('PICK');
+      const expandedIds = isHer
+        ? expandCleanOrAtomicIdsToAtomic(preselectedIds)
+        : preselectedIds;
       const map: Record<string, boolean> = {};
-      for (const id of preselectedIds) map[id] = true;
+      for (const id of expandedIds) map[id] = true;
       setSelectedIds(map);
     } else {
       setMode('FULL');

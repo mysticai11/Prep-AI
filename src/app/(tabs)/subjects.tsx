@@ -18,6 +18,7 @@ import {
   type TriExamId,
 } from '../../core/onboarding/onboardingGuard';
 import { triggerHaptic } from '../../core/native/haptics';
+import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import {
   buildNursingAtomicTopicId,
   getNursingSemesterSeed,
@@ -25,6 +26,7 @@ import {
 } from '../../seeds/nursing/incBscNursingCurriculum';
 import { TRI_EXAM_TOPICS, type TriExamSubject } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
+import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID } from '../../theme/tokens';
 
@@ -110,8 +112,12 @@ export default function SyllabusScreen() {
     return map;
   }, [canonicalTopics]);
 
+  const { todayIso } = useLiveCalendarDate();
+  const syncCardsForTopicMastery = useWeeklyStore((s) => s.syncCardsForTopicMastery);
+
   const handleToggle = (id: string, currentlyDone: boolean) => {
     toggleTopicLearned(id);
+    syncCardsForTopicMastery(id, todayIso, !currentlyDone);
     if (!currentlyDone) {
       setSlashKeys((prev) => ({ ...prev, [id]: Date.now() }));
     }

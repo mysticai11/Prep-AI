@@ -20,6 +20,7 @@ import {
   getSem3ExamStakeBySubject,
   SEM3_CLEAN_CHAPTERS,
 } from '../../seeds/nursing/sem3CleanChapters';
+import { isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
@@ -127,8 +128,14 @@ export function ManualWeekBuilderSheet({
 
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
+    const doneIds = new Set<string>();
     for (const ct of canonicalTopics) {
-      map.set(ct.id, ct.mastery_status === 'SOLID');
+      const solid = ct.mastery_status === 'SOLID';
+      map.set(ct.id, solid);
+      if (solid) doneIds.add(ct.id);
+    }
+    for (const ch of SEM3_CLEAN_CHAPTERS) {
+      if (isCleanOrAtomicTopicDone(ch.id, doneIds)) map.set(ch.id, true);
     }
     return map;
   }, [canonicalTopics]);

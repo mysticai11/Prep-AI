@@ -30,6 +30,10 @@ import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
+import {
+  expandCleanOrAtomicIdsToAtomic,
+  resolveMilestoneProgress,
+} from '../../seeds/nursing/nursingIdBridge';
 import { addDays, diffDays } from '../../core/time/studyDate';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
@@ -201,9 +205,13 @@ export default function PlanScreen() {
     [selectedCards],
   );
 
-  const herTests = useMemo(() => {
+  const [showArchivedTests, setShowArchivedTests] = useState(false);
+
+  const allHerTests = useMemo(() => {
     if (!isHer) return [];
-    const byId = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
+    const doneIds = new Set(
+      canonicalTopics.filter((ct) => ct.mastery_status === 'SOLID').map((ct) => ct.id),
+    );
     return examMilestones
       .filter((m) => m.workspace_id === activeWorkspaceId)
       .sort((a, b) => a.exam_date.localeCompare(b.exam_date))
@@ -215,19 +223,29 @@ export default function PlanScreen() {
         } catch {
           ids = [];
         }
-        const done = ids.filter((id) => byId.get(id)?.mastery_status === 'SOLID').length;
-        const leftIds = ids.filter((id) => byId.get(id)?.mastery_status !== 'SOLID');
+        const prog = resolveMilestoneProgress(ids, doneIds);
         return {
           id: m.id,
           title: m.title,
+          status: m.status,
           examDate: m.exam_date,
           daysLeft: diffDays(todayIso as StudyDate, m.exam_date as StudyDate),
-          done,
-          total: ids.length,
-          leftIds,
+          done: prog.done,
+          total: prog.total,
+          leftIds: prog.leftIds,
         };
       });
   }, [isHer, examMilestones, activeWorkspaceId, canonicalTopics, todayIso]);
+
+  const activeHerTests = useMemo(
+    () => allHerTests.filter((m) => m.status === 'ACTIVE'),
+    [allHerTests],
+  );
+  const archivedHerTests = useMemo(
+    () => allHerTests.filter((m) => m.status !== 'ACTIVE'),
+    [allHerTests],
+  );
+  const herTests = showArchivedTests ? [...activeHerTests, ...archivedHerTests] : activeHerTests;
 
   const handleShiftWeek = (delta: number) => {
     triggerHaptic('selection');
@@ -633,17 +651,30 @@ export default function PlanScreen() {
           <View style={styles.testsSection}>
             <View style={styles.dayHeaderRow}>
               <Text style={[styles.sectionTitle, { color: t.inkPrimary }]}>Class tests</Text>
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('selection');
-                  openClassTest(null);
-                }}
-                accessibilityRole="button"
-                style={styles.textActionBtn}
-              >
-                <Plus size={14} color={accentText} strokeWidth={2.2} />
-                <Text style={[styles.textAction, { color: accentText }]}>New Class Test</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {archivedHerTests.length > 0 ? (
+                  <Pressable
+                    onPress={() => setShowArchivedTests((v) => !v)}
+                    accessibilityRole="button"
+                    style={styles.textActionBtn}
+                  >
+                    <Text style={[styles.textAction, { color: t.inkSecondary }]}>
+                      {showArchivedTests ? 'Hide done' : `Done (${archivedHerTests.length})`}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    openClassTest(null);
+                  }}
+                  accessibilityRole="button"
+                  style={styles.textActionBtn}
+                >
+                  <Plus size={14} color={accentText} strokeWidth={2.2} />
+                  <Text style={[styles.textAction, { color: accentText }]}>New Class Test</Text>
+                </Pressable>
+              </View>
             </View>
 
             <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
@@ -670,21 +701,25 @@ export default function PlanScreen() {
                       accessibilityRole="button"
                       style={styles.cardBody}
                     >
-                      <Text style={[styles.cardTitle, { color: t.inkPrimary }]}>{ms.title}</Text>
+                      <Text style={[styles.cardTitle, { color: ms.status === 'ACTIVE' ? t.inkPrimary : t.inkSecondary }]}>
+                        {ms.title}{ms.status !== 'ACTIVE' ? ' · DONE' : ''}
+                      </Text>
                       <Text style={[styles.durText, { color: t.inkSecondary }]}>
-                        {ms.daysLeft > 0
-                          ? `${ms.daysLeft}d left`
-                          : ms.daysLeft === 0
-                            ? 'Today'
-                            : 'Passed'}{' '}
+                        {ms.status !== 'ACTIVE'
+                          ? 'Completed'
+                          : ms.daysLeft > 0
+                            ? `${ms.daysLeft}d left`
+                            : ms.daysLeft === 0
+                              ? 'Today'
+                              : 'Passed'}{' '}
                         · {ms.done}/{ms.total} chapters ready
                       </Text>
                     </Pressable>
-                    {ms.leftIds.length > 0 ? (
+                    {ms.status === 'ACTIVE' && ms.leftIds.length > 0 ? (
                       <Pressable
                         onPress={() => {
                           triggerHaptic('selection');
-                          setSpreadTestIds(ms.leftIds);
+                          setSpreadTestIds(expandCleanOrAtomicIdsToAtomic(ms.leftIds));
                           setSpreadTestDays(Math.max(1, ms.daysLeft - 1));
                           setSpreadTestTitle(`SPREAD: ${ms.title}`);
                           setPlanTargetVisible(true);

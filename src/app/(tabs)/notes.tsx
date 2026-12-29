@@ -22,12 +22,12 @@ import {
 } from '../../core/onboarding/onboardingGuard';
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
+import { getNursingSubjectTags } from '../../seeds/nursing/nursingIdBridge';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
-const HER_TAGS = ['General', 'AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I'] as const;
 const HIS_TAGS = ['General', 'Computers', 'English', 'GA & J&K UT', 'Maths', 'Reasoning'] as const;
 
 function extractTag(appliedSummary: string | null | undefined): string | null {
@@ -64,7 +64,11 @@ export default function NotesScreen() {
   );
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
-  const subjectTags = isHer ? HER_TAGS : HIS_TAGS;
+  const nursingSemester = (profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  const subjectTags = useMemo(
+    () => (isHer ? getNursingSubjectTags(nursingSemester) : HIS_TAGS),
+    [isHer, nursingSemester],
+  );
 
   const [query, setQuery] = useState('');
   const [envelopeOpen, setEnvelopeOpen] = useState(false);

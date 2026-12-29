@@ -110,6 +110,7 @@ interface WeeklyStoreState {
   ) => LastCardStateUndo | null;
 
   undoLastCardState: () => LastCardStateUndo | null;
+  syncCardsForTopicMastery: (topicId: string, dateIso: string, isDone: boolean) => number;
 
   // His simple class logs
   setMathsHeroClassNumber: (classNumber: number) => void;
@@ -537,6 +538,33 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       lastCardUndo: null,
     }));
     return undo;
+  },
+
+  syncCardsForTopicMastery: (topicId, dateIso, isDone) => {
+    const wsId = get().workspaceId;
+    if (!wsId || !topicId) return 0;
+    const allCards = Object.values(get().cardsByDate).flat();
+    const totalWithTopic = allCards.filter((c) => c.topicId === topicId).length;
+    const dayList = get().cardsByDate[dateIso] ?? [];
+    const matchingToday = dayList.filter((c) => c.topicId === topicId);
+    // Avoid auto-closing multi-part (1/3)..(3/3) spreads from a single syllabus tick.
+    if (matchingToday.length !== 1 || totalWithTopic > 1) return 0;
+    const card = matchingToday[0];
+    const nextState: WeeklyCardState = isDone ? 'DONE' : 'PENDING';
+    if (isDone && card.state !== 'PENDING') return 0;
+    if (!isDone && card.state !== 'DONE') return 0;
+    const now = Date.now();
+    const db = getDatabase();
+    updateWeeklyCardStateInDb(db, card.id, wsId, nextState, card.logBlockId ?? null, now);
+    set((s) => ({
+      cardsByDate: {
+        ...s.cardsByDate,
+        [dateIso]: (s.cardsByDate[dateIso] ?? []).map((c) =>
+          c.id === card.id ? { ...c, state: nextState, updatedAt: now } : c,
+        ),
+      },
+    }));
+    return 1;
   },
 
   setMathsHeroClassNumber: (classNumber) => {

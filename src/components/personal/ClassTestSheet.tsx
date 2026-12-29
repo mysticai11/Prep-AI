@@ -31,6 +31,11 @@ import {
   SEM3_CLEAN_CHAPTERS,
   SEM3_EXAM_STAKES,
 } from '../../seeds/nursing/sem3CleanChapters';
+import { isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
+import {
+  isNursingWorkspaceProfile,
+  parseWorkspaceProfile,
+} from '../../core/onboarding/onboardingGuard';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
@@ -51,8 +56,26 @@ export function ClassTestSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
+  const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const activeWs = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
+    [workspaces, activeWorkspaceId],
+  );
+  const activeProfile = useMemo(
+    () =>
+      activeWs
+        ? parseWorkspaceProfile(activeWs.profile_json, activeWs.typing_benchmark_wpm)
+        : null,
+    [activeWs],
+  );
+  const nursingSemester = activeProfile?.nursingSemester ?? 3;
+  const isHer = Boolean(
+    activeProfile &&
+      (activeProfile.personalRole === 'her_nursing' ||
+        isNursingWorkspaceProfile(activeProfile)),
+  );
   const examMilestones = useExamStore((s) => s.examMilestones);
   const createExamMilestone = useExamStore((s) => s.createExamMilestone);
   const updateExamMilestone = useExamStore((s) => s.updateExamMilestone);
@@ -105,11 +128,22 @@ export function ClassTestSheet({
     () => new Map(SEM3_CLEAN_CHAPTERS.map((c) => [c.id, c])),
     [],
   );
+  const doneIdsSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const ct of canonicalTopics) {
+      if (ct.mastery_status === 'SOLID') s.add(ct.id);
+    }
+    return s;
+  }, [canonicalTopics]);
+
   const topicDoneById = useMemo(() => {
     const map = new Map<string, boolean>();
     for (const ct of canonicalTopics) map.set(ct.id, ct.mastery_status === 'SOLID');
+    for (const ch of SEM3_CLEAN_CHAPTERS) {
+      if (isCleanOrAtomicTopicDone(ch.id, doneIdsSet)) map.set(ch.id, true);
+    }
     return map;
-  }, [canonicalTopics]);
+  }, [canonicalTopics, doneIdsSet]);
 
   const selectedCount = useMemo(
     () => Object.values(selectedIds).filter(Boolean).length,
@@ -135,6 +169,11 @@ export function ClassTestSheet({
   };
 
   const handleSaveForm = () => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      showKuonAlert('Add a title', 'Give this class test a short name before saving.');
+      return;
+    }
     const ids = Object.entries(selectedIds)
       .filter(([, on]) => on)
       .map(([id]) => id);
@@ -143,7 +182,7 @@ export function ClassTestSheet({
     if (isEditingExisting && activeMilestone) {
       updateExamMilestone({
         id: activeMilestone.id,
-        title: title.trim() || 'Class Test',
+        title: cleanTitle,
         examDate: testDate,
         unitTopicIds: ids,
       });
@@ -151,8 +190,8 @@ export function ClassTestSheet({
       return;
     }
     createExamMilestone({
-      semester: 3,
-      title: title.trim() || 'Class Test',
+      semester: nursingSemester,
+      title: cleanTitle,
       kind: 'CLASS_TEST',
       examDate: testDate,
       unitTopicIds: ids,
@@ -163,9 +202,28 @@ export function ClassTestSheet({
 
   const handleArchiveDone = () => {
     if (!activeMilestone) return;
-    triggerHaptic('success');
-    archiveExamMilestone(activeMilestone.id, true);
-    onClose();
+    const isCompleted = activeMilestone.status !== 'ACTIVE';
+    if (isCompleted) {
+      triggerHaptic('selection');
+      archiveExamMilestone(activeMilestone.id, false);
+      onClose();
+      return;
+    }
+    showKuonAlert(
+      'Mark test done?',
+      `Move "${activeMilestone.title}" to Done? Your Syllabus checkmarks stay saved.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Mark done',
+          onPress: () => {
+            triggerHaptic('success');
+            archiveExamMilestone(activeMilestone.id, true);
+            onClose();
+          },
+        },
+      ],
+    );
   };
 
   const handleDelete = () => {
@@ -259,8 +317,14 @@ export function ClassTestSheet({
             </View>
             <Pressable
               onPress={() => {
-                if (isEditingExisting) setIsEditingExisting(false);
-                else onClose();
+                if (isEditingExisting) {
+                  showKuonAlert('Discard edits?', 'Unsaved changes to this class test will be lost.', [
+                    { text: 'Keep editing', style: 'cancel' },
+                    { text: 'Discard', style: 'destructive', onPress: () => setIsEditingExisting(false) },
+                  ]);
+                } else {
+                  onClose();
+                }
               }}
               accessibilityRole="button"
               style={styles.closeBtn}
@@ -452,7 +516,9 @@ export function ClassTestSheet({
                   style={[styles.primaryDoneBtn, { backgroundColor: t.nowFill }]}
                 >
                   <Check size={16} color={t.onFill} strokeWidth={2.4} />
-                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>Mark done</Text>
+                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>
+                    {activeMilestone.status !== 'ACTIVE' ? 'Reopen test' : 'Mark done'}
+                  </Text>
                 </Pressable>
               </View>
 
@@ -510,7 +576,7 @@ export function ClassTestSheet({
                 {showCal ? (
                   <SimpleCalendarPicker
                     selectedDate={testDate}
-                    minDate={todayIso}
+                    minDate={isEditingExisting && testDate < todayIso ? testDate : todayIso}
                     accentColor={t.nowFill}
                     onSelectDate={(iso) => {
                       setTestDate(iso);

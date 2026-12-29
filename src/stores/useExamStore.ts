@@ -214,6 +214,10 @@ import {
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../seeds/nursing/incBscNursingCurriculum';
+import {
+  findIncAtomicSeedById,
+  getAtomicIdsForCleanChapterId,
+} from '../seeds/nursing/nursingIdBridge';
 import { getClinicalProceduresForSemester } from '../seeds/nursing/incClinicalLogbook';
 import { rebuildOfflineSearchIndex, type SearchDocInput } from '../db/searchRepository';
 import {
@@ -3788,7 +3792,35 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
           { workspace_id: s.activeWorkspaceId, topic_id: row.id, is_delta: 0, exam_weight: tri.tier === 1 ? 2 : 1 },
         ];
       } else {
-        return;
+        const inc = findIncAtomicSeedById(topicId);
+        if (!inc) return;
+        const row: DbCanonicalTopicRow = {
+          id: inc.id,
+          title: inc.title,
+          subject: inc.subject,
+          yield_marks: inc.isUniversity ? 2 : 1,
+          est_hours: inc.estHours,
+          mastery_status: 'TODO',
+          skipped: 0,
+          pdf_uri: null,
+          pdf_page: null,
+          subtopics_json: JSON.stringify([inc.title]),
+          subtopics_done_json: '[]',
+          pyq_frequency_label: inc.unitHeaderLabel,
+          trap_2026_note: inc.mandatoryNote,
+          course_guidance: inc.guidance,
+          is_custom: 0,
+          is_customized: 0,
+          is_high_yield: inc.isUniversity ? 1 : 0,
+          priority_order: 99,
+        };
+        upsertCustomCanonicalTopic(row, s.activeWorkspaceId, 0, inc.isUniversity ? 2 : 1);
+        target = row;
+        nextTopics = [...nextTopics, row];
+        nextLinks = [
+          ...nextLinks,
+          { workspace_id: s.activeWorkspaceId, topic_id: row.id, is_delta: 0, exam_weight: inc.isUniversity ? 2 : 1 },
+        ];
       }
     }
 
@@ -3801,8 +3833,58 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     };
     updateCanonicalTopicRow(updated);
     updateCanonicalTopicSubtopicsDone(updated.id, nextSolid ? allSubs : []);
+
+    const updatedById = new Map<string, DbCanonicalTopicRow>([[updated.id, updated]]);
+
+    // 2-way Her bridge: toggling a clean s3c_* chapter also syncs its mapped official inc_s3_* atomic points.
+    const mappedAtomics = getAtomicIdsForCleanChapterId(updated.id);
+    if (mappedAtomics.length > 0) {
+      for (const aId of mappedAtomics) {
+        let aRow = nextTopics.find((ct) => ct.id === aId);
+        if (!aRow) {
+          const inc = findIncAtomicSeedById(aId);
+          if (!inc) continue;
+          aRow = {
+            id: inc.id,
+            title: inc.title,
+            subject: inc.subject,
+            yield_marks: inc.isUniversity ? 2 : 1,
+            est_hours: inc.estHours,
+            mastery_status: 'TODO',
+            skipped: 0,
+            pdf_uri: null,
+            pdf_page: null,
+            subtopics_json: JSON.stringify([inc.title]),
+            subtopics_done_json: '[]',
+            pyq_frequency_label: inc.unitHeaderLabel,
+            trap_2026_note: inc.mandatoryNote,
+            course_guidance: inc.guidance,
+            is_custom: 0,
+            is_customized: 0,
+            is_high_yield: inc.isUniversity ? 1 : 0,
+            priority_order: 99,
+          };
+          upsertCustomCanonicalTopic(aRow, s.activeWorkspaceId, 0, inc.isUniversity ? 2 : 1);
+          nextTopics = [...nextTopics, aRow];
+          nextLinks = [
+            ...nextLinks,
+            { workspace_id: s.activeWorkspaceId, topic_id: aRow.id, is_delta: 0, exam_weight: inc.isUniversity ? 2 : 1 },
+          ];
+        }
+        const aSubs = parseStringList(aRow.subtopics_json);
+        const aUpdated: DbCanonicalTopicRow = {
+          ...aRow,
+          mastery_status: nextSolid ? 'SOLID' : 'TODO',
+          subtopics_done_json: nextSolid ? JSON.stringify(aSubs) : '[]',
+        };
+        updateCanonicalTopicRow(aUpdated);
+        updateCanonicalTopicSubtopicsDone(aUpdated.id, nextSolid ? aSubs : []);
+        updatedById.set(aUpdated.id, aUpdated);
+      }
+    }
+
     set({
-      canonicalTopics: nextTopics.map((ct) => (ct.id === target!.id ? updated : ct)),
+      canonicalTopics: nextTopics.map((ct) => updatedById.get(ct.id) ?? ct),
       workspaceTopics: nextLinks,
     });
   },
