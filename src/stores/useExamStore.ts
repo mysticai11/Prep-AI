@@ -52,6 +52,10 @@ import {
   MATHS_HERO_TOTAL_CLASSES,
 } from '../core/onboarding/hybridPriority';
 import {
+  SEM3_CLEAN_CHAPTERS,
+  SEM3_EXAM_STAKES,
+} from '../seeds/nursing/sem3CleanChapters';
+import {
   LEGACY_TRI_TOPIC_MAP,
   TRI_EXAM_BLUEPRINTS,
   TRI_EXAM_SUBJECTS,
@@ -1176,6 +1180,49 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       setPref('v16_master_syllabus_sync_v1', '1');
     }
 
+    // One-time v16 clean Sem 3 Nursing chapters (38 s3c_* rows) sync for existing Her installs.
+    // Keeps incBscNursingCurriculum.ts verbatim data untouched.
+    if (getPref('v16_her_clean_sem3_v1', '0') !== '1') {
+      const preSnapHer = loadFullSnapshot();
+      const herWs = preSnapHer.workspaces.find((w) => w.id === 'bsc_nursing_inc');
+      if (herWs) {
+        const stakeByCode = new Map(SEM3_EXAM_STAKES.map((st) => [st.courseCode, st]));
+        const topicById = new Map(preSnapHer.canonicalTopics.map((ct) => [ct.id, ct]));
+        let order = 1;
+        for (const ch of SEM3_CLEAN_CHAPTERS) {
+          const stake = stakeByCode.get(ch.courseCode);
+          if (!topicById.has(ch.id)) {
+            const row: DbCanonicalTopicRow = {
+              id: ch.id,
+              title: ch.title,
+              subject: ch.subjectShort,
+              yield_marks: 1,
+              est_hours: ch.defaultMins / 60,
+              mastery_status: 'TODO',
+              skipped: 0,
+              pdf_uri: null,
+              pdf_page: null,
+              subtopics_json: '[]',
+              subtopics_done_json: '[]',
+              pyq_frequency_label: ch.unitLabel,
+              trap_2026_note: stake?.stakeDetail ?? null,
+              course_guidance: ch.courseCode,
+              is_custom: 0,
+              is_customized: 0,
+              is_high_yield: stake?.stakePill === '75M Univ' ? 1 : 0,
+              priority_order: order,
+            };
+            upsertCustomCanonicalTopic(row, herWs.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+            topicById.set(row.id, row);
+          } else {
+            linkTopicToWorkspace(herWs.id, ch.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+          }
+          order += 1;
+        }
+      }
+      setPref('v16_her_clean_sem3_v1', '1');
+    }
+
     const snap = loadFullSnapshot();
 
     const theme = getThemePref();
@@ -2130,6 +2177,56 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       profile_json: JSON.stringify(nextProfile),
     };
     insertWorkspaceRow(nextWs);
+    // Ensure clean 38 Sem 3 chapters exist in canonical_topics for Syllabus & ClassTestSheet
+    if (payload.nursingSemester === 3) {
+      const stakeByCode = new Map(SEM3_EXAM_STAKES.map((st) => [st.courseCode, st]));
+      const existingById = new Map(s.canonicalTopics.map((ct) => [ct.id, ct]));
+      const addedTopics: DbCanonicalTopicRow[] = [];
+      const addedLinks: DbWorkspaceTopicRow[] = [];
+      let order = 1;
+      for (const ch of SEM3_CLEAN_CHAPTERS) {
+        const stake = stakeByCode.get(ch.courseCode);
+        if (!existingById.has(ch.id)) {
+          const row: DbCanonicalTopicRow = {
+            id: ch.id,
+            title: ch.title,
+            subject: ch.subjectShort,
+            yield_marks: 1,
+            est_hours: ch.defaultMins / 60,
+            mastery_status: 'TODO',
+            skipped: 0,
+            pdf_uri: null,
+            pdf_page: null,
+            subtopics_json: '[]',
+            subtopics_done_json: '[]',
+            pyq_frequency_label: ch.unitLabel,
+            trap_2026_note: stake?.stakeDetail ?? null,
+            course_guidance: ch.courseCode,
+            is_custom: 0,
+            is_customized: 0,
+            is_high_yield: stake?.stakePill === '75M Univ' ? 1 : 0,
+            priority_order: order,
+          };
+          upsertCustomCanonicalTopic(row, ws.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+          addedTopics.push(row);
+          addedLinks.push({
+            workspace_id: ws.id,
+            topic_id: ch.id,
+            is_delta: 0,
+            exam_weight: stake?.stakePill === '75M Univ' ? 2 : 1,
+          });
+        } else {
+          linkTopicToWorkspace(ws.id, ch.id, 0, stake?.stakePill === '75M Univ' ? 2 : 1);
+        }
+        order += 1;
+      }
+      if (addedTopics.length > 0) {
+        set({
+          canonicalTopics: [...s.canonicalTopics, ...addedTopics],
+          workspaceTopics: [...s.workspaceTopics, ...addedLinks],
+        });
+      }
+    }
     setPref('personal_role', 'her_nursing');
     setPref('theme', 'SAKURA');
     set({

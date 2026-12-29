@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,31 +11,28 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Plus, Trash2 } from 'lucide-react-native';
+import { ChevronRight, Mail, Plus, Trash2, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
-import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
+import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
-import { getCurrentCalendarDate } from '../../core/time/studyDate';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 export default function NotesScreen() {
   const t = useTokens();
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const dailyNotes = useExamStore((s) => s.dailyNotes);
-  const studyBlocks = useExamStore((s) => s.studyBlocks);
   const saveSimpleDailyNote = useExamStore((s) => s.saveSimpleDailyNote);
   const deleteSimpleDailyNote = useExamStore((s) => s.deleteSimpleDailyNote);
-  const logRevisionOrMockEntry = useExamStore((s) => s.logRevisionOrMockEntry);
 
   const { todayIso } = useLiveCalendarDate();
   const activeWs = useMemo(
@@ -52,38 +52,42 @@ export default function NotesScreen() {
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
 
-  const [section, setSection] = useState<'JOURNAL' | 'REVISIONS'>('JOURNAL');
-  const [noteBody, setNoteBody] = useState('');
+  const [envelopeOpen, setEnvelopeOpen] = useState(false);
+  const [editorVisible, setEditorVisible] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingDateIso, setEditingDateIso] = useState<string>(todayIso);
-
-  const [revTitle, setRevTitle] = useState('');
-  const [revMins, setRevMins] = useState('45');
+  const [noteBody, setNoteBody] = useState('');
 
   const wsNotes = useMemo(
     () =>
       dailyNotes
         .filter((n) => n.workspace_id === activeWorkspaceId)
         .slice()
-        .sort((a, b) => (b.date_iso === a.date_iso ? b.updated_at - a.updated_at : b.date_iso.localeCompare(a.date_iso))),
+        .sort((a, b) =>
+          b.date_iso === a.date_iso
+            ? b.updated_at - a.updated_at
+            : b.date_iso.localeCompare(a.date_iso),
+        ),
     [dailyNotes, activeWorkspaceId],
   );
 
-  const revisionLog = useMemo(
-    () =>
-      studyBlocks
-        .filter(
-          (b) =>
-            b.workspace_id === activeWorkspaceId &&
-            b.status === 'DONE' &&
-            (b.block_kind === 'REVISION' || b.subject === 'Revision & Mock'),
-        )
-        .slice()
-        .sort((a, b) => (b.completed_at ?? 0) - (a.completed_at ?? 0)),
-    [studyBlocks, activeWorkspaceId],
-  );
+  const openNewNote = () => {
+    triggerHaptic('selection');
+    setEditingNoteId(null);
+    setEditingDateIso(todayIso);
+    setNoteBody('');
+    setEditorVisible(true);
+  };
 
-  const handleSaveNote = () => {
+  const openEditNote = (id: string, dateIso: string, body: string) => {
+    triggerHaptic('selection');
+    setEditingNoteId(id);
+    setEditingDateIso(dateIso);
+    setNoteBody(body);
+    setEditorVisible(true);
+  };
+
+  const handleSave = () => {
     const clean = noteBody.trim();
     if (!clean) return;
     triggerHaptic('success');
@@ -92,12 +96,12 @@ export default function NotesScreen() {
       dateIso: editingNoteId ? editingDateIso : todayIso,
       body: clean,
     });
-    setNoteBody('');
+    setEditorVisible(false);
     setEditingNoteId(null);
-    setEditingDateIso(todayIso);
+    setNoteBody('');
   };
 
-  const handleDeleteNote = (id: string) => {
+  const handleDelete = (id: string) => {
     showKuonAlert('Delete note?', 'This note will be removed from your journal.', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -106,6 +110,7 @@ export default function NotesScreen() {
         onPress: () => {
           deleteSimpleDailyNote(id);
           if (editingNoteId === id) {
+            setEditorVisible(false);
             setEditingNoteId(null);
             setNoteBody('');
           }
@@ -114,227 +119,172 @@ export default function NotesScreen() {
     ]);
   };
 
-  const handleLogRevision = () => {
-    const mins = Math.max(5, Math.min(300, parseInt(revMins, 10) || 45));
-    triggerHaptic('success');
-    logRevisionOrMockEntry({
-      title: revTitle.trim() || 'Revision & Mock',
-      subject: 'Revision & Mock',
-      mins,
-      dateIso: todayIso,
-    });
-    setRevTitle('');
-    setRevMins('45');
-  };
-
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
-      <View style={[styles.header, { borderBottomColor: t.fg }]}>
-        <View style={styles.headerLeft}>
-          <Text style={[styles.kicker, { color: t.inkMuted }]}>
-            {formatCalendarDayLabel(todayIso).toUpperCase()}
-          </Text>
-          <Text style={[styles.pageTitle, { color: t.fg }]}>NOTES</Text>
-        </View>
-      </View>
-
-      <MangaHalftoneBand color={accentFill} height={10} rows={2} opacity={0.18} />
-
-      <View style={styles.segmentRow}>
+    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+      <View style={styles.header}>
+        <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Notes</Text>
         <Pressable
-          onPress={() => setSection('JOURNAL')}
+          onPress={openNewNote}
           accessibilityRole="button"
-          accessibilityLabel="Daily journal"
-          accessibilityState={{ selected: section === 'JOURNAL' }}
-          style={[
-            styles.segBtn,
-            {
-              borderColor: section === 'JOURNAL' ? accentFill : t.controlOutline,
-              backgroundColor: section === 'JOURNAL' ? accentFill : t.plane,
-            },
-          ]}
+          accessibilityLabel="New note"
+          style={[styles.newBtn, { backgroundColor: accentFill }]}
         >
-          <Text style={[styles.segText, { color: section === 'JOURNAL' ? t.onFill : t.fg }]}>
-            DAILY JOURNAL
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setSection('REVISIONS')}
-          accessibilityRole="button"
-          accessibilityLabel="Revisions and mocks log"
-          accessibilityState={{ selected: section === 'REVISIONS' }}
-          style={[
-            styles.segBtn,
-            {
-              borderColor: section === 'REVISIONS' ? accentFill : t.controlOutline,
-              backgroundColor: section === 'REVISIONS' ? accentFill : t.plane,
-            },
-          ]}
-        >
-          <Text style={[styles.segText, { color: section === 'REVISIONS' ? t.onFill : t.fg }]}>
-            REVISIONS &amp; MOCKS
-          </Text>
+          <Plus size={16} color={t.onFill} strokeWidth={2.4} />
+          <Text style={[styles.newBtnText, { color: t.onFill }]}>New Note</Text>
         </Pressable>
       </View>
 
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        {section === 'JOURNAL' ? (
-          <>
-            <View style={[styles.editorCard, { borderColor: t.fg, backgroundColor: t.plane }]}>
-              <Text style={[styles.editorLabel, { color: accentText }]}>
-                {editingNoteId ? `EDITING ${formatCalendarDayLabel(editingDateIso).toUpperCase()}` : "TODAY'S NOTE"}
+      <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
+        {isHer ? (
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              setEnvelopeOpen(true);
+            }}
+            accessibilityRole="button"
+            style={[
+              styles.envelopeCard,
+              { backgroundColor: t.accentSoft, borderColor: t.borderHairline },
+            ]}
+          >
+            <Mail size={20} color={accentText} strokeWidth={1.8} />
+            <View style={styles.envelopeBody}>
+              <Text style={[styles.envelopeTitle, { color: t.inkPrimary }]}>
+                Notes from you
               </Text>
+              <Text style={[styles.envelopeSub, { color: t.inkSecondary }]}>
+                Open today&apos;s note slip anytime
+              </Text>
+            </View>
+            <MangaHankoStamp size={22} color={t.nowFill} />
+            <ChevronRight size={16} color={accentText} />
+          </Pressable>
+        ) : null}
+
+        {wsNotes.length === 0 ? (
+          <View style={[styles.emptyCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+            <Text style={[styles.emptyTitle, { color: t.inkPrimary }]}>No notes yet</Text>
+            <Text style={[styles.emptySub, { color: t.inkSecondary }]}>
+              Keep quick study notes, weak areas, or revision reminders here.
+            </Text>
+          </View>
+        ) : (
+          <View style={[styles.listCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+            {wsNotes.map((note, idx) => {
+              const lines = note.body.split('\n').map((l) => l.trim()).filter(Boolean);
+              const titleLine = lines[0] ?? 'Untitled note';
+              const preview = lines.slice(1).join(' ');
+              return (
+                <Pressable
+                  key={note.id}
+                  onPress={() => openEditNote(note.id, note.date_iso, note.body)}
+                  accessibilityRole="button"
+                  style={[
+                    styles.noteRow,
+                    idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
+                  ]}
+                >
+                  <View style={styles.noteTextCol}>
+                    <Text style={[styles.noteTitle, { color: t.inkPrimary }]} numberOfLines={1}>
+                      {titleLine}
+                    </Text>
+                    {preview ? (
+                      <Text style={[styles.notePreview, { color: t.inkSecondary }]} numberOfLines={2}>
+                        {preview}
+                      </Text>
+                    ) : null}
+                    <Text style={[styles.noteDate, { color: t.inkSecondary }]}>
+                      {formatCalendarDayLabel(note.date_iso)}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => handleDelete(note.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete note"
+                    style={styles.delBtn}
+                  >
+                    <Trash2 size={16} color={t.inkSecondary} strokeWidth={1.8} />
+                  </Pressable>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Calm Paper Note Editor Modal */}
+      <Modal
+        visible={editorVisible}
+        animationType="slide"
+        onRequestClose={() => setEditorVisible(false)}
+      >
+        <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <View style={[styles.modalHeader, { borderBottomColor: t.borderHairline }]}>
+              <Text style={[styles.modalTitle, { color: t.inkPrimary }]}>
+                {editingNoteId ? 'Edit note' : 'New note'}
+              </Text>
+              <Pressable
+                onPress={() => setEditorVisible(false)}
+                accessibilityRole="button"
+                style={styles.closeBtn}
+              >
+                <X size={20} color={t.inkSecondary} strokeWidth={2} />
+              </Pressable>
+            </View>
+            <View style={styles.editorWrap}>
               <TextInput
                 value={noteBody}
                 onChangeText={setNoteBody}
                 multiline
-                placeholder="Write today's note..."
-                placeholderTextColor={t.inkMuted}
-                accessibilityLabel="Daily note text"
-                style={[styles.textarea, { borderColor: t.hairline, color: t.fg, backgroundColor: t.bg }]}
+                autoFocus
+                placeholder="Write a note..."
+                placeholderTextColor={t.inkSecondary}
+                textAlignVertical="top"
+                style={[
+                  styles.editorInput,
+                  {
+                    backgroundColor: t.bgSurface,
+                    borderColor: t.borderHairline,
+                    color: t.inkPrimary,
+                  },
+                ]}
               />
-              <View style={styles.editorActions}>
-                {editingNoteId ? (
-                  <Pressable
-                    onPress={() => {
-                      setEditingNoteId(null);
-                      setNoteBody('');
-                      setEditingDateIso(todayIso);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Cancel editing note"
-                    style={[styles.cancelBtn, { borderColor: t.controlOutline }]}
-                  >
-                    <Text style={[styles.cancelText, { color: t.fg }]}>CANCEL</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  onPress={handleSaveNote}
-                  disabled={noteBody.trim().length === 0}
-                  accessibilityRole="button"
-                  accessibilityLabel="Save note"
+            </View>
+            <View style={[styles.footer, { borderTopColor: t.borderHairline }]}>
+              <Pressable
+                onPress={handleSave}
+                disabled={!noteBody.trim()}
+                accessibilityRole="button"
+                style={[
+                  styles.saveBtn,
+                  { backgroundColor: noteBody.trim() ? accentFill : t.bgSubtle },
+                ]}
+              >
+                <Text
                   style={[
-                    styles.saveBtn,
-                    {
-                      backgroundColor: accentFill,
-                      opacity: noteBody.trim().length === 0 ? 0.45 : 1,
-                    },
+                    styles.saveBtnText,
+                    { color: noteBody.trim() ? t.onFill : t.inkSecondary },
                   ]}
                 >
-                  <Text style={[styles.saveText, { color: t.onFill }]}>
-                    {editingNoteId ? 'UPDATE NOTE' : 'SAVE NOTE'}
-                  </Text>
-                </Pressable>
-              </View>
+                  Save note
+                </Text>
+              </Pressable>
             </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
 
-            {wsNotes.length === 0 ? (
-              <Text style={[styles.emptyText, { color: t.inkMuted }]}>
-                No notes yet. Jot down anything worth remembering from today.
-              </Text>
-            ) : (
-              <View style={[styles.listWrap, { borderTopColor: t.hairline }]}>
-                {wsNotes.map((n) => (
-                  <View key={n.id} style={[styles.noteRow, { borderBottomColor: t.hairline }]}>
-                    <Pressable
-                      onPress={() => {
-                        setEditingNoteId(n.id);
-                        setEditingDateIso(n.date_iso);
-                        setNoteBody(n.body);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit note from ${formatCalendarDayLabel(n.date_iso)}`}
-                      style={styles.noteBodyCol}
-                    >
-                      <Text style={[styles.noteDate, { color: accentText }]}>
-                        {formatCalendarDayLabel(n.date_iso).toUpperCase()}
-                      </Text>
-                      <Text style={[styles.noteText, { color: t.fg }]}>{n.body}</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => handleDeleteNote(n.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Delete note"
-                      style={styles.delBtn}
-                    >
-                      <Trash2 size={18} color={t.inkMuted} />
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
-            )}
-          </>
-        ) : (
-          <>
-            <View style={[styles.editorCard, { borderColor: t.fg, backgroundColor: t.plane }]}>
-              <Text style={[styles.editorLabel, { color: accentText }]}>
-                LOG REVISION OR MOCK
-              </Text>
-              <TextInput
-                value={revTitle}
-                onChangeText={setRevTitle}
-                placeholder="e.g. Full Mock #3 or Unit 2 Revision"
-                placeholderTextColor={t.inkMuted}
-                returnKeyType="next"
-                accessibilityLabel="Revision or mock title"
-                style={[styles.input, { borderColor: t.hairline, color: t.fg, backgroundColor: t.bg }]}
-              />
-              <View style={styles.revInputRow}>
-                <TextInput
-                  value={revMins}
-                  onChangeText={(txt) => setRevMins(txt.replace(/[^0-9]/g, ''))}
-                  keyboardType="number-pad"
-                  returnKeyType="done"
-                  maxLength={3}
-                  accessibilityLabel="Duration in minutes"
-                  style={[styles.minsInput, { borderColor: t.hairline, color: t.fg, backgroundColor: t.bg }]}
-                />
-                <Text style={[styles.minsLabel, { color: t.inkMuted }]}>min</Text>
-                <Pressable
-                  onPress={handleLogRevision}
-                  accessibilityRole="button"
-                  accessibilityLabel="Log revision or mock"
-                  style={[styles.saveBtn, { backgroundColor: accentFill, flex: 1 }]}
-                >
-                  <Plus size={16} color={t.onFill} strokeWidth={2.5} />
-                  <Text style={[styles.saveText, { color: t.onFill }]}>LOG ENTRY</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {revisionLog.length === 0 ? (
-              <Text style={[styles.emptyText, { color: t.inkMuted }]}>
-                No revisions or mocks logged yet.
-              </Text>
-            ) : (
-              <View style={[styles.listWrap, { borderTopColor: t.hairline }]}>
-                {revisionLog.map((b) => {
-                  const dIso = b.completed_at
-                    ? getCurrentCalendarDate(b.completed_at)
-                    : todayIso;
-                  return (
-                    <View key={b.id} style={[styles.revRow, { borderBottomColor: t.hairline }]}>
-                      <View style={styles.noteBodyCol}>
-                        <Text style={[styles.noteDate, { color: accentText }]}>
-                          {formatCalendarDayLabel(dIso).toUpperCase()} · {b.mins}M
-                        </Text>
-                        <Text style={[styles.noteText, { color: t.fg }]}>{b.title}</Text>
-                      </View>
-                      {isHer ? (
-                        <MangaHankoStamp size={22} accessibilityLabel="Completed revision stamp" />
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </>
-        )}
-      </ScrollView>
+      {isHer ? (
+        <PersonalNoteSlipSheet
+          visible={envelopeOpen}
+          todayIso={todayIso}
+          onClose={() => setEnvelopeOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -346,98 +296,93 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderBottomWidth: GRID.ruleThick,
-  },
-  headerLeft: { flex: 1, gap: 2 },
-  kicker: { ...TYPE.label, fontSize: 11, letterSpacing: 1 },
-  pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 34, letterSpacing: 0.6 },
-  segmentRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: GRID.outerMargin,
     paddingTop: 12,
+    paddingBottom: 12,
+    gap: 12,
   },
-  segBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.7 },
-  content: { padding: 16, paddingBottom: 32, gap: 16 },
-  editorCard: { borderWidth: GRID.ruleThick, padding: 14, gap: 10 },
-  editorLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.9 },
-  textarea: {
-    minHeight: 96,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    padding: 10,
-    textAlignVertical: 'top',
-    fontFamily: FONTS.regular,
-    fontSize: 15,
-  },
-  input: {
-    minHeight: 46,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 12,
-    fontFamily: FONTS.regular,
-    fontSize: 15,
-  },
-  revInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  minsInput: {
-    width: 72,
-    minHeight: 46,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    textAlign: 'center',
-    fontFamily: FONTS.bold,
-    fontSize: 15,
-  },
-  minsLabel: { fontFamily: FONTS.medium, fontSize: 13 },
-  editorActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  cancelBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.6 },
-  saveBtn: {
+  pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
+  newBtn: {
     flexDirection: 'row',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: RADIUS.control,
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.pill,
   },
-  saveText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.7 },
-  emptyText: { ...TYPE.meta, paddingVertical: 12 },
-  listWrap: { borderTopWidth: GRID.ruleHair },
+  newBtnText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  content: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 4,
+    paddingBottom: 32,
+    gap: 16,
+  },
+  envelopeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    gap: 12,
+  },
+  envelopeBody: { flex: 1, gap: 2 },
+  envelopeTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
+  envelopeSub: { fontFamily: FONTS.regular, fontSize: 12 },
+  emptyCard: {
+    padding: 20,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    gap: 4,
+  },
+  emptyTitle: { fontFamily: FONTS.medium, fontSize: 15 },
+  emptySub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
+  listCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
   noteRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 12,
-    borderBottomWidth: GRID.ruleHair,
-    gap: 8,
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 10,
   },
-  revRow: {
+  noteTextCol: { flex: 1, gap: 3 },
+  noteTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
+  notePreview: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
+  noteDate: { fontFamily: FONTS.regular, fontSize: 11, fontVariant: ['tabular-nums'] },
+  delBtn: { width: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 12,
-    borderBottomWidth: GRID.ruleHair,
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    minHeight: 56,
+    borderBottomWidth: 1,
   },
-  noteBodyCol: { flex: 1, gap: 4 },
-  noteDate: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.7 },
-  noteText: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 22 },
-  delBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  modalTitle: { fontFamily: FONTS.bold, fontSize: 20 },
+  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  editorWrap: { flex: 1, padding: GRID.outerMargin },
+  editorInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
+    padding: 16,
+    fontFamily: FONTS.regular,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  footer: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+  },
+  saveBtn: {
+    minHeight: 48,
+    borderRadius: RADIUS.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
 });

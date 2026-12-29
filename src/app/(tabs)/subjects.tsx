@@ -1,80 +1,78 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
-  ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronDown, ChevronRight, Pin, Plus } from 'lucide-react-native';
+import { Check, ChevronRight } from 'lucide-react-native';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
-import { MangaHandTick } from '../../components/manga/MangaHandTick';
-import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
+import {
+  TopicDetailSheet,
+  type TopicDetailData,
+} from '../../components/personal/TopicDetailSheet';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
-  type QuadExamId,
-  type TopicSizeTier,
+  type TriExamId,
 } from '../../core/onboarding/onboardingGuard';
-import {
-  getEstimatedRemainingMinsForTopic,
-  isHisLectureSubject,
-  resolveTopicLivingState,
-} from '../../core/planner/personalPlanner';
-import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
+import {
+  SEM3_CLEAN_CHAPTERS,
+  SEM3_EXAM_STAKES,
+} from '../../seeds/nursing/sem3CleanChapters';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
-import { getSem3ExamStakeBySubject } from '../../seeds/nursing/sem3CleanChapters';
 import { useExamStore } from '../../stores/useExamStore';
-import { useModalHostStore } from '../../stores/useModalHostStore';
-import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
-const TRI_META_BY_ID = new Map(TRI_EXAM_TOPICS.map((tp) => [tp.id, tp]));
-
-const HIS_FILTERS: Array<{ id: 'ALL' | 'WEAK' | QuadExamId; label: string }> = [
+const HIS_FILTERS: Array<{ id: 'ALL' | TriExamId; label: string }> = [
   { id: 'ALL', label: 'All' },
   { id: 'jkbank_ba', label: 'BA' },
   { id: 'jkssb_ja', label: 'JA' },
   { id: 'jkpsi', label: 'SI' },
   { id: 'jkp_constable', label: 'Constable' },
-  { id: 'WEAK', label: 'Weak' },
 ];
 
 const HIS_SUBJECT_ORDER = [
-  'Quant & Maths',
-  'Reasoning',
+  'Computers',
   'English',
   'GA & J&K UT',
-  'Computers',
+  'Reasoning',
+  'Quant & Maths',
 ] as const;
 
-const HIS_MODULE_ORDER = [
-  'Arithmetic',
-  'Data Interpretation',
-  'Advance Maths (JKP SI)',
-  'Puzzles & Seating',
-  'Analytical & Logical',
-  'Verbal & Non-Verbal',
-  'Grammar',
-  'Daily Skills',
-  'Jammu & Kashmir',
-  'India GK',
-  'Everyday Science',
-  'Daily Practice',
-  'Hardware & Basics',
-  'Software & MS Office',
-  'Internet & Security',
-] as const;
+const EXAM_BADGE_MAP: Record<TriExamId, string> = {
+  jkbank_ba: 'BA',
+  jkssb_ja: 'JA',
+  jkpsi: 'SI',
+  jkp_constable: 'Constable',
+};
 
-const SIZE_TIERS: readonly TopicSizeTier[] = ['S', 'M', 'L', 'HABIT'];
+interface SyllabusRowItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  isLearned: boolean;
+  pill?: string;
+  badges: string[];
+  keyFacts?: string;
+  subtopics?: string[];
+  stakeDetail?: string;
+  unitRef?: string;
+  isFirstInSection: boolean;
+  isLastInSection: boolean;
+}
 
-function formatHoursShort(mins: number): string {
-  if (mins <= 0) return '0h';
-  const h = mins / 60;
-  return h < 1 ? `${mins}m` : `~${h.toFixed(h >= 10 ? 0 : 1)}h`;
+interface SyllabusSection {
+  key: string;
+  title: string;
+  done: number;
+  total: number;
+  stakePill?: string;
+  data: SyllabusRowItem[];
 }
 
 export default function SyllabusScreen() {
@@ -82,25 +80,12 @@ export default function SyllabusScreen() {
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
-  const workspaceTopics = useExamStore((s) => s.workspaceTopics);
-  const finishLivingTopic = useExamStore((s) => s.finishLivingTopic);
-  const togglePersonalCardDone = useExamStore((s) => s.togglePersonalCardDone);
-  const toggleTopicInHisBatch = useExamStore((s) => s.toggleTopicInHisBatch);
-  const updateTopicLivingMeta = useExamStore((s) => s.updateTopicLivingMeta);
-  const openTopicEditor = useModalHostStore((s) => s.openTopicEditor);
-  const triggerSakuga = useSakugaStore((s) => s.trigger);
+  const toggleTopicLearned = useExamStore((s) => s.toggleTopicLearned);
 
-  const [examFilter, setExamFilter] = useState<'ALL' | 'WEAK' | QuadExamId>('ALL');
-  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
-  const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
+  const [hisFilter, setHisFilter] = useState<'ALL' | TriExamId>('ALL');
+  const [detailTopicId, setDetailTopicId] = useState<string | null>(null);
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
 
-  const { todayIso } = useLiveCalendarDate();
-
-  useEffect(() => {
-    setExpandedSubjects({});
-    setActiveTopicId(null);
-  }, [activeWorkspaceId]);
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -117,733 +102,331 @@ export default function SyllabusScreen() {
   );
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
-  const tickTone: 'action' | 'now' = isHer ? 'now' : 'action';
 
-  const batchSet = useMemo(
-    () => new Set(profile?.activeBatchTopicIds ?? []),
-    [profile?.activeBatchTopicIds],
-  );
-
-  const linkedTopics = useMemo(() => {
-    const linked = new Set(
-      workspaceTopics
-        .filter((wt) => wt.workspace_id === activeWorkspaceId)
-        .map((wt) => wt.topic_id),
-    );
-    return canonicalTopics.filter((ct) => linked.has(ct.id) && ct.skipped === 0);
-  }, [canonicalTopics, workspaceTopics, activeWorkspaceId]);
-
-  const livingById = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof resolveTopicLivingState>>();
-    for (const ct of linkedTopics) {
-      const meta = TRI_META_BY_ID.get(ct.id);
-      const mins = meta?.recommendedMins ?? Math.max(20, Math.round(ct.est_hours * 60));
-      map.set(
-        ct.id,
-        resolveTopicLivingState(
-          {
-            id: ct.id,
-            title: ct.title,
-            subject: ct.subject,
-            recommendedMins: mins,
-            isDone: ct.mastery_status === 'SOLID',
-          },
-          profile?.topicStates?.[ct.id],
-          isHer,
-        ),
-      );
+  const doneById = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const ct of canonicalTopics) {
+      map.set(ct.id, ct.mastery_status === 'SOLID');
     }
     return map;
-  }, [linkedTopics, profile?.topicStates, isHer]);
+  }, [canonicalTopics]);
 
-  const weakCount = useMemo(() => {
-    let count = 0;
-    for (const st of livingById.values()) {
-      if (st.isWeak) count += 1;
-    }
-    return count;
-  }, [livingById]);
-
-  const filteredTopics = useMemo(() => {
-    if (examFilter === 'WEAK') {
-      return linkedTopics.filter((ct) => livingById.get(ct.id)?.isWeak);
-    }
-    if (isHer || examFilter === 'ALL') return linkedTopics;
-    return linkedTopics.filter((ct) => {
-      const meta = TRI_META_BY_ID.get(ct.id);
-      if (!meta) return true;
-      return meta.exams.includes(examFilter);
-    });
-  }, [linkedTopics, isHer, examFilter, livingById]);
-
-  const groupedSections = useMemo(() => {
-    const map = new Map<string, typeof filteredTopics>();
-    for (const ct of filteredTopics) {
-      const list = map.get(ct.subject) ?? [];
-      list.push(ct);
-      map.set(ct.subject, list);
-    }
-    const keys = Array.from(map.keys());
-    if (!isHer) {
-      keys.sort((a, b) => {
-        const ia = HIS_SUBJECT_ORDER.indexOf(a as (typeof HIS_SUBJECT_ORDER)[number]);
-        const ib = HIS_SUBJECT_ORDER.indexOf(b as (typeof HIS_SUBJECT_ORDER)[number]);
-        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  const { sections, totalDone, totalCount } = useMemo((): {
+    sections: SyllabusSection[];
+    totalDone: number;
+    totalCount: number;
+  } => {
+    if (isHer) {
+      const built: SyllabusSection[] = SEM3_EXAM_STAKES.map((stake) => {
+        const chs = SEM3_CLEAN_CHAPTERS.filter((c) => c.subjectShort === stake.shortName);
+        const rows: SyllabusRowItem[] = chs.map((ch, idx) => ({
+          id: ch.id,
+          title: ch.title,
+          subtitle: stake.subjectName,
+          isLearned: Boolean(doneById.get(ch.id)),
+          badges: [stake.stakePill, stake.courseCode],
+          stakeDetail: stake.stakeDetail,
+          unitRef: ch.unitLabel,
+          isFirstInSection: idx === 0,
+          isLastInSection: idx === chs.length - 1,
+        }));
+        const done = rows.filter((r) => r.isLearned).length;
+        return {
+          key: stake.shortName,
+          title: stake.subjectName,
+          done,
+          total: rows.length,
+          stakePill: stake.stakePill,
+          data: rows,
+        };
       });
-    } else {
-      keys.sort((a, b) => a.localeCompare(b));
+      return {
+        sections: built,
+        totalDone: built.reduce((s, sec) => s + sec.done, 0),
+        totalCount: built.reduce((s, sec) => s + sec.total, 0),
+      };
     }
-    return keys.map((subject) => {
-      const items = (map.get(subject) ?? []).slice().sort((a, b) => {
-        if (!isHer) {
-          const ma = TRI_META_BY_ID.get(a.id)?.moduleLabel ?? a.pyq_frequency_label ?? '';
-          const mb = TRI_META_BY_ID.get(b.id)?.moduleLabel ?? b.pyq_frequency_label ?? '';
-          const ia = HIS_MODULE_ORDER.indexOf(ma as (typeof HIS_MODULE_ORDER)[number]);
-          const ib = HIS_MODULE_ORDER.indexOf(mb as (typeof HIS_MODULE_ORDER)[number]);
-          if (ia !== ib) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-        }
-        return (a.priority_order ?? 100) - (b.priority_order ?? 100);
+
+    // His Mode: ALL 100 curated topics counted uniformly (English = 14, Total = 100)
+    const built: SyllabusSection[] = HIS_SUBJECT_ORDER.map((sub) => {
+      const filtered = TRI_EXAM_TOPICS.filter(
+        (tp) => tp.subject === sub && (hisFilter === 'ALL' || tp.exams.includes(hisFilter)),
+      );
+      const rows: SyllabusRowItem[] = filtered.map((tp, idx) => {
+        const isBankOnly = tp.exams.length === 1 && tp.exams[0] === 'jkbank_ba';
+        const is2026 = tp.beyondSyllabusNote.includes('[2026]') || tp.beyondSyllabusNote.includes('2026');
+        return {
+          id: tp.id,
+          title: tp.title,
+          subtitle: `${tp.subject} · ${tp.moduleLabel}`,
+          isLearned: Boolean(doneById.get(tp.id)),
+          pill: isBankOnly ? 'Bank only' : is2026 ? '2026' : undefined,
+          badges: tp.exams.map((e) => EXAM_BADGE_MAP[e]),
+          keyFacts: tp.beyondSyllabusNote,
+          subtopics: tp.subtopics,
+          isFirstInSection: idx === 0,
+          isLastInSection: idx === filtered.length - 1,
+        };
       });
-      let learned = 0;
-      let chapters = 0;
-      let remMins = 0;
-      for (const ct of items) {
-        const st = livingById.get(ct.id)!;
-        if (st.sizeTier === 'HABIT') continue;
-        chapters += 1;
-        if (st.stage === 'LEARNED') {
-          learned += 1;
-        } else {
-          const meta = TRI_META_BY_ID.get(ct.id);
-          const mins = meta?.recommendedMins ?? Math.max(20, Math.round(ct.est_hours * 60));
-          remMins += getEstimatedRemainingMinsForTopic(
-            { id: ct.id, title: ct.title, subject: ct.subject, recommendedMins: mins, isDone: false },
-            st,
-          );
-        }
-      }
-      return { subject, items, learned, chapters, remMins };
-    });
-  }, [filteredTopics, isHer, livingById]);
+      const done = rows.filter((r) => r.isLearned).length;
+      return {
+        key: sub,
+        title: sub,
+        done,
+        total: rows.length,
+        data: rows,
+      };
+    }).filter((sec) => sec.data.length > 0);
 
-  const doneCount = groupedSections.reduce((s, sec) => s + sec.learned, 0);
-  const totalCount = groupedSections.reduce((s, sec) => s + sec.chapters, 0);
-  const habitCount = useMemo(
-    () =>
-      filteredTopics.filter((ct) => livingById.get(ct.id)?.sizeTier === 'HABIT').length,
-    [filteredTopics, livingById],
-  );
-  const pct = totalCount > 0 ? Math.min(100, (doneCount / totalCount) * 100) : 0;
-  const allExpanded =
-    groupedSections.length > 0 && groupedSections.every((sec) => expandedSubjects[sec.subject]);
+    return {
+      sections: built,
+      totalDone: built.reduce((s, sec) => s + sec.done, 0),
+      totalCount: built.reduce((s, sec) => s + sec.total, 0),
+    };
+  }, [isHer, hisFilter, doneById]);
 
-  const toggleAll = () => {
-    triggerHaptic('selection');
-    if (allExpanded) {
-      setExpandedSubjects({});
-    } else {
-      const next: Record<string, boolean> = {};
-      for (const sec of groupedSections) next[sec.subject] = true;
-      setExpandedSubjects(next);
+  const activeDetailTopic: TopicDetailData | null = useMemo(() => {
+    if (!detailTopicId) return null;
+    for (const sec of sections) {
+      const found = sec.data.find((d) => d.id === detailTopicId);
+      if (found) return found;
     }
-  };
+    return null;
+  }, [detailTopicId, sections]);
 
-  const handleToggleTopic = (topicId: string, title: string, subject: string, isDone: boolean, mins: number) => {
-    if (!isDone) {
-      finishLivingTopic({ topicId, title, subject, mins, dateIso: todayIso });
+  const handleToggle = (id: string, currentlyLearned: boolean) => {
+    toggleTopicLearned(id);
+    if (!currentlyLearned) {
       triggerHaptic('success');
-      const nextNonce = Date.now();
-      setSlashKeys((prev) => ({ ...prev, [topicId]: nextNonce }));
-      triggerSakuga({ kind: 'BLOCK_DONE', nonce: nextNonce });
-      return;
+      setSlashKeys((prev) => ({ ...prev, [id]: Date.now() }));
+    } else {
+      triggerHaptic('selection');
     }
-    togglePersonalCardDone({
-      card: {
-        id: `syl_${topicId}`,
-        kind: isHer ? 'SEMESTER_TOPIC' : 'SELF_STUDY',
-        dateIso: todayIso,
-        subject,
-        title,
-        mins,
-        topicId,
-        isDone: true,
-      },
-      todayIso,
-    });
   };
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
-      <View style={[styles.header, { borderBottomColor: t.fg }]}>
-        <View style={styles.headerLeft}>
-          <Text style={[styles.kicker, { color: t.inkMuted }]}>
-            {isHer ? `B.SC. NURSING · SEM ${profile?.nursingSemester ?? 3}` : '4-EXAM SYLLABUS'}
+    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
+      {/* Sticky Top Header */}
+      <View style={[styles.header, { borderBottomColor: t.borderHairline, backgroundColor: t.bgPaper }]}>
+        <View style={styles.headerTop}>
+          <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Syllabus</Text>
+          <Text style={[styles.totalCounter, { color: t.inkSecondary }]}>
+            {totalDone} / {totalCount} learned
           </Text>
-          <View style={styles.titleRow}>
-            <Text style={[styles.pageTitle, { color: t.fg }]}>SYLLABUS</Text>
-            <Text style={[styles.counter, { color: accentText }]}>
-              {doneCount} / {totalCount}
-              {!isHer && habitCount > 0 ? ` · ${habitCount} habits` : ''}
-            </Text>
-          </View>
         </View>
-        {isHer ? (
-          <Pressable
-            onPress={() => openTopicEditor({})}
-            accessibilityRole="button"
-            accessibilityLabel="Add topic"
-            style={[styles.addBtn, { backgroundColor: accentFill }]}
-          >
-            <Plus size={16} color={t.onFill} strokeWidth={2.5} />
-            <Text style={[styles.addBtnText, { color: t.onFill }]}>ADD</Text>
-          </Pressable>
-        ) : null}
-      </View>
 
-      <View style={[styles.progressTrack, { backgroundColor: t.hairline }]}>
-        <View style={[styles.progressFill, { backgroundColor: accentFill, width: `${pct}%` }]} />
-      </View>
-      <MangaHalftoneBand color={accentFill} height={10} rows={2} opacity={0.18} />
-
-      <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-        <View style={styles.toolbarRow}>
+        {!isHer ? (
           <View style={styles.filterRow}>
-            {!isHer ? (
-              HIS_FILTERS.filter((f) => f.id !== 'WEAK' || weakCount > 0).map((f) => {
-                const active = examFilter === f.id;
-                return (
-                  <Pressable
-                    key={f.id}
-                    onPress={() => {
-                      triggerHaptic('selection');
-                      setExamFilter(f.id);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Filter by ${f.label}`}
-                    accessibilityState={{ selected: active }}
-                    style={[
-                      styles.filterPill,
-                      {
-                        borderColor: active ? accentFill : t.controlOutline,
-                        backgroundColor: active ? accentFill : t.bg,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.filterText, { color: active ? t.onFill : t.fg }]}>
-                      {f.label}
-                    </Text>
-                  </Pressable>
-                );
-              })
-            ) : weakCount > 0 ? (
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('selection');
-                  setExamFilter((prev) => (prev === 'WEAK' ? 'ALL' : 'WEAK'));
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Filter weak topics"
-                accessibilityState={{ selected: examFilter === 'WEAK' }}
-                style={[
-                  styles.filterPill,
-                  {
-                    borderColor: examFilter === 'WEAK' ? t.nowFill : t.controlOutline,
-                    backgroundColor: examFilter === 'WEAK' ? t.nowFill : t.bg,
-                  },
-                ]}
-              >
-                <Text
+            {HIS_FILTERS.map((f) => {
+              const sel = hisFilter === f.id;
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setHisFilter(f.id);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: sel }}
                   style={[
-                    styles.filterText,
-                    { color: examFilter === 'WEAK' ? t.onFill : t.fg },
+                    styles.filterPill,
+                    {
+                      backgroundColor: sel ? accentFill : t.bgSurface,
+                      borderColor: sel ? accentFill : t.borderHairline,
+                    },
                   ]}
                 >
-                  Weak ({weakCount})
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <Pressable
-            onPress={toggleAll}
-            accessibilityRole="button"
-            accessibilityLabel={allExpanded ? 'Collapse all subjects' : 'Expand all subjects'}
-            style={[styles.expandAllBtn, { borderColor: t.controlOutline }]}
-          >
-            <Text style={[styles.expandAllText, { color: t.fg }]}>
-              {allExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
-            </Text>
-          </Pressable>
-        </View>
-
-        {groupedSections.length === 0 ? (
-          <View style={[styles.emptyCard, { borderColor: t.hairline, backgroundColor: t.plane }]}>
-            <Text style={[styles.emptyTitle, { color: t.fg }]}>No topics match</Text>
-            <Text style={[styles.emptySub, { color: t.inkMuted }]}>
-              Switch the filter back to All to see every subject.
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.subjectCards}>
-            {groupedSections.map((section) => {
-              const isOpen = Boolean(expandedSubjects[section.subject]);
-              const isSelfStudy = !isHer && !isHisLectureSubject(section.subject);
-              const secPct =
-                section.chapters > 0
-                  ? Math.round((section.learned / section.chapters) * 100)
-                  : 0;
-
-              return (
-                <View key={section.subject} style={[styles.subjectCard, { borderColor: t.fg, backgroundColor: t.plane }]}>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('selection');
-                      setExpandedSubjects((prev) => ({
-                        ...prev,
-                        [section.subject]: !prev[section.subject],
-                      }));
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${section.subject}, ${section.learned} of ${section.chapters} learned`}
-                    style={styles.subjectCardHead}
-                  >
-                    <View style={styles.subjectHeadText}>
-                      <View style={styles.subjectTitleRow}>
-                        <Text style={[styles.sectionTitle, { color: t.fg }]}>
-                          {section.subject.toUpperCase()}
-                        </Text>
-                        {isHer ? (() => {
-                          const stake = getSem3ExamStakeBySubject(section.subject);
-                          if (!stake) return null;
-                          return (
-                            <Text style={[styles.stakeBadge, { color: accentText, borderColor: accentFill }]}>
-                              {stake.stakePill}
-                            </Text>
-                          );
-                        })() : null}
-                      </View>
-                      <Text style={[styles.subjectStats, { color: t.inkMuted }]}>
-                        {section.learned} / {section.chapters} learned · {secPct}% · {formatHoursShort(section.remMins)} left
-                      </Text>
-                    </View>
-                    {isOpen ? (
-                      <ChevronDown size={20} color={t.fg} strokeWidth={2.2} />
-                    ) : (
-                      <ChevronRight size={20} color={t.fg} strokeWidth={2.2} />
-                    )}
-                  </Pressable>
-                  <View style={[styles.subBarTrack, { backgroundColor: t.hairline }]}>
-                    <View
-                      style={[
-                        styles.subBarFill,
-                        { backgroundColor: accentFill, width: `${secPct}%` },
-                      ]}
-                    />
-                  </View>
-
-                  {isOpen ? (
-                    <View style={[styles.topicList, { backgroundColor: t.bg }]}>
-                      {section.items.map((ct, itemIdx) => {
-                        const prevCt = itemIdx > 0 ? section.items[itemIdx - 1] : null;
-                        const unitHeader = isHer
-                          ? ct.pyq_frequency_label?.trim() || null
-                          : TRI_META_BY_ID.get(ct.id)?.moduleLabel ||
-                            ct.pyq_frequency_label?.trim() ||
-                            null;
-                        const prevUnitHeader = prevCt
-                          ? isHer
-                            ? prevCt.pyq_frequency_label?.trim() || null
-                            : TRI_META_BY_ID.get(prevCt.id)?.moduleLabel ||
-                              prevCt.pyq_frequency_label?.trim() ||
-                              null
-                          : null;
-                        const showUnitHeader = Boolean(
-                          unitHeader && unitHeader !== prevUnitHeader,
-                        );
-                        const st = livingById.get(ct.id)!;
-                        const isDone = st.stage === 'LEARNED';
-                        const isHabit = st.sizeTier === 'HABIT';
-                        const meta = TRI_META_BY_ID.get(ct.id);
-                        const mins =
-                          meta?.recommendedMins ?? Math.max(20, Math.round(ct.est_hours * 60));
-                        const inBatch = batchSet.has(ct.id);
-                        const rowOpen = activeTopicId === ct.id;
-
-                        const stateLabel = isHabit
-                          ? `${st.practiceSetsDone} sets · ${formatHoursShort(st.minutesLogged)}`
-                          : isDone
-                            ? st.revisionCount > 0
-                              ? `Revised ${st.revisionCount}x`
-                              : 'Learned'
-                            : st.stage === 'IN_PROGRESS'
-                              ? `Day ${st.sessionsLogged + 1} · ${st.minutesLogged}m`
-                              : `~${mins}m`;
-
-                        return (
-                          <View key={ct.id}>
-                            {showUnitHeader ? (
-                              <View style={[styles.unitBanner, { backgroundColor: t.plane, borderTopColor: t.hairline }]}>
-                                <Text style={[styles.unitBannerText, { color: t.inkMuted }]}>
-                                  {unitHeader?.toUpperCase()}
-                                </Text>
-                              </View>
-                            ) : null}
-                            <View
-                              style={[
-                                styles.topicOuter,
-                                {
-                                  borderTopColor: t.hairline,
-                                  backgroundColor: isDone ? t.plane : t.bg,
-                                },
-                              ]}
-                            >
-                            <View style={styles.topicRow}>
-                              <Pressable
-                                onPress={() => {
-                                  triggerHaptic('selection');
-                                  setActiveTopicId(rowOpen ? null : ct.id);
-                                }}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Configure ${ct.title}`}
-                                style={styles.topicBody}
-                              >
-                                <Text
-                                  style={[
-                                    styles.topicTitle,
-                                    {
-                                      color: isDone ? t.inkMuted : t.fg,
-                                      textDecorationLine: isDone ? 'line-through' : 'none',
-                                    },
-                                  ]}
-                                >
-                                  {ct.title}
-                                </Text>
-                                <View style={styles.metaRow}>
-                                  <Text style={[styles.metaMins, { color: st.isWeak ? t.nowText : t.inkMuted }]}>
-                                    {st.sizeTier} · {stateLabel}
-                                    {st.isWeak ? ' · Weak' : ''}
-                                    {st.pinnedUpNext ? ' · Pinned' : ''}
-                                  </Text>
-                                </View>
-                              </Pressable>
-
-                              {!isHabit ? (
-                                <MangaHandTick
-                                  checked={isDone}
-                                  tone={tickTone}
-                                  accessibilityLabel={
-                                    isDone ? `Unmark ${ct.title}` : `Mark ${ct.title} finished`
-                                  }
-                                  onPress={() =>
-                                    handleToggleTopic(ct.id, ct.title, ct.subject, isDone, mins)
-                                  }
-                                />
-                              ) : null}
-                              <LocalInkSlash
-                                triggerKey={slashKeys[ct.id] ?? 0}
-                                surface={t.isDark ? 'dark' : 'light'}
-                              />
-                            </View>
-
-                            {rowOpen ? (
-                              <View style={[styles.inlineCtrl, { borderTopColor: t.hairline, backgroundColor: t.plane }]}>
-                                {(() => {
-                                  const noteText =
-                                    ct.trap_2026_note?.trim() ||
-                                    meta?.beyondSyllabusNote?.trim() ||
-                                    '';
-                                  if (!noteText) return null;
-                                  return (
-                                    <View
-                                      style={[
-                                        styles.trapNoteBox,
-                                        { borderLeftColor: accentFill, backgroundColor: t.bg },
-                                      ]}
-                                    >
-                                      <Text style={[styles.trapNoteLabel, { color: accentText }]}>
-                                        KEY FACTS &amp; TRAPS
-                                      </Text>
-                                      <Text style={[styles.trapNoteText, { color: t.fg }]}>
-                                        {noteText}
-                                      </Text>
-                                    </View>
-                                  );
-                                })()}
-                                <View style={styles.sizeRow}>
-                                  {SIZE_TIERS.map((tier) => {
-                                    const active = st.sizeTier === tier;
-                                    return (
-                                      <Pressable
-                                        key={tier}
-                                        onPress={() => {
-                                          triggerHaptic('selection');
-                                          updateTopicLivingMeta({ topicId: ct.id, sizeTier: tier });
-                                        }}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Set size ${tier}`}
-                                        accessibilityState={{ selected: active }}
-                                        style={[
-                                          styles.sizePill,
-                                          {
-                                            borderColor: active ? accentFill : t.controlOutline,
-                                            backgroundColor: active ? accentFill : t.bg,
-                                          },
-                                        ]}
-                                      >
-                                        <Text
-                                          style={[
-                                            styles.sizePillText,
-                                            { color: active ? t.onFill : t.fg },
-                                          ]}
-                                        >
-                                          {tier === 'HABIT' ? 'Habit' : tier}
-                                        </Text>
-                                      </Pressable>
-                                    );
-                                  })}
-                                </View>
-                                <View style={styles.flagRow}>
-                                  <Pressable
-                                    onPress={() => {
-                                      triggerHaptic('selection');
-                                      updateTopicLivingMeta({ topicId: ct.id, isWeak: !st.isWeak });
-                                    }}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Toggle weak flag"
-                                    style={[
-                                      styles.flagBtn,
-                                      {
-                                        borderColor: st.isWeak ? t.nowFill : t.controlOutline,
-                                        backgroundColor: st.isWeak ? t.nowFill : t.bg,
-                                      },
-                                    ]}
-                                  >
-                                    <Text style={[styles.flagText, { color: st.isWeak ? t.onFill : t.fg }]}>
-                                      Weak
-                                    </Text>
-                                  </Pressable>
-                                  <Pressable
-                                    onPress={() => {
-                                      triggerHaptic('selection');
-                                      updateTopicLivingMeta({
-                                        topicId: ct.id,
-                                        pinnedUpNext: !st.pinnedUpNext,
-                                      });
-                                    }}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Toggle pin up next"
-                                    style={[
-                                      styles.flagBtn,
-                                      {
-                                        borderColor: st.pinnedUpNext ? accentFill : t.controlOutline,
-                                        backgroundColor: st.pinnedUpNext ? accentFill : t.bg,
-                                      },
-                                    ]}
-                                  >
-                                    <Pin size={12} color={st.pinnedUpNext ? t.onFill : t.fg} />
-                                    <Text style={[styles.flagText, { color: st.pinnedUpNext ? t.onFill : t.fg }]}>
-                                      Up Next
-                                    </Text>
-                                  </Pressable>
-                                  {isSelfStudy && !isDone && !isHabit ? (
-                                    <Pressable
-                                      onPress={() => {
-                                        triggerHaptic('selection');
-                                        toggleTopicInHisBatch(ct.id);
-                                      }}
-                                      accessibilityRole="button"
-                                      accessibilityLabel="Toggle in batch"
-                                      style={[
-                                        styles.flagBtn,
-                                        {
-                                          borderColor: inBatch ? accentFill : t.controlOutline,
-                                          backgroundColor: inBatch ? accentFill : t.bg,
-                                        },
-                                      ]}
-                                    >
-                                      <Text style={[styles.flagText, { color: inBatch ? t.onFill : t.fg }]}>
-                                        {inBatch ? 'In Batch' : '+ Batch'}
-                                      </Text>
-                                    </Pressable>
-                                  ) : null}
-                                  {isHer ? (
-                                    <Pressable
-                                      onPress={() =>
-                                        openTopicEditor({
-                                          topicId: ct.id,
-                                          initialTitle: ct.title,
-                                          initialSubject: ct.subject,
-                                          initialMins: mins,
-                                        })
-                                      }
-                                      accessibilityRole="button"
-                                      accessibilityLabel={`Rename ${ct.title}`}
-                                      style={[styles.flagBtn, { borderColor: t.controlOutline, backgroundColor: t.bg }]}
-                                    >
-                                      <Text style={[styles.flagText, { color: t.fg }]}>Rename</Text>
-                                    </Pressable>
-                                  ) : null}
-                                </View>
-                              </View>
-                            ) : null}
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                </View>
+                  <Text style={[styles.filterText, { color: sel ? t.onFill : t.inkPrimary }]}>
+                    {f.label}
+                  </Text>
+                </Pressable>
               );
             })}
           </View>
+        ) : null}
+      </View>
+
+      {/* Single-Page Continuous Paper SectionList — zero collapsed boxes */}
+      <SectionList<SyllabusRowItem, SyllabusSection>
+        sections={sections}
+        keyExtractor={(item) => item.id}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={25}
+        windowSize={7}
+        contentContainerStyle={styles.listContent}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <View style={styles.secLeft}>
+              <Text style={[styles.secTitle, { color: t.inkPrimary }]}>{section.title}</Text>
+              {section.stakePill ? (
+                <View style={[styles.stakePill, { backgroundColor: t.accentSoft }]}>
+                  <Text style={[styles.stakeText, { color: accentText }]}>
+                    {section.stakePill}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.secCounter, { color: t.inkSecondary }]}>
+              {section.done} / {section.total}
+            </Text>
+          </View>
         )}
-      </ScrollView>
+        renderItem={({ item }) => (
+          <View
+            style={[
+              styles.rowWrap,
+              {
+                backgroundColor: item.isLearned ? t.successSoft : t.bgSurface,
+                borderColor: t.borderHairline,
+                borderTopLeftRadius: item.isFirstInSection ? RADIUS.card : 0,
+                borderTopRightRadius: item.isFirstInSection ? RADIUS.card : 0,
+                borderBottomLeftRadius: item.isLastInSection ? RADIUS.card : 0,
+                borderBottomRightRadius: item.isLastInSection ? RADIUS.card : 0,
+                borderTopWidth: item.isFirstInSection ? 1 : 0,
+                borderBottomWidth: 1,
+                borderLeftWidth: 1,
+                borderRightWidth: 1,
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => handleToggle(item.id, item.isLearned)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: item.isLearned }}
+              accessibilityLabel={`Toggle ${item.title}`}
+              style={[
+                styles.checkbox,
+                {
+                  borderColor: item.isLearned ? t.success : t.controlOutline,
+                  backgroundColor: item.isLearned ? t.success : 'transparent',
+                },
+              ]}
+            >
+              {item.isLearned ? (
+                <Check size={13} color={t.onFill} strokeWidth={2.8} />
+              ) : null}
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setDetailTopicId(item.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Open details for ${item.title}`}
+              style={styles.rowBody}
+            >
+              <Text
+                style={[
+                  styles.rowTitle,
+                  {
+                    color: item.isLearned ? t.inkSecondary : t.inkPrimary,
+                    textDecorationLine: item.isLearned ? 'line-through' : 'none',
+                  },
+                ]}
+              >
+                {item.title}
+              </Text>
+            </Pressable>
+
+            {item.pill ? (
+              <View style={[styles.tagPill, { backgroundColor: t.bgSubtle }]}>
+                <Text style={[styles.tagText, { color: t.inkSecondary }]}>{item.pill}</Text>
+              </View>
+            ) : null}
+            <ChevronRight size={15} color={t.inkSecondary} strokeWidth={1.6} />
+            <LocalInkSlash
+              triggerKey={slashKeys[item.id] ?? 0}
+              surface={t.isDark ? 'dark' : 'light'}
+            />
+          </View>
+        )}
+      />
+
+      <TopicDetailSheet
+        topic={activeDetailTopic}
+        isHer={isHer}
+        accent={accentFill}
+        onToggleLearned={(id) => {
+          const cur = Boolean(doneById.get(id));
+          handleToggle(id, cur);
+        }}
+        onClose={() => setDetailTopicId(null)}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  flex: { flex: 1 },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderBottomWidth: GRID.ruleThick,
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
     gap: 10,
   },
-  headerLeft: { flex: 1, gap: 2 },
-  kicker: { ...TYPE.label, fontSize: 11, letterSpacing: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
-  pageTitle: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 34, letterSpacing: 0.6 },
-  counter: { fontFamily: FONTS.bold, fontSize: 14 },
-  addBtn: {
+  headerTop: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.control,
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  addBtnText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
-  progressTrack: { height: 4, width: '100%' },
-  progressFill: { height: 4 },
-  content: { padding: 16, paddingBottom: 32, gap: 12 },
-  toolbarRow: {
-    gap: 8,
-  },
+  pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
+  totalCounter: { fontFamily: FONTS.semibold, fontSize: 13, fontVariant: ['tabular-nums'] },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   filterPill: {
-    minHeight: 38,
-    paddingHorizontal: 11,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  expandAllBtn: {
-    alignSelf: 'flex-start',
-    minHeight: 36,
-    paddingHorizontal: 10,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
+  filterText: { fontFamily: FONTS.medium, fontSize: 12 },
+  listContent: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 4,
+    paddingBottom: 40,
   },
-  expandAllText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.7 },
-  subjectCards: { gap: 10 },
-  subjectCard: { borderWidth: GRID.ruleThick, overflow: 'hidden' },
-  subjectCardHead: {
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 62,
-    gap: 10,
+    marginTop: 18,
+    marginBottom: 8,
+    paddingHorizontal: 2,
+    gap: 8,
   },
-  subjectHeadText: { flex: 1, gap: 2 },
-  subjectTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  stakeBadge: {
-    fontFamily: FONTS.bold,
-    fontSize: 10,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  sectionTitle: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 0.5 },
-  subjectStats: { fontFamily: FONTS.medium, fontSize: 12 },
-  subBarTrack: { height: 3, width: '100%' },
-  subBarFill: { height: 3 },
-  topicList: {},
-  unitBanner: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderTopWidth: GRID.ruleHair,
-  },
-  unitBannerText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    letterSpacing: 0.4,
-  },
-  topicOuter: { borderTopWidth: GRID.ruleHair },
-  topicRow: {
+  secLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  secTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
+  stakePill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
+  stakeText: { fontFamily: FONTS.semibold, fontSize: 11 },
+  secCounter: { fontFamily: FONTS.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
+  rowWrap: {
     position: 'relative',
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 56,
-    paddingVertical: 8,
-    paddingLeft: 14,
-    paddingRight: 6,
-    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 50,
+    gap: 12,
   },
-  topicBody: { flex: 1, gap: 2 },
-  topicTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
-  metaRow: { flexDirection: 'row', alignItems: 'center' },
-  metaMins: { fontFamily: FONTS.regular, fontSize: 11 },
-  inlineCtrl: {
-    borderTopWidth: GRID.ruleHair,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 8,
-  },
-  trapNoteBox: {
-    borderLeftWidth: 3,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 2,
-  },
-  trapNoteLabel: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.7 },
-  trapNoteText: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },
-  sizeRow: { flexDirection: 'row', gap: 6 },
-  sizePill: {
-    flex: 1,
-    minHeight: 36,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sizePillText: { fontFamily: FONTS.bold, fontSize: 11 },
-  flagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  flagBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 36,
-    paddingHorizontal: 10,
-    borderWidth: GRID.ruleHair,
-    borderRadius: RADIUS.control,
-    justifyContent: 'center',
+  rowBody: { flex: 1, justifyContent: 'center' },
+  rowTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
+  tagPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADIUS.pill,
   },
-  flagText: { fontFamily: FONTS.semibold, fontSize: 11 },
-  emptyCard: { borderWidth: GRID.ruleHair, padding: 20, gap: 6 },
-  emptyTitle: { fontFamily: FONTS.bold, fontSize: 16 },
-  emptySub: { ...TYPE.meta },
+  tagText: { fontFamily: FONTS.medium, fontSize: 10 },
 });
