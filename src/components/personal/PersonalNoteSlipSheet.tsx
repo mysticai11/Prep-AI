@@ -7,6 +7,12 @@ import { getPref, setPref } from '../../db/repository';
 import { MangaHankoStamp } from '../manga/MangaHankoStamp';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
+  getCachedPrivateNotes,
+  getSeenLiveNoteIds,
+  markLiveNoteIdsSeen,
+} from '../../core/liveSync/liveSyncClient';
+import { resolveHerNotesWithLivePack } from '../../core/liveSync/liveSyncEngine';
+import {
   getDailyNoteIndex,
   HER_PERSONAL_NOTES,
 } from '../../seeds/personal/herNotesFromYou';
@@ -39,26 +45,54 @@ export function PersonalNoteSlipSheet({
   onClose: () => void;
 }) {
   const t = useTokens();
-  const [noteIdx, setNoteIdx] = useState<number>(() => getDailyNoteIndex(todayIso));
+  const [resolvedNotes, setResolvedNotes] = useState(() =>
+    resolveHerNotesWithLivePack(
+      HER_PERSONAL_NOTES,
+      getCachedPrivateNotes(),
+      todayIso,
+      getSeenLiveNoteIds(),
+      getDailyNoteIndex(todayIso),
+    ).items,
+  );
+  const [noteIdx, setNoteIdx] = useState<number>(() =>
+    resolveHerNotesWithLivePack(
+      HER_PERSONAL_NOTES,
+      getCachedPrivateNotes(),
+      todayIso,
+      getSeenLiveNoteIds(),
+      getDailyNoteIndex(todayIso),
+    ).featuredIndex,
+  );
   const [favorites, setFavorites] = useState<Set<number>>(() => loadFavorites());
   const [favsOnly, setFavsOnly] = useState(false);
 
   useEffect(() => {
     if (visible) {
-      setNoteIdx(getDailyNoteIndex(todayIso));
+      const live = getCachedPrivateNotes();
+      const res = resolveHerNotesWithLivePack(
+        HER_PERSONAL_NOTES,
+        live,
+        todayIso,
+        getSeenLiveNoteIds(),
+        getDailyNoteIndex(todayIso),
+      );
+      setResolvedNotes(res.items);
+      setNoteIdx(res.featuredIndex);
       setFavorites(loadFavorites());
       setFavsOnly(false);
+      if (res.unseenIds.length > 0) markLiveNoteIdsSeen(res.unseenIds);
     }
   }, [visible, todayIso]);
 
   const favList = Array.from(favorites).sort((a, b) => a - b);
   const displayIndices = favsOnly && favList.length > 0
-    ? favList
-    : Array.from({ length: Math.max(1, HER_PERSONAL_NOTES.length) }, (_, i) => i);
-  const total = displayIndices.length;
+    ? favList.filter((i) => i < resolvedNotes.length)
+    : Array.from({ length: Math.max(1, resolvedNotes.length) }, (_, i) => i);
+  const total = Math.max(1, displayIndices.length);
   const safePos = ((noteIdx % total) + total) % total;
   const safeIdx = displayIndices[safePos] ?? 0;
-  const currentNote = HER_PERSONAL_NOTES[safeIdx] ?? '';
+  const currentNote = resolvedNotes[safeIdx]?.text ?? '';
+  const isPinnedToday = Boolean(resolvedNotes[safeIdx]?.isPinnedToday);
   const isFav = favorites.has(safeIdx);
   const roseColor = t.isDark ? t.nowText : t.nowFill;
 
@@ -86,7 +120,8 @@ export function PersonalNoteSlipSheet({
           >
             <View style={[styles.header, { borderBottomColor: t.nowFill }]}>
               <Text style={[styles.eyebrow, { color: t.nowText }]}>
-                A NOTE FOR YOU · {formatCalendarDayLabel(todayIso).toUpperCase()}
+                {isPinnedToday ? 'FOR TODAY · ' : 'A NOTE FOR YOU · '}
+                {formatCalendarDayLabel(todayIso).toUpperCase()}
               </Text>
               <View style={styles.headerRight}>
                 <Pressable

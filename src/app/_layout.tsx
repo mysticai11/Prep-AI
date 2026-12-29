@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { runLiveSync } from '../core/liveSync/liveSyncClient';
 import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
@@ -187,6 +188,21 @@ export default function RootLayout() {
   useEffect(() => {
     if (!hydrated) return;
     useWeeklyStore.getState().hydrateForWorkspace(activeWorkspaceId);
+    const syncNow = () => {
+      void runLiveSync({
+        force: false,
+        onPack: (pack) => {
+          if (pack.syllabusUpdates && pack.syllabusUpdates.length > 0) {
+            useExamStore.getState().applyLiveSyllabusUpdates(pack.syllabusUpdates);
+          }
+        },
+      });
+    };
+    syncNow();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncNow();
+    });
+    return () => sub.remove();
   }, [hydrated, activeWorkspaceId]);
 
   useEffect(() => {

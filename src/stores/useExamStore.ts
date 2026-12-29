@@ -89,6 +89,7 @@ import {
   serializeTickSnapshots,
   TICK_UNDO_PREF_KEY,
 } from '../core/tickUndo';
+import { computeLiveSyllabusMerge, type LiveSyllabusUpdate } from '../core/liveSync/liveSyncEngine';
 import {
   deleteCustomTopicById,
   deleteCustomWorkspaceCascade,
@@ -606,6 +607,7 @@ interface ExamStoreState {
     courseGuidance?: string;
   }) => DbCanonicalTopicRow | null;
   deleteInlineCustomTopic: (topicId: string) => boolean;
+  applyLiveSyllabusUpdates: (updates: readonly LiveSyllabusUpdate[]) => { added: number; refreshed: number };
   showToastWithUndo: (message: string, undoFn?: () => void) => void;
   logRevisionOrMockEntry: (payload: {
     title: string;
@@ -4749,6 +4751,45 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       toastMessage: `Deleted "${target.title}".`,
     });
     return true;
+  },
+
+  applyLiveSyllabusUpdates: (updates) => {
+    if (!updates || updates.length === 0) return { added: 0, refreshed: 0 };
+    const s = get();
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    if (!ws) return { added: 0, refreshed: 0 };
+    const prof = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const isHer = Boolean(
+      prof && (prof.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prof)),
+    );
+    const sem = prof?.nursingSemester ?? 3;
+    const { toInsert, toRefreshNotes } = computeLiveSyllabusMerge(
+      s.canonicalTopics,
+      updates,
+      isHer,
+      sem,
+    );
+    if (toInsert.length === 0 && toRefreshNotes.length === 0) {
+      return { added: 0, refreshed: 0 };
+    }
+    const newLinks: DbWorkspaceTopicRow[] = [];
+    for (const row of toInsert) {
+      upsertCustomCanonicalTopic(row, ws.id, 0, 1);
+      newLinks.push({ workspace_id: ws.id, topic_id: row.id, is_delta: 0, exam_weight: 1 });
+    }
+    const refreshById = new Map<string, DbCanonicalTopicRow>();
+    for (const row of toRefreshNotes) {
+      updateCanonicalTopicRow(row);
+      refreshById.set(row.id, row);
+    }
+    set({
+      canonicalTopics: [
+        ...s.canonicalTopics.map((ct) => refreshById.get(ct.id) ?? ct),
+        ...toInsert,
+      ],
+      workspaceTopics: [...s.workspaceTopics, ...newLinks],
+    });
+    return { added: toInsert.length, refreshed: toRefreshNotes.length };
   },
 
   addCustomStudyBlock: ({ dayIndex, subject, title, mins }) => {

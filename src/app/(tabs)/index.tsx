@@ -33,6 +33,15 @@ import { ReasoningTopicPickerSheet } from '../../components/personal/ReasoningTo
 import { MathsHeroTopicSheet } from '../../components/personal/MathsHeroTopicSheet';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import {
+  getCachedLivePack,
+  getCachedPrivateNotes,
+  getSeenLiveNoteIds,
+  hasPendingApkUpdate,
+  markLiveNoteIdsSeen,
+} from '../../core/liveSync/liveSyncClient';
+import { resolveHerNotesWithLivePack } from '../../core/liveSync/liveSyncEngine';
+import { getDailyNoteIndex, HER_PERSONAL_NOTES } from '../../seeds/personal/herNotesFromYou';
+import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
@@ -160,6 +169,20 @@ export default function TodayScreen() {
   const rawName = profile?.displayName?.trim() ?? '';
   const greetingName = isHer ? rawName : rawName && rawName !== 'My Prep' ? rawName : '';
   const greetingText = getGreetingForHour(hour, greetingName);
+
+  const hasApkUpdate = useMemo(() => hasPendingApkUpdate(getCachedLivePack()), [todayIso]);
+  const hasUnseenHerNote = useMemo(() => {
+    if (!isHer) return false;
+    const live = getCachedPrivateNotes();
+    if (live.length === 0) return false;
+    return resolveHerNotesWithLivePack(
+      HER_PERSONAL_NOTES,
+      live,
+      todayIso,
+      getSeenLiveNoteIds(),
+      getDailyNoteIndex(todayIso),
+    ).hasUnseenNote;
+  }, [isHer, todayIso, noteSlipVisible]);
 
   const mathsLoggedTodayCount = useMemo(
     () => mathsHero.history.filter((h) => h.dateIso === todayIso).length,
@@ -547,6 +570,10 @@ export default function TodayScreen() {
             <Pressable
               onPress={() => {
                 triggerHaptic('selection');
+                const live = getCachedPrivateNotes();
+                if (live.length > 0) {
+                  markLiveNoteIdsSeen(live.map((n) => n.id));
+                }
                 setNoteSlipVisible(true);
               }}
               accessibilityRole="button"
@@ -554,7 +581,7 @@ export default function TodayScreen() {
               style={styles.iconBtn}
             >
               <Mail size={20} color={t.fg} strokeWidth={2} />
-              {isDayComplete ? (
+              {isDayComplete || hasUnseenHerNote ? (
                 <View style={[styles.mailDot, { backgroundColor: t.nowFill }]} />
               ) : null}
             </Pressable>
@@ -566,6 +593,9 @@ export default function TodayScreen() {
             style={styles.iconBtn}
           >
             <Settings size={20} color={t.fg} strokeWidth={2} />
+            {hasApkUpdate ? (
+              <View style={[styles.mailDot, { backgroundColor: accentFill }]} />
+            ) : null}
           </Pressable>
         </View>
       </View>

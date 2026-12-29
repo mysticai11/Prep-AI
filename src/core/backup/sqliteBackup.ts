@@ -22,6 +22,12 @@ export const USER_PREF_KEYS = [
   'haptics_enabled',
   'personal_role',
   'her_favorite_note_indices',
+  'live_sync_pack_json',
+  'live_sync_notes_json',
+  'live_sync_public_url',
+  'live_sync_private_notes_url',
+  'live_sync_last_at',
+  'live_sync_seen_note_ids_json',
 ] as const;
 
 export type UserPrefKey = (typeof USER_PREF_KEYS)[number];

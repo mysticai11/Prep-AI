@@ -18,6 +18,7 @@ import { triggerHaptic } from '../../core/native/haptics';
 import { addDays, diffDays } from '../../core/time/studyDate';
 import type { StudyDate } from '../../types/schema';
 import type { WeeklyImportPayload } from '../../core/weekly/types';
+import { getCachedLivePack } from '../../core/liveSync/liveSyncClient';
 import {
   JAN_2027_WEEK_PRESETS,
   parseWeeklyImportJson,
@@ -173,8 +174,16 @@ export function WeeklyImportSheet({
       }));
   }, [effectivePayload]);
 
+  const availablePresets = useMemo(() => {
+    const live = getCachedLivePack();
+    const extra = isHer ? live?.herWeeklyPresets ?? [] : live?.hisWeeklyPresets ?? [];
+    if (isHer) return extra;
+    const seen = new Set(JAN_2027_WEEK_PRESETS.map((p) => p.id));
+    return [...JAN_2027_WEEK_PRESETS, ...extra.filter((p) => !seen.has(p.id))];
+  }, [isHer, visible]);
+
   const handleLoadPreset = (index: number) => {
-    const preset = JAN_2027_WEEK_PRESETS[index];
+    const preset = availablePresets[index];
     if (!preset) return;
     triggerHaptic('selection');
     setRawText(JSON.stringify(preset.payload, null, 2));
@@ -295,17 +304,31 @@ export function WeeklyImportSheet({
               contentContainerStyle={styles.presetRow}
             >
               {isHer ? (
-                <Pressable
-                  onPress={handleLoadNursingSample}
-                  accessibilityRole="button"
-                  style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
-                >
-                  <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
-                    Load Sem 3 sample week
-                  </Text>
-                </Pressable>
+                <>
+                  <Pressable
+                    onPress={handleLoadNursingSample}
+                    accessibilityRole="button"
+                    style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+                  >
+                    <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
+                      Load Sem {nursingSemester} sample week
+                    </Text>
+                  </Pressable>
+                  {availablePresets.map((preset, idx) => (
+                    <Pressable
+                      key={preset.id}
+                      onPress={() => handleLoadPreset(idx)}
+                      accessibilityRole="button"
+                      style={[styles.samplePill, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+                    >
+                      <Text style={[styles.sampleText, { color: t.inkPrimary }]}>
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </>
               ) : (
-                JAN_2027_WEEK_PRESETS.map((preset, idx) => (
+                availablePresets.map((preset, idx) => (
                   <Pressable
                     key={preset.id}
                     onPress={() => handleLoadPreset(idx)}

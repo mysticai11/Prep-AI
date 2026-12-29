@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -27,6 +28,16 @@ import {
   Users,
   X,
 } from 'lucide-react-native';
+import {
+  APP_VERSION,
+  getCachedLivePack,
+  getLastLiveSyncAt,
+  getPrivateNotesFeedUrl,
+  hasPendingApkUpdate,
+  importPrivateNotesJsonOffline,
+  runLiveSync,
+  setPrivateNotesFeedUrl,
+} from '../../core/liveSync/liveSyncClient';
 import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
@@ -116,14 +127,52 @@ export function SettingsSheet({
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
   const [showRestoreBox, setShowRestoreBox] = useState(false);
   const [restoreText, setRestoreText] = useState('');
+  const [privateUrlDraft, setPrivateUrlDraft] = useState('');
+  const [showNotesPaste, setShowNotesPaste] = useState(false);
+  const [notesPasteDraft, setNotesPasteDraft] = useState('');
+  const [checkingLive, setCheckingLive] = useState(false);
+  const [livePack, setLivePack] = useState(() => getCachedLivePack());
+  const [lastSyncAt, setLastSyncAt] = useState(() => getLastLiveSyncAt());
 
   useEffect(() => {
     if (visible) {
       setNameDraft(profile?.displayName ?? '');
       setEditingDateId(null);
       setShowRestoreBox(false);
+      setPrivateUrlDraft(getPrivateNotesFeedUrl());
+      setShowNotesPaste(false);
+      setLivePack(getCachedLivePack());
+      setLastSyncAt(getLastLiveSyncAt());
     }
   }, [visible, profile?.displayName]);
+
+  const handleCheckLive = async () => {
+    setCheckingLive(true);
+    try {
+      const res = await runLiveSync({
+        force: true,
+        onPack: (pack) => {
+          if (pack.syllabusUpdates && pack.syllabusUpdates.length > 0) {
+            useExamStore.getState().applyLiveSyllabusUpdates(pack.syllabusUpdates);
+          }
+        },
+      });
+      setLivePack(res.pack);
+      setLastSyncAt(getLastLiveSyncAt());
+      triggerHaptic(res.packUpdated || res.notesUpdated ? 'success' : 'selection');
+      if (res.packUpdated && res.notesUpdated) {
+        showKuonAlert('Updated', 'Fresh content pack and notes synced.', undefined, 'action');
+      } else if (res.packUpdated) {
+        showKuonAlert('Content updated', `Synced pack v${res.pack?.packVersion ?? 1}.`, undefined, 'action');
+      } else if (res.notesUpdated) {
+        showKuonAlert('Notes updated', 'Fresh notes synced to your envelope.', undefined, 'action');
+      } else {
+        showKuonAlert('Up to date', 'No new updates found (or offline right now).', undefined, 'action');
+      }
+    } finally {
+      setCheckingLive(false);
+    }
+  };
 
   const handleSaveName = () => {
     triggerHaptic('success');
@@ -571,6 +620,141 @@ export function SettingsSheet({
                 />
               </View>
             </View>
+
+            {/* LIVE UPDATES */}
+            <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Live updates</Text>
+            <View style={[styles.groupCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <View style={[styles.nameWrap, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
+                <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>
+                  App v{APP_VERSION} · Pack v{livePack?.packVersion ?? 1}
+                </Text>
+                <Text style={[styles.rowSub, { color: t.inkSecondary }]}>
+                  {lastSyncAt > 0
+                    ? `Last checked ${new Date(lastSyncAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+                    : 'Offline-first · checks quietly when online'}
+                </Text>
+                <View style={[styles.nameRow, { marginTop: 6 }]}>
+                  <Pressable
+                    onPress={() => {
+                      void handleCheckLive();
+                    }}
+                    disabled={checkingLive}
+                    accessibilityRole="button"
+                    style={[styles.saveBtn, { backgroundColor: accent, flex: 1 }]}
+                  >
+                    <Text style={[styles.saveBtnText, { color: t.onFill }]}>
+                      {checkingLive ? 'Checking...' : 'Check Now'}
+                    </Text>
+                  </Pressable>
+                  {isHer ? (
+                    <Pressable
+                      onPress={() => setShowNotesPaste((v) => !v)}
+                      accessibilityRole="button"
+                      style={[
+                        styles.saveBtn,
+                        { backgroundColor: t.bgPaper, borderWidth: 1, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Text style={[styles.saveBtnText, { color: t.inkPrimary }]}>Paste notes</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
+              {hasPendingApkUpdate(livePack) && livePack?.latestRelease ? (
+                <Pressable
+                  onPress={() => {
+                    void Linking.openURL(livePack.latestRelease!.apkUrl);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.groupRow, styles.rowBorder, { borderBottomColor: t.borderHairline, backgroundColor: t.accentSoft }]}
+                >
+                  <Download size={18} color={accentText} strokeWidth={2} />
+                  <View style={styles.flex}>
+                    <Text style={[styles.rowTitle, { color: accentText }]}>
+                      Update v{livePack.latestRelease.version} ready
+                    </Text>
+                    <Text style={[styles.rowSub, { color: t.inkSecondary }]}>
+                      Tap to download APK (installs over app safely)
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={accentText} />
+                </Pressable>
+              ) : null}
+
+              {isHer ? (
+                <View style={styles.nameWrap}>
+                  <Text style={[styles.inputLabel, { color: t.inkSecondary }]}>
+                    Private notes feed URL (optional Secret Gist raw URL)
+                  </Text>
+                  <View style={styles.nameRow}>
+                    <TextInput
+                      value={privateUrlDraft}
+                      onChangeText={setPrivateUrlDraft}
+                      placeholder="https://gist.githubusercontent.com/.../raw"
+                      placeholderTextColor={t.inkSecondary}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={[
+                        styles.nameInput,
+                        {
+                          color: t.inkPrimary,
+                          borderColor: t.borderHairline,
+                          backgroundColor: t.bgPaper,
+                        },
+                      ]}
+                    />
+                    <Pressable
+                      onPress={() => {
+                        setPrivateNotesFeedUrl(privateUrlDraft);
+                        triggerHaptic('success');
+                        showKuonAlert('Saved', 'Private notes URL saved. Tap Check Now to sync.', undefined, 'action');
+                      }}
+                      accessibilityRole="button"
+                      style={[styles.saveBtn, { backgroundColor: accent }]}
+                    >
+                      <Text style={[styles.saveBtnText, { color: t.onFill }]}>Save</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {showNotesPaste ? (
+              <View style={[styles.restoreCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+                <TextInput
+                  value={notesPasteDraft}
+                  onChangeText={setNotesPasteDraft}
+                  multiline
+                  placeholder='{"notes":[{"id":"n1","text":"Good luck today"}]}'
+                  placeholderTextColor={t.inkSecondary}
+                  textAlignVertical="top"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    styles.restoreInput,
+                    { color: t.inkPrimary, borderColor: t.borderHairline, backgroundColor: t.bgPaper },
+                  ]}
+                />
+                <Pressable
+                  onPress={() => {
+                    const res = importPrivateNotesJsonOffline(notesPasteDraft);
+                    if (res.ok) {
+                      setNotesPasteDraft('');
+                      setShowNotesPaste(false);
+                      triggerHaptic('success');
+                      showKuonAlert('Notes saved', `Imported ${res.count} notes to your envelope.`, undefined, 'action');
+                    } else {
+                      showKuonAlert('Invalid notes JSON', res.error);
+                    }
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.saveBtn, { backgroundColor: accent, minHeight: 44 }]}
+                >
+                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>Import notes</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             {/* DATA & BACKUP */}
             <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>Data &amp; backup</Text>
