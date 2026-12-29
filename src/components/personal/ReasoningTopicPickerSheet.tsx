@@ -60,7 +60,12 @@ export function ReasoningTopicPickerSheet({
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
         <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
-          <Text style={[styles.title, { color: t.inkPrimary }]}>Reasoning topic</Text>
+          <View>
+            <Text style={[styles.title, { color: t.inkPrimary }]}>Reasoning topic</Text>
+            <Text style={[styles.headerSub, { color: t.inkSecondary }]}>
+              {doneMap.size} of {CURATED_REASONING_TOPICS.length} done
+            </Text>
+          </View>
           <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
             <X size={20} color={t.inkSecondary} strokeWidth={2} />
           </Pressable>
@@ -124,7 +129,12 @@ export function ReasoningTopicPickerSheet({
                         </View>
                       ) : null}
                       {done ? (
-                        <Check size={15} color={t.success} strokeWidth={2.4} />
+                        <View style={styles.doneMeta}>
+                          <Text style={[styles.doneText, { color: t.inkSecondary }]}>
+                            Done · {done.classesDone} {done.classesDone === 1 ? 'class' : 'classes'}
+                          </Text>
+                          <Check size={14} color={t.success} strokeWidth={2.4} />
+                        </View>
                       ) : null}
                     </Pressable>
                   );
@@ -150,6 +160,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
+  headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   searchWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 4 },
   searchBox: {
@@ -176,4 +187,6 @@ const styles = StyleSheet.create({
   rowTitle: { flex: 1, fontFamily: FONTS.medium, fontSize: 15 },
   tagPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
   tagText: { fontFamily: FONTS.medium, fontSize: 11 },
+  doneMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  doneText: { fontFamily: FONTS.regular, fontSize: 11, fontVariant: ['tabular-nums'] },
 });

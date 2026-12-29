@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { RefreshCw, X } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
+import { getPref, setPref } from '../../db/repository';
 import { MangaHankoStamp } from '../manga/MangaHankoStamp';
 import {
   getDailyNoteIndex,
@@ -11,6 +12,21 @@ import {
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+
+const FAV_PREF_KEY = 'her_favorite_note_indices';
+
+function loadFavorites(): Set<number> {
+  try {
+    const raw = getPref(FAV_PREF_KEY, '[]');
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return new Set(arr.filter((x): x is number => typeof x === 'number'));
+    }
+  } catch {
+    // ignore corrupt pref
+  }
+  return new Set();
+}
 
 export function PersonalNoteSlipSheet({
   visible,
@@ -23,15 +39,31 @@ export function PersonalNoteSlipSheet({
 }) {
   const t = useTokens();
   const [noteIdx, setNoteIdx] = useState<number>(() => getDailyNoteIndex(todayIso));
+  const [favorites, setFavorites] = useState<Set<number>>(() => loadFavorites());
 
   useEffect(() => {
     if (visible) {
       setNoteIdx(getDailyNoteIndex(todayIso));
+      setFavorites(loadFavorites());
     }
   }, [visible, todayIso]);
 
-  const total = HER_PERSONAL_NOTES.length;
-  const currentNote = HER_PERSONAL_NOTES[noteIdx % Math.max(1, total)] ?? '';
+  const total = Math.max(1, HER_PERSONAL_NOTES.length);
+  const safeIdx = ((noteIdx % total) + total) % total;
+  const currentNote = HER_PERSONAL_NOTES[safeIdx] ?? '';
+  const isFav = favorites.has(safeIdx);
+  const roseColor = t.isDark ? t.nowText : t.nowFill;
+
+  const toggleFavorite = () => {
+    triggerHaptic('selection');
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(safeIdx)) next.delete(safeIdx);
+      else next.add(safeIdx);
+      setPref(FAV_PREF_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  };
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -46,20 +78,36 @@ export function PersonalNoteSlipSheet({
           >
             <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
               <Text style={[styles.eyebrow, { color: t.nowText }]}>
-                Note for today · {formatCalendarDayLabel(todayIso)}
+                A note for you · {formatCalendarDayLabel(todayIso)}
               </Text>
-              <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
-                <X size={20} color={t.inkSecondary} strokeWidth={2} />
-              </Pressable>
+              <View style={styles.headerRight}>
+                <Pressable
+                  onPress={toggleFavorite}
+                  accessibilityRole="button"
+                  accessibilityLabel={isFav ? 'Remove from favorites' : 'Save note as favorite'}
+                  style={styles.closeBtn}
+                >
+                  <Heart
+                    size={18}
+                    color={isFav ? roseColor : t.inkSecondary}
+                    fill={isFav ? roseColor : 'transparent'}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+                <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
+                  <X size={20} color={t.inkSecondary} strokeWidth={2} />
+                </Pressable>
+              </View>
             </View>
 
             <View style={styles.noteArea}>
               <Text style={[styles.noteText, { color: t.inkPrimary }]}>{currentNote}</Text>
               <View style={styles.stampRow}>
                 <Text style={[styles.noteCount, { color: t.inkSecondary }]}>
-                  {(noteIdx % total) + 1} / {total}
+                  {safeIdx + 1} / {total}
+                  {isFav ? ' · Saved' : ''}
                 </Text>
-                <MangaHankoStamp size={26} color={t.isDark ? t.nowText : t.nowFill} accessibilityLabel="Rose seal" />
+                <MangaHankoStamp size={26} color={roseColor} accessibilityLabel="Rose seal" />
               </View>
             </View>
 
@@ -68,13 +116,28 @@ export function PersonalNoteSlipSheet({
                 onPress={() => {
                   if (total <= 1) return;
                   triggerHaptic('selection');
+                  setNoteIdx((prev) => (prev - 1 + total) % total);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Previous note"
+                style={[styles.navBtn, { borderColor: t.borderHairline }]}
+              >
+                <ChevronLeft size={16} color={t.inkPrimary} strokeWidth={2} />
+                <Text style={[styles.secondaryText, { color: t.inkPrimary }]}>Prev</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  if (total <= 1) return;
+                  triggerHaptic('selection');
                   setNoteIdx((prev) => (prev + 1) % total);
                 }}
                 accessibilityRole="button"
-                style={[styles.secondaryBtn, { borderColor: t.borderHairline }]}
+                accessibilityLabel="Next note"
+                style={[styles.navBtn, { borderColor: t.borderHairline }]}
               >
-                <RefreshCw size={14} color={t.inkPrimary} strokeWidth={1.8} />
-                <Text style={[styles.secondaryText, { color: t.inkPrimary }]}>Another note</Text>
+                <Text style={[styles.secondaryText, { color: t.inkPrimary }]}>Next</Text>
+                <ChevronRight size={16} color={t.inkPrimary} strokeWidth={2} />
               </Pressable>
 
               <Pressable
@@ -106,10 +169,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingLeft: 16,
-    paddingRight: 8,
+    paddingRight: 4,
     minHeight: 50,
     borderBottomWidth: 1,
   },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
   eyebrow: { fontFamily: FONTS.semibold, fontSize: 12 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   noteArea: { paddingHorizontal: 20, paddingVertical: 24, gap: 18 },
@@ -118,17 +182,17 @@ const styles = StyleSheet.create({
   noteCount: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
   footer: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
     padding: 14,
     borderTopWidth: 1,
   },
-  secondaryBtn: {
+  navBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 3,
     minHeight: 44,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderWidth: 1,
     borderRadius: RADIUS.card,
   },

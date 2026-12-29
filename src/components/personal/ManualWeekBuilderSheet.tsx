@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -15,20 +15,24 @@ import { Check, Plus, Search, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { addDays } from '../../core/time/studyDate';
 import type { WeeklyCard } from '../../core/weekly/types';
-import { TRI_EXAM_TOPICS, type TriExamTopicSeed } from '../../seeds/triExam/triExamSeed';
+import {
+  getSem3ExamStakeBySubject,
+  SEM3_CLEAN_CHAPTERS,
+} from '../../seeds/nursing/sem3CleanChapters';
+import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import type { StudyDate } from '../../types/schema';
+import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
-const SUBJECT_FILTERS = ['All', 'Computers', 'English', 'GA & J&K UT'] as const;
+const HIS_FILTERS = ['All', 'Computers', 'English', 'GA & J&K UT'] as const;
+const HER_FILTERS = ['All', 'AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I'] as const;
 const DURATION_CYCLE = [30, 45, 60, 90] as const;
 
-type SubjectFilter = (typeof SUBJECT_FILTERS)[number];
-
-const ALLOWED_SUBJECTS = new Set(['Computers', 'English', 'GA & J&K UT']);
+const ALLOWED_HIS_SUBJECTS = new Set(['Computers', 'English', 'GA & J&K UT']);
 
 function nextDuration(mins: number): number {
   const idx = DURATION_CYCLE.indexOf(mins as (typeof DURATION_CYCLE)[number]);
@@ -48,15 +52,34 @@ function formatDayShort(dateIso: string): string {
   return `${wd}, ${d} ${mo}`;
 }
 
+function formatMinsCompact(totalMins: number): string {
+  if (totalMins < 60) return `${totalMins}m`;
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+interface PickerTopicItem {
+  id: string;
+  subject: string;
+  title: string;
+  meta: string;
+  defaultMins: number;
+  note?: string;
+  stakePill?: string;
+}
+
 export function ManualWeekBuilderSheet({
   visible,
   weekStartIso,
+  isHer,
   accent,
   onClose,
   onSaved,
 }: {
   visible: boolean;
-  weekStartIso: StudyDate;
+  weekStartIso: string;
+  isHer?: boolean;
   accent: string;
   onClose: () => void;
   onSaved?: (summary: { dayCount: number; cardCount: number }) => void;
@@ -64,29 +87,41 @@ export function ManualWeekBuilderSheet({
   const t = useTokens();
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const cardsByDate = useWeeklyStore((s) => s.cardsByDate);
   const saveManualWeek = useWeeklyStore((s) => s.saveManualWeek);
 
   const weekDates = useMemo(
-    () => DAY_LETTERS.map((_, idx) => addDays(weekStartIso, idx)),
+    () => Array.from({ length: 7 }, (_, i) => addDays(weekStartIso as StudyDate, i)),
     [weekStartIso],
   );
 
+  const [activeDateIso, setActiveDateIso] = useState(weekStartIso);
   const [draftDays, setDraftDays] = useState<Record<string, WeeklyCard[]>>({});
-  const [activeDateIso, setActiveDateIso] = useState<string>(weekStartIso);
-  const [subjectFilter, setSubjectFilter] = useState<SubjectFilter>('All');
+  const [isDirty, setIsDirty] = useState(false);
+  const [subjectFilter, setSubjectFilter] = useState<string>('All');
+  const [remainingOnly, setRemainingOnly] = useState(false);
   const [query, setQuery] = useState('');
 
+  const initializedRef = useRef(false);
+
   useEffect(() => {
-    if (!visible) return;
-    const current = useWeeklyStore.getState().cardsByDate;
-    const cloned: Record<string, WeeklyCard[]> = {};
-    for (const dateIso of weekDates) {
-      cloned[dateIso] = (current[dateIso] ?? []).map((c) => ({ ...c }));
+    if (!visible) {
+      initializedRef.current = false;
+      return;
     }
-    setDraftDays(cloned);
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    const seeded: Record<string, WeeklyCard[]> = {};
+    for (const dateIso of weekDates) {
+      seeded[dateIso] = (cardsByDate[dateIso] ?? []).map((c) => ({ ...c }));
+    }
+    setDraftDays(seeded);
     setActiveDateIso(weekStartIso);
     setSubjectFilter('All');
+    setRemainingOnly(false);
     setQuery('');
+    setIsDirty(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, weekDates, weekStartIso]);
 
   const doneById = useMemo(() => {
@@ -109,21 +144,46 @@ export function ManualWeekBuilderSheet({
     return counts;
   }, [draftDays]);
 
+  const allPickerItems: PickerTopicItem[] = useMemo(() => {
+    if (isHer) {
+      return SEM3_CLEAN_CHAPTERS.map((ch) => ({
+        id: ch.id,
+        subject: ch.subjectShort,
+        title: ch.title,
+        meta: ch.unitLabel,
+        defaultMins: ch.defaultMins,
+        stakePill: getSem3ExamStakeBySubject(ch.subjectShort)?.stakePill,
+      }));
+    }
+    return TRI_EXAM_TOPICS.filter((tp) => ALLOWED_HIS_SUBJECTS.has(tp.subject)).map((tp) => ({
+      id: tp.id,
+      subject: tp.subject,
+      title: tp.title,
+      meta: tp.moduleLabel,
+      defaultMins: 45,
+      note: tp.beyondSyllabusNote,
+    }));
+  }, [isHer]);
+
   const filteredTopics = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return TRI_EXAM_TOPICS.filter((tp) => {
-      if (!ALLOWED_SUBJECTS.has(tp.subject)) return false;
-      if (subjectFilter !== 'All' && tp.subject !== subjectFilter) return false;
+    return allPickerItems.filter((item) => {
+      if (subjectFilter !== 'All' && item.subject !== subjectFilter) return false;
+      if (remainingOnly && doneById.get(item.id)) return false;
       if (!q) return true;
       return (
-        tp.title.toLowerCase().includes(q) ||
-        tp.moduleLabel.toLowerCase().includes(q) ||
-        tp.subject.toLowerCase().includes(q)
+        item.title.toLowerCase().includes(q) ||
+        item.meta.toLowerCase().includes(q) ||
+        item.subject.toLowerCase().includes(q)
       );
     });
-  }, [subjectFilter, query]);
+  }, [allPickerItems, subjectFilter, remainingOnly, doneById, query]);
 
   const activeDayCards = draftDays[activeDateIso] ?? [];
+  const activeDayMins = useMemo(
+    () => activeDayCards.reduce((sum, c) => sum + c.mins, 0),
+    [activeDayCards],
+  );
 
   const totals = useMemo(() => {
     let cardCount = 0;
@@ -144,6 +204,7 @@ export function ManualWeekBuilderSheet({
     note?: string;
   }) => {
     triggerHaptic('selection');
+    setIsDirty(true);
     const now = Date.now();
     setDraftDays((prev) => {
       const list = prev[activeDateIso] ?? [];
@@ -167,18 +228,9 @@ export function ManualWeekBuilderSheet({
     });
   };
 
-  const handleAddTopic = (tp: TriExamTopicSeed) => {
-    addDraftCard({
-      subject: tp.subject,
-      title: tp.title,
-      mins: 45,
-      topicId: tp.id,
-      note: tp.beyondSyllabusNote,
-    });
-  };
-
   const handleCycleDuration = (cardId: string) => {
     triggerHaptic('selection');
+    setIsDirty(true);
     setDraftDays((prev) => {
       const list = prev[activeDateIso] ?? [];
       return {
@@ -192,6 +244,7 @@ export function ManualWeekBuilderSheet({
 
   const handleRemoveDraftCard = (cardId: string) => {
     triggerHaptic('selection');
+    setIsDirty(true);
     setDraftDays((prev) => {
       const list = prev[activeDateIso] ?? [];
       const next = list
@@ -201,6 +254,21 @@ export function ManualWeekBuilderSheet({
     });
   };
 
+  const handleRequestClose = () => {
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    showKuonAlert(
+      'Discard unsaved week?',
+      'You made changes to this week. Close without saving?',
+      [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onClose },
+      ],
+    );
+  };
+
   const handleSave = () => {
     const res = saveManualWeek(draftDays);
     const removeExternalStudyBlock = useExamStore.getState().removeExternalStudyBlock;
@@ -208,12 +276,16 @@ export function ManualWeekBuilderSheet({
       removeExternalStudyBlock(blkId);
     }
     triggerHaptic('success');
-    onSaved?.(res);
+    setIsDirty(false);
+    onSaved?.({ dayCount: res.dayCount, cardCount: res.cardCount });
     onClose();
   };
 
+  const accentIcon = t.isDark ? (isHer ? t.nowText : t.actionText) : accent;
+  const subjectFilters = isHer ? HER_FILTERS : HIS_FILTERS;
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={handleRequestClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
         <KeyboardAvoidingView
           style={styles.flex}
@@ -221,14 +293,14 @@ export function ManualWeekBuilderSheet({
         >
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
-            <View>
+            <View style={styles.flex}>
               <Text style={[styles.title, { color: t.inkPrimary }]}>Build Week</Text>
               <Text style={[styles.sub, { color: t.inkSecondary }]}>
-                {formatDayShort(weekDates[0])} – {formatDayShort(weekDates[6])}
+                Tap a day, then tap topics to add
               </Text>
             </View>
             <Pressable
-              onPress={onClose}
+              onPress={handleRequestClose}
               accessibilityRole="button"
               accessibilityLabel="Close build week"
               style={styles.closeBtn}
@@ -239,7 +311,12 @@ export function ManualWeekBuilderSheet({
 
           {/* 7-Day Selector Strip */}
           <View style={styles.stripWrap}>
-            <View style={[styles.stripCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+            <View
+              style={[
+                styles.stripCard,
+                { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+              ]}
+            >
               {weekDates.map((dateIso, idx) => {
                 const sel = dateIso === activeDateIso;
                 const count = (draftDays[dateIso] ?? []).length;
@@ -284,12 +361,18 @@ export function ManualWeekBuilderSheet({
             <View style={styles.sectionBlock}>
               <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>
                 {formatDayShort(activeDateIso)} · {activeDayCards.length}{' '}
-                {activeDayCards.length === 1 ? 'card' : 'cards'}
+                {activeDayCards.length === 1 ? 'task' : 'tasks'}
+                {activeDayMins > 0 ? ` · ${formatMinsCompact(activeDayMins)}` : ''}
               </Text>
-              <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <View
+                style={[
+                  styles.paperCard,
+                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                ]}
+              >
                 {activeDayCards.length === 0 ? (
                   <Text style={[styles.emptyHint, { color: t.inkSecondary }]}>
-                    Tap + on any syllabus topic below to add it here.
+                    Tap + on any topic below to add it to this day.
                   </Text>
                 ) : (
                   activeDayCards.map((card, idx) => {
@@ -312,7 +395,6 @@ export function ManualWeekBuilderSheet({
                                 textDecorationLine: card.state === 'DONE' ? 'line-through' : 'none',
                               },
                             ]}
-                            numberOfLines={1}
                           >
                             {card.title}
                           </Text>
@@ -324,7 +406,10 @@ export function ManualWeekBuilderSheet({
                           onPress={() => handleCycleDuration(card.id)}
                           disabled={isLockedDone}
                           accessibilityRole="button"
-                          style={[styles.durPill, { borderColor: t.borderHairline, backgroundColor: t.bgPaper }]}
+                          style={[
+                            styles.durPill,
+                            { borderColor: t.borderHairline, backgroundColor: t.bgPaper },
+                          ]}
                         >
                           <Text style={[styles.durText, { color: t.inkPrimary }]}>
                             {card.mins}m
@@ -350,52 +435,123 @@ export function ManualWeekBuilderSheet({
                 )}
               </View>
 
-              {/* Quick Sunday / utility chips */}
+              {/* Quick utility chips */}
               <View style={styles.quickChips}>
-                <Pressable
-                  onPress={() =>
-                    addDraftCard({
-                      subject: 'Revision',
-                      title: 'Weekly revision & MCQs',
-                      mins: 45,
-                      note: 'Review this week notes and traps',
-                    })
-                  }
-                  accessibilityRole="button"
-                  style={[styles.quickChip, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
-                >
-                  <Plus size={13} color={accent} strokeWidth={2.4} />
-                  <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
-                    Revision (45m)
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    addDraftCard({
-                      subject: 'CA digest',
-                      title: 'Weekly CA digest',
-                      mins: 45,
-                      note: 'J&K UT, schemes, ISRO, indexes, awards, appointments',
-                    })
-                  }
-                  accessibilityRole="button"
-                  style={[styles.quickChip, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
-                >
-                  <Plus size={13} color={accent} strokeWidth={2.4} />
-                  <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
-                    CA digest (45m)
-                  </Text>
-                </Pressable>
+                {isHer ? (
+                  <>
+                    <Pressable
+                      onPress={() =>
+                        addDraftCard({
+                          subject: 'General',
+                          title: 'Revision',
+                          mins: 30,
+                          note: 'Quick recap of key points and diagrams',
+                        })
+                      }
+                      accessibilityRole="button"
+                      style={[
+                        styles.quickChip,
+                        { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Plus size={13} color={accentIcon} strokeWidth={2.4} />
+                      <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
+                        Revision · 30m
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        addDraftCard({
+                          subject: 'General',
+                          title: 'Care Plan / Practical',
+                          mins: 45,
+                        })
+                      }
+                      accessibilityRole="button"
+                      style={[
+                        styles.quickChip,
+                        { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Plus size={13} color={accentIcon} strokeWidth={2.4} />
+                      <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
+                        Care Plan · 45m
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        addDraftCard({
+                          subject: 'General',
+                          title: 'Class Test Prep',
+                          mins: 45,
+                        })
+                      }
+                      accessibilityRole="button"
+                      style={[
+                        styles.quickChip,
+                        { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Plus size={13} color={accentIcon} strokeWidth={2.4} />
+                      <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
+                        Class Test Prep · 45m
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Pressable
+                      onPress={() =>
+                        addDraftCard({
+                          subject: 'Revision',
+                          title: 'Weekly revision & MCQs',
+                          mins: 45,
+                          note: 'Review this week notes and traps',
+                        })
+                      }
+                      accessibilityRole="button"
+                      style={[
+                        styles.quickChip,
+                        { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Plus size={13} color={accentIcon} strokeWidth={2.4} />
+                      <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
+                        Revision · 45m
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        addDraftCard({
+                          subject: 'CA digest',
+                          title: 'Weekly CA digest',
+                          mins: 45,
+                          note: 'J&K UT, schemes, ISRO, indexes, awards, appointments',
+                        })
+                      }
+                      accessibilityRole="button"
+                      style={[
+                        styles.quickChip,
+                        { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Plus size={13} color={accentIcon} strokeWidth={2.4} />
+                      <Text style={[styles.quickChipText, { color: t.inkPrimary }]}>
+                        CA digest · 45m
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
               </View>
             </View>
 
-            {/* Syllabus Picker (Computers, English, GA & J&K UT only) */}
+            {/* Syllabus Picker */}
             <View style={styles.sectionBlock}>
               <Text style={[styles.sectionLabel, { color: t.inkSecondary }]}>
                 Pick from syllabus
               </Text>
               <View style={styles.filterRow}>
-                {SUBJECT_FILTERS.map((sub) => {
+                {subjectFilters.map((sub) => {
                   const sel = subjectFilter === sub;
                   return (
                     <Pressable
@@ -420,15 +576,45 @@ export function ManualWeekBuilderSheet({
                     </Pressable>
                   );
                 })}
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setRemainingOnly((v) => !v);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: remainingOnly }}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: remainingOnly ? t.accentSoft : t.bgSurface,
+                      borderColor: remainingOnly ? accentIcon : t.borderHairline,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterText,
+                      { color: remainingOnly ? accentIcon : t.inkSecondary },
+                    ]}
+                  >
+                    Remaining only
+                  </Text>
+                </Pressable>
               </View>
 
-              <View style={[styles.searchBox, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              <View
+                style={[
+                  styles.searchBox,
+                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                ]}
+              >
                 <Search size={16} color={t.inkSecondary} />
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
-                  placeholder="Search syllabus topic"
+                  placeholder="Search topic or unit"
                   placeholderTextColor={t.inkSecondary}
+                  returnKeyType="search"
                   style={[styles.searchInput, { color: t.inkPrimary }]}
                 />
                 {query ? (
@@ -438,56 +624,92 @@ export function ManualWeekBuilderSheet({
                 ) : null}
               </View>
 
-              <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
-                {filteredTopics.map((tp, idx) => {
-                  const weekCount = scheduledCountByTopicId.get(tp.id) ?? 0;
-                  const learned = Boolean(doneById.get(tp.id));
-                  return (
-                    <View
-                      key={tp.id}
-                      style={[
-                        styles.topicRow,
-                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
-                      ]}
-                    >
-                      <View style={styles.topicText}>
-                        <Text style={[styles.topicTitle, { color: t.inkPrimary }]}>
-                          {tp.title}
-                        </Text>
-                        <Text style={[styles.topicMeta, { color: t.inkSecondary }]}>
-                          {tp.subject} · {tp.moduleLabel}
-                        </Text>
-                      </View>
-                      {learned ? (
-                        <Check size={14} color={t.success} strokeWidth={2.5} />
-                      ) : null}
-                      {weekCount > 0 ? (
-                        <View style={[styles.countBadge, { backgroundColor: t.accentSoft }]}>
-                          <Text style={[styles.countBadgeText, { color: t.actionText }]}>
-                            ×{weekCount}
-                          </Text>
-                        </View>
-                      ) : null}
-                      <Pressable
-                        onPress={() => handleAddTopic(tp)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Add ${tp.title} to ${formatDayShort(activeDateIso)}`}
-                        style={[styles.addTopicBtn, { borderColor: t.borderHairline, backgroundColor: t.bgPaper }]}
+              <View
+                style={[
+                  styles.paperCard,
+                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                ]}
+              >
+                {filteredTopics.length === 0 ? (
+                  <Text style={[styles.emptyHint, { color: t.inkSecondary }]}>
+                    No topics match this filter.
+                  </Text>
+                ) : (
+                  filteredTopics.map((item, idx) => {
+                    const weekCount = scheduledCountByTopicId.get(item.id) ?? 0;
+                    const learned = Boolean(doneById.get(item.id));
+                    return (
+                      <View
+                        key={item.id}
+                        style={[
+                          styles.topicRow,
+                          idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
+                        ]}
                       >
-                        <Plus size={16} color={accent} strokeWidth={2.4} />
-                      </Pressable>
-                    </View>
-                  );
-                })}
+                        <View style={styles.topicText}>
+                          <Text style={[styles.topicTitle, { color: t.inkPrimary }]}>
+                            {item.title}
+                          </Text>
+                          <View style={styles.topicMetaRow}>
+                            <Text style={[styles.topicMeta, { color: t.inkSecondary }]}>
+                              {item.subject} · {item.meta}
+                            </Text>
+                            {item.stakePill ? (
+                              <View style={[styles.stakeBadge, { backgroundColor: t.bgSubtle }]}>
+                                <Text style={[styles.stakeBadgeText, { color: accentIcon }]}>
+                                  {item.stakePill}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        </View>
+                        {learned ? (
+                          <Check size={14} color={t.success} strokeWidth={2.5} />
+                        ) : null}
+                        {weekCount > 0 ? (
+                          <View style={[styles.countBadge, { backgroundColor: t.accentSoft }]}>
+                            <Text style={[styles.countBadgeText, { color: accentIcon }]}>
+                              ×{weekCount}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <Pressable
+                          onPress={() =>
+                            addDraftCard({
+                              subject: item.subject,
+                              title: item.title,
+                              mins: item.defaultMins,
+                              topicId: item.id,
+                              note: item.note,
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel={`Add ${item.title} to ${formatDayShort(activeDateIso)}`}
+                          style={[
+                            styles.addTopicBtn,
+                            { borderColor: t.borderHairline, backgroundColor: t.bgPaper },
+                          ]}
+                        >
+                          <Plus size={16} color={accentIcon} strokeWidth={2.4} />
+                        </Pressable>
+                      </View>
+                    );
+                  })
+                )}
               </View>
             </View>
           </ScrollView>
 
           {/* Fixed Footer */}
-          <View style={[styles.footer, { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline }]}>
+          <View
+            style={[
+              styles.footer,
+              { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline },
+            ]}
+          >
             <Text style={[styles.footerMeta, { color: t.inkSecondary }]}>
-              {totals.cardCount} {totals.cardCount === 1 ? 'card' : 'cards'} across {totals.dayCount}{' '}
-              {totals.dayCount === 1 ? 'day' : 'days'}
+              {totals.cardCount} {totals.cardCount === 1 ? 'task' : 'tasks'} across{' '}
+              {totals.dayCount} {totals.dayCount === 1 ? 'day' : 'days'}
             </Text>
             <Pressable
               onPress={handleSave}
@@ -512,11 +734,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    minHeight: 56,
+    minHeight: 58,
     borderBottomWidth: 1,
   },
   title: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
-  sub: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
+  sub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stripWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12, paddingBottom: 6 },
   stripCard: {
@@ -551,8 +773,8 @@ const styles = StyleSheet.create({
     minHeight: 48,
     gap: 8,
   },
-  stagedText: { flex: 1, gap: 1 },
-  stagedTitle: { fontFamily: FONTS.medium, fontSize: 14 },
+  stagedText: { flex: 1, gap: 2 },
+  stagedTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
   stagedMeta: { fontFamily: FONTS.regular, fontSize: 11 },
   durPill: {
     minHeight: 32,
@@ -564,13 +786,13 @@ const styles = StyleSheet.create({
   },
   durText: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
   doneIconWrap: { width: 32, alignItems: 'center', justifyContent: 'center' },
-  removeBtn: { width: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  quickChips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  removeBtn: { width: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  quickChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    minHeight: 36,
+    minHeight: 34,
     paddingHorizontal: 12,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
@@ -578,8 +800,8 @@ const styles = StyleSheet.create({
   quickChipText: { fontFamily: FONTS.medium, fontSize: 12 },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   filterPill: {
-    minHeight: 34,
-    paddingHorizontal: 12,
+    minHeight: 32,
+    paddingHorizontal: 11,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
     alignItems: 'center',
@@ -591,7 +813,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 44,
+    minHeight: 42,
     borderRadius: RADIUS.card,
     borderWidth: 1,
   },
@@ -601,38 +823,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
-    minHeight: 50,
+    minHeight: 52,
     gap: 8,
   },
-  topicText: { flex: 1, gap: 1 },
+  topicText: { flex: 1, gap: 2 },
   topicTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
+  topicMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   topicMeta: { fontFamily: FONTS.regular, fontSize: 11 },
-  countBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: RADIUS.pill,
-  },
+  stakeBadge: { borderRadius: RADIUS.pill, paddingHorizontal: 7, paddingVertical: 1 },
+  stakeBadgeText: { fontFamily: FONTS.semibold, fontSize: 10 },
+  countBadge: { borderRadius: RADIUS.pill, paddingHorizontal: 7, paddingVertical: 2 },
   countBadgeText: { fontFamily: FONTS.semibold, fontSize: 11, fontVariant: ['tabular-nums'] },
   addTopicBtn: {
     width: 36,
     minHeight: 36,
-    borderRadius: RADIUS.pill,
+    borderRadius: RADIUS.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 12,
     borderTopWidth: 1,
-    gap: 8,
+    gap: 12,
   },
   footerMeta: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
   saveBtn: {
-    minHeight: 48,
+    minHeight: 44,
+    paddingHorizontal: 20,
     borderRadius: RADIUS.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 14 },
 });

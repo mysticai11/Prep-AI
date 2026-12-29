@@ -129,6 +129,41 @@ export default function PlanScreen() {
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
 
+  // Calm nearest upcoming exam countdown pill (hidden when no exam date is set)
+  const nearestExamPill = useMemo(() => {
+    if (!profile) return null;
+    if (isHer) {
+      if (!profile.semesterExamDate || profile.semesterExamDate < todayIso) return null;
+      const daysLeft = diffDays(todayIso as StudyDate, profile.semesterExamDate as StudyDate);
+      return `Sem ${profile.nursingSemester ?? 3} Exam · ${daysLeft === 0 ? 'Today' : `${daysLeft}d`}`;
+    }
+    const labels: Record<string, string> = {
+      jkbank_ba: 'J&K Bank BA',
+      jkssb_ja: 'JKSSB JA',
+      jkpsi: 'JKP SI',
+      jkp_constable: 'Constable',
+    };
+    const upcoming = Object.entries(profile.examDates ?? {})
+      .filter((entry): entry is [string, string] => Boolean(entry[1]) && entry[1]! >= todayIso)
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    if (upcoming.length === 0) return null;
+    const [examId, dateIso] = upcoming[0];
+    const daysLeft = diffDays(todayIso as StudyDate, dateIso as StudyDate);
+    return `${labels[examId] ?? examId} · ${daysLeft === 0 ? 'Today' : `${daysLeft}d`}`;
+  }, [profile, isHer, todayIso]);
+
+  const selectedDayTotalMins = useMemo(
+    () => selectedCards.reduce((sum, c) => sum + c.mins, 0),
+    [selectedCards],
+  );
+  const selectedDayDurationLabel = useMemo(() => {
+    if (selectedDayTotalMins <= 0) return '';
+    if (selectedDayTotalMins < 60) return `${selectedDayTotalMins}m`;
+    const h = Math.floor(selectedDayTotalMins / 60);
+    const m = selectedDayTotalMins % 60;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  }, [selectedDayTotalMins]);
+
   const weekStartIso = useMemo(() => {
     const mon = getMondayOf(todayIso);
     return addDays(mon, weekOffset * 7);
@@ -263,31 +298,36 @@ export default function PlanScreen() {
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bgPaper }]}>
       <View style={styles.header}>
-        <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Weekly Plan</Text>
-        <View style={styles.headerActions}>
-          {!isHer ? (
-            <Pressable
-              onPress={() => {
-                triggerHaptic('selection');
-                setWeekBuilderVisible(true);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Build week from syllabus"
-              style={[styles.importPill, { backgroundColor: accentFill, borderColor: accentFill }]}
-            >
-              <Plus size={14} color={t.onFill} strokeWidth={2.4} />
-              <Text style={[styles.importPillText, { color: t.onFill }]}>
-                Build Week
-              </Text>
-            </Pressable>
+        <View style={styles.flex}>
+          <Text style={[styles.pageTitle, { color: t.inkPrimary }]}>Weekly Plan</Text>
+          {nearestExamPill ? (
+            <Text style={[styles.examCountdownSub, { color: accentText }]}>
+              {nearestExamPill}
+            </Text>
           ) : null}
+        </View>
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              setWeekBuilderVisible(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Build week from syllabus"
+            style={[styles.importPill, { backgroundColor: accentFill, borderColor: accentFill }]}
+          >
+            <Plus size={14} color={t.onFill} strokeWidth={2.4} />
+            <Text style={[styles.importPillText, { color: t.onFill }]}>
+              Build Week
+            </Text>
+          </Pressable>
           <Pressable
             onPress={() => {
               triggerHaptic('selection');
               setImportVisible(true);
             }}
             accessibilityRole="button"
-            accessibilityLabel="Import week JSON"
+            accessibilityLabel="Import week schedule"
             style={[
               styles.importPill,
               {
@@ -298,7 +338,7 @@ export default function PlanScreen() {
           >
             <FileJson size={14} color={t.inkSecondary} strokeWidth={1.8} />
             <Text style={[styles.importPillText, { color: t.inkPrimary }]}>
-              {isHer ? 'Import Week' : 'Import'}
+              Import
             </Text>
           </Pressable>
         </View>
@@ -409,6 +449,12 @@ export default function PlanScreen() {
             <Text style={[styles.dayHeading, { color: t.inkPrimary }]}>
               {formatDayHeading(selectedDateIso)}
             </Text>
+            {selectedCards.length > 0 ? (
+              <Text style={[styles.dayMetaMins, { color: t.inkSecondary }]}>
+                {selectedCards.length} {selectedCards.length === 1 ? 'task' : 'tasks'}
+                {selectedDayDurationLabel ? ` · ${selectedDayDurationLabel}` : ''}
+              </Text>
+            ) : null}
             {isHer && selectedDayDone ? (
               <MangaHankoStamp size={20} color={t.isDark ? t.nowText : t.nowFill} />
             ) : null}
@@ -661,10 +707,11 @@ export default function PlanScreen() {
       <ManualWeekBuilderSheet
         visible={weekBuilderVisible}
         weekStartIso={weekStartIso}
+        isHer={isHer}
         accent={accentFill}
         onClose={() => setWeekBuilderVisible(false)}
         onSaved={({ dayCount, cardCount }) => {
-          showToastWithUndo(`Saved ${cardCount} cards across ${dayCount} days`);
+          showToastWithUndo(`Saved ${cardCount} tasks across ${dayCount} days`);
         }}
       />
 
@@ -786,6 +833,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
+  examCountdownSub: { fontFamily: FONTS.semibold, fontSize: 12, marginTop: 1, fontVariant: ['tabular-nums'] },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   importPill: {
     flexDirection: 'row',
@@ -847,8 +895,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  dayTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dayTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   dayHeading: { fontFamily: FONTS.semibold, fontSize: 17, fontVariant: ['tabular-nums'] },
+  dayMetaMins: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
   sectionTitle: { fontFamily: FONTS.semibold, fontSize: 16 },
   dayHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   textActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },

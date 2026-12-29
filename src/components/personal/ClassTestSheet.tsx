@@ -11,7 +11,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Calendar, Check, Trash2, X } from 'lucide-react-native';
+import {
+  Calendar,
+  CalendarPlus,
+  Check,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { addDays, diffDays } from '../../core/time/studyDate';
@@ -27,12 +34,13 @@ import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
+import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 /**
- * Dead-simple Her Mode Class Test checklist backed by `exam_milestones`.
- * NEVER writes auto-spread cards onto Today or Plan.
+ * Simple Her Mode Class Test checklist backed by `exam_milestones`.
+ * NEVER writes auto-spread cards onto Today or Plan — she chooses if & when to tap + Plan.
  */
 export function ClassTestSheet({
   visible,
@@ -46,8 +54,12 @@ export function ClassTestSheet({
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const examMilestones = useExamStore((s) => s.examMilestones);
   const createExamMilestone = useExamStore((s) => s.createExamMilestone);
+  const updateExamMilestone = useExamStore((s) => s.updateExamMilestone);
+  const archiveExamMilestone = useExamStore((s) => s.archiveExamMilestone);
   const deleteExamMilestone = useExamStore((s) => s.deleteExamMilestone);
   const toggleTopicLearned = useExamStore((s) => s.toggleTopicLearned);
+  const showToastWithUndo = useExamStore((s) => s.showToastWithUndo);
+  const addCardToDay = useWeeklyStore((s) => s.addCardToDay);
   const milestoneId = useModalHostStore((s) => s.classTestMilestoneId);
 
   const { todayIso } = useLiveCalendarDate();
@@ -59,13 +71,28 @@ export function ClassTestSheet({
     [milestoneId, examMilestones, activeWorkspaceId],
   );
 
+  const [isEditingExisting, setIsEditingExisting] = useState(false);
   const [title, setTitle] = useState('');
   const [testDate, setTestDate] = useState<string>(() => addDays(todayIso as StudyDate, 7));
   const [showCal, setShowCal] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [planningItem, setPlanningItem] = useState<{
+    id: string;
+    title: string;
+    subject: string;
+    mins: number;
+  } | null>(null);
+  const [planPickCal, setPlanPickCal] = useState(false);
 
   useEffect(() => {
-    if (visible && !activeMilestone) {
+    if (!visible) {
+      setIsEditingExisting(false);
+      setPlanningItem(null);
+      setPlanPickCal(false);
+      return;
+    }
+    if (!activeMilestone) {
+      setIsEditingExisting(false);
       setTitle('');
       setTestDate(addDays(todayIso as StudyDate, 7));
       setShowCal(false);
@@ -88,12 +115,40 @@ export function ClassTestSheet({
     [selectedIds],
   );
 
-  const handleCreate = () => {
+  const startEditExisting = () => {
+    if (!activeMilestone) return;
+    let ids: string[] = [];
+    try {
+      const parsed = JSON.parse(activeMilestone.unit_topic_ids_json);
+      if (Array.isArray(parsed)) ids = parsed;
+    } catch {
+      ids = [];
+    }
+    const selMap: Record<string, boolean> = {};
+    for (const id of ids) selMap[id] = true;
+    setTitle(activeMilestone.title);
+    setTestDate(activeMilestone.exam_date);
+    setSelectedIds(selMap);
+    setShowCal(false);
+    setIsEditingExisting(true);
+  };
+
+  const handleSaveForm = () => {
     const ids = Object.entries(selectedIds)
       .filter(([, on]) => on)
       .map(([id]) => id);
     if (ids.length === 0) return;
     triggerHaptic('success');
+    if (isEditingExisting && activeMilestone) {
+      updateExamMilestone({
+        id: activeMilestone.id,
+        title: title.trim() || 'Class Test',
+        examDate: testDate,
+        unitTopicIds: ids,
+      });
+      setIsEditingExisting(false);
+      return;
+    }
     createExamMilestone({
       semester: 3,
       title: title.trim() || 'Class Test',
@@ -102,6 +157,13 @@ export function ClassTestSheet({
       unitTopicIds: ids,
       dailyMins: 60,
     });
+    onClose();
+  };
+
+  const handleArchiveDone = () => {
+    if (!activeMilestone) return;
+    triggerHaptic('success');
+    archiveExamMilestone(activeMilestone.id, true);
     onClose();
   };
 
@@ -124,6 +186,24 @@ export function ClassTestSheet({
     );
   };
 
+  const handleScheduleItem = (dateIso: string) => {
+    if (!planningItem) return;
+    addCardToDay(dateIso, {
+      subject: planningItem.subject || 'General',
+      title: planningItem.title,
+      mins: planningItem.mins || 45,
+      topicId: planningItem.id,
+    });
+    triggerHaptic('success');
+    showToastWithUndo(
+      dateIso === todayIso
+        ? `Added to Today: ${planningItem.title}`
+        : `Scheduled: ${planningItem.title}`,
+    );
+    setPlanningItem(null);
+    setPlanPickCal(false);
+  };
+
   // View mode data
   const viewData = useMemo(() => {
     if (!activeMilestone) return null;
@@ -141,6 +221,7 @@ export function ClassTestSheet({
         id,
         title: ch?.title ?? ct?.title ?? id,
         subject: ch?.subjectShort ?? ct?.subject ?? '',
+        mins: ch?.defaultMins ?? 45,
         done: Boolean(topicDoneById.get(id)),
       };
     });
@@ -148,6 +229,9 @@ export function ClassTestSheet({
     const daysLeft = diffDays(todayIso as StudyDate, activeMilestone.exam_date as StudyDate);
     return { items, done, total: items.length, daysLeft };
   }, [activeMilestone, chapterById, canonicalTopics, topicDoneById, todayIso]);
+
+  const showForm = !activeMilestone || isEditingExisting;
+  const roseIcon = t.isDark ? t.nowText : t.nowFill;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -157,20 +241,43 @@ export function ClassTestSheet({
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.header, { borderBottomColor: t.borderHairline }]}>
-            <Text style={[styles.title, { color: t.inkPrimary }]}>
-              {activeMilestone ? activeMilestone.title : 'New Class Test'}
-            </Text>
-            <Pressable onPress={onClose} accessibilityRole="button" style={styles.closeBtn}>
+            <View style={styles.flex}>
+              <Text style={[styles.title, { color: t.inkPrimary }]}>
+                {isEditingExisting
+                  ? 'Edit Class Test'
+                  : activeMilestone
+                    ? activeMilestone.title
+                    : 'New Class Test'}
+              </Text>
+              {!showForm ? (
+                <Text style={[styles.headerSub, { color: t.inkSecondary }]}>
+                  Tap a chapter to tick ready, or + Plan to schedule it
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              onPress={() => {
+                if (isEditingExisting) setIsEditingExisting(false);
+                else onClose();
+              }}
+              accessibilityRole="button"
+              style={styles.closeBtn}
+            >
               <X size={20} color={t.inkSecondary} strokeWidth={2} />
             </Pressable>
           </View>
 
-          {activeMilestone && viewData ? (
+          {!showForm && activeMilestone && viewData ? (
             <ScrollView style={styles.flex} contentContainerStyle={styles.content}>
-              <View style={[styles.summaryCard, { backgroundColor: t.accentSoft, borderColor: t.borderHairline }]}>
+              <View
+                style={[
+                  styles.summaryCard,
+                  { backgroundColor: t.accentSoft, borderColor: t.borderHairline },
+                ]}
+              >
                 <Text style={[styles.summaryDays, { color: t.nowText }]}>
                   {viewData.daysLeft > 0
-                    ? `${viewData.daysLeft} days left`
+                    ? `${viewData.daysLeft} ${viewData.daysLeft === 1 ? 'day' : 'days'} left`
                     : viewData.daysLeft === 0
                       ? 'Today'
                       : 'Passed'}
@@ -181,59 +288,178 @@ export function ClassTestSheet({
                 </Text>
               </View>
 
-              <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+              {/* Inline + Plan picker for a chosen chapter */}
+              {planningItem ? (
+                <View
+                  style={[
+                    styles.planBox,
+                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                  ]}
+                >
+                  <View style={styles.planBoxHead}>
+                    <Text style={[styles.planBoxTitle, { color: t.inkPrimary }]}>
+                      Schedule: {planningItem.title}
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        setPlanningItem(null);
+                        setPlanPickCal(false);
+                      }}
+                      accessibilityRole="button"
+                    >
+                      <X size={16} color={t.inkSecondary} />
+                    </Pressable>
+                  </View>
+                  <View style={styles.planBtnRow}>
+                    <Pressable
+                      onPress={() => handleScheduleItem(todayIso)}
+                      accessibilityRole="button"
+                      style={[styles.planChoiceBtn, { backgroundColor: t.nowFill }]}
+                    >
+                      <Text style={[styles.planChoiceText, { color: t.onFill }]}>Today</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => handleScheduleItem(addDays(todayIso as StudyDate, 1))}
+                      accessibilityRole="button"
+                      style={[
+                        styles.planChoiceBtn,
+                        { backgroundColor: t.bgPaper, borderWidth: 1, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Text style={[styles.planChoiceText, { color: t.inkPrimary }]}>Tomorrow</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setPlanPickCal((v) => !v)}
+                      accessibilityRole="button"
+                      style={[
+                        styles.planChoiceBtn,
+                        { backgroundColor: t.bgPaper, borderWidth: 1, borderColor: t.borderHairline },
+                      ]}
+                    >
+                      <Text style={[styles.planChoiceText, { color: t.inkPrimary }]}>Pick date</Text>
+                    </Pressable>
+                  </View>
+                  {planPickCal ? (
+                    <SimpleCalendarPicker
+                      selectedDate={todayIso}
+                      minDate={todayIso}
+                      accentColor={t.nowFill}
+                      onSelectDate={(iso) => handleScheduleItem(iso)}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+
+              <View
+                style={[
+                  styles.paperCard,
+                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                ]}
+              >
                 {viewData.items.map((item, idx) => (
-                  <Pressable
+                  <View
                     key={item.id}
-                    onPress={() => {
-                      triggerHaptic(item.done ? 'selection' : 'success');
-                      toggleTopicLearned(item.id);
-                    }}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: item.done }}
                     style={[
                       styles.itemRow,
                       idx > 0 && { borderTopWidth: 1, borderTopColor: t.borderHairline },
                       item.done && { backgroundColor: t.successSoft },
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.checkbox,
-                        {
-                          borderColor: item.done ? t.success : t.controlOutline,
-                          backgroundColor: item.done ? t.success : 'transparent',
-                        },
-                      ]}
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic(item.done ? 'selection' : 'success');
+                        toggleTopicLearned(item.id);
+                      }}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: item.done }}
+                      style={styles.itemCheckTap}
                     >
-                      {item.done ? <Check size={13} color={t.onSuccess} strokeWidth={2.8} /> : null}
-                    </View>
-                    <View style={styles.itemText}>
-                      <Text
+                      <View
                         style={[
-                          styles.itemTitle,
+                          styles.checkbox,
                           {
-                            color: item.done ? t.inkSecondary : t.inkPrimary,
-                            textDecorationLine: item.done ? 'line-through' : 'none',
+                            borderColor: item.done ? t.success : t.controlOutline,
+                            backgroundColor: item.done ? t.success : 'transparent',
                           },
                         ]}
                       >
-                        {item.title}
-                      </Text>
-                      {item.subject ? (
-                        <Text style={[styles.itemMeta, { color: t.inkSecondary }]}>
-                          {item.subject}
+                        {item.done ? <Check size={13} color={t.onSuccess} strokeWidth={2.8} /> : null}
+                      </View>
+                      <View style={styles.itemText}>
+                        <Text
+                          style={[
+                            styles.itemTitle,
+                            {
+                              color: item.done ? t.inkSecondary : t.inkPrimary,
+                              textDecorationLine: item.done ? 'line-through' : 'none',
+                            },
+                          ]}
+                        >
+                          {item.title}
                         </Text>
-                      ) : null}
-                    </View>
-                  </Pressable>
+                        {item.subject ? (
+                          <Text style={[styles.itemMeta, { color: t.inkSecondary }]}>
+                            {item.subject}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </Pressable>
+                    {!item.done ? (
+                      <Pressable
+                        onPress={() => {
+                          triggerHaptic('selection');
+                          setPlanningItem({
+                            id: item.id,
+                            title: item.title,
+                            subject: item.subject,
+                            mins: item.mins,
+                          });
+                          setPlanPickCal(false);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Plan ${item.title}`}
+                        style={[
+                          styles.miniPlanBtn,
+                          { borderColor: t.borderHairline, backgroundColor: t.bgPaper },
+                        ]}
+                      >
+                        <CalendarPlus size={13} color={roseIcon} strokeWidth={2} />
+                        <Text style={[styles.miniPlanText, { color: roseIcon }]}>Plan</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 ))}
+              </View>
+
+              <View style={styles.actionRow}>
+                <Pressable
+                  onPress={startEditExisting}
+                  accessibilityRole="button"
+                  style={[
+                    styles.secondaryActionBtn,
+                    { borderColor: t.borderHairline, backgroundColor: t.bgSurface },
+                  ]}
+                >
+                  <Pencil size={15} color={t.inkPrimary} strokeWidth={1.8} />
+                  <Text style={[styles.secondaryActionText, { color: t.inkPrimary }]}>Edit</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleArchiveDone}
+                  accessibilityRole="button"
+                  style={[styles.primaryDoneBtn, { backgroundColor: t.nowFill }]}
+                >
+                  <Check size={16} color={t.onFill} strokeWidth={2.4} />
+                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>Mark done</Text>
+                </Pressable>
               </View>
 
               <Pressable
                 onPress={handleDelete}
                 accessibilityRole="button"
-                style={[styles.deleteBtn, { borderColor: t.borderHairline, backgroundColor: t.bgSurface }]}
+                style={[
+                  styles.deleteBtn,
+                  { borderColor: t.borderHairline, backgroundColor: t.bgSurface },
+                ]}
               >
                 <Trash2 size={16} color={t.nowText} strokeWidth={1.8} />
                 <Text style={[styles.deleteText, { color: t.nowText }]}>Delete test</Text>
@@ -246,22 +472,30 @@ export function ClassTestSheet({
                 contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
               >
-                <Text style={[styles.label, { color: t.inkSecondary }]}>Test title</Text>
+                <Text style={[styles.label, { color: t.inkSecondary }]}>Test name</Text>
                 <TextInput
                   value={title}
                   onChangeText={setTitle}
-                  placeholder="Pathology Internal"
+                  placeholder="e.g. Pathology Internal"
                   placeholderTextColor={t.inkSecondary}
+                  returnKeyType="done"
                   style={[
                     styles.input,
-                    { color: t.inkPrimary, backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                    {
+                      color: t.inkPrimary,
+                      backgroundColor: t.bgSurface,
+                      borderColor: t.borderHairline,
+                    },
                   ]}
                 />
 
                 <Pressable
                   onPress={() => setShowCal((v) => !v)}
                   accessibilityRole="button"
-                  style={[styles.dateRow, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}
+                  style={[
+                    styles.dateRow,
+                    { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                  ]}
                 >
                   <Calendar size={17} color={t.nowText} strokeWidth={1.8} />
                   <Text style={[styles.dateLabel, { color: t.inkPrimary }]}>Test date</Text>
@@ -274,6 +508,7 @@ export function ClassTestSheet({
                   <SimpleCalendarPicker
                     selectedDate={testDate}
                     minDate={todayIso}
+                    accentColor={t.nowFill}
                     onSelectDate={(iso) => {
                       setTestDate(iso);
                       setShowCal(false);
@@ -299,7 +534,12 @@ export function ClassTestSheet({
                           {stake.stakePill}
                         </Text>
                       </View>
-                      <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+                      <View
+                        style={[
+                          styles.paperCard,
+                          { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                        ]}
+                      >
                         {chapters.map((ch, idx) => {
                           const checked = Boolean(selectedIds[ch.id]);
                           return (
@@ -325,11 +565,18 @@ export function ClassTestSheet({
                                   },
                                 ]}
                               >
-                                {checked ? <Check size={13} color={t.onFill} strokeWidth={2.8} /> : null}
+                                {checked ? (
+                                  <Check size={13} color={t.onFill} strokeWidth={2.8} />
+                                ) : null}
                               </View>
-                              <Text style={[styles.itemTitle, { color: t.inkPrimary }]}>
-                                {ch.title}
-                              </Text>
+                              <View style={styles.itemText}>
+                                <Text style={[styles.itemTitle, { color: t.inkPrimary }]}>
+                                  {ch.title}
+                                </Text>
+                                <Text style={[styles.itemMeta, { color: t.inkSecondary }]}>
+                                  {ch.unitLabel}
+                                </Text>
+                              </View>
                             </Pressable>
                           );
                         })}
@@ -339,25 +586,28 @@ export function ClassTestSheet({
                 })}
               </ScrollView>
 
-              <View style={[styles.footer, { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline }]}>
+              <View
+                style={[
+                  styles.footer,
+                  { backgroundColor: t.bgPaper, borderTopColor: t.borderHairline },
+                ]}
+              >
                 <Pressable
-                  onPress={handleCreate}
+                  onPress={handleSaveForm}
                   disabled={selectedCount === 0}
                   accessibilityRole="button"
                   style={[
-                    styles.primaryBtn,
+                    styles.saveBtn,
                     { backgroundColor: selectedCount > 0 ? t.nowFill : t.bgSubtle },
                   ]}
                 >
                   <Text
                     style={[
-                      styles.primaryBtnText,
+                      styles.saveBtnText,
                       { color: selectedCount > 0 ? t.onFill : t.inkSecondary },
                     ]}
                   >
-                    {selectedCount > 0
-                      ? `Save checklist (${selectedCount} chapters)`
-                      : 'Select chapters'}
+                    {isEditingExisting ? 'Save changes' : 'Create Class Test'}
                   </Text>
                 </Pressable>
               </View>
@@ -377,53 +627,77 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
-    minHeight: 56,
+    minHeight: 58,
     borderBottomWidth: 1,
+    gap: 10,
   },
-  title: { flex: 1, fontFamily: FONTS.bold, fontSize: 20, letterSpacing: -0.3 },
+  title: { fontFamily: FONTS.bold, fontSize: 21, letterSpacing: -0.3 },
+  headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
   summaryCard: {
-    padding: 16,
     borderRadius: RADIUS.card,
     borderWidth: 1,
+    padding: 16,
     gap: 4,
   },
   summaryDays: { fontFamily: FONTS.bold, fontSize: 22, fontVariant: ['tabular-nums'] },
-  summaryMeta: { fontFamily: FONTS.medium, fontSize: 13, fontVariant: ['tabular-nums'] },
-  label: { fontFamily: FONTS.medium, fontSize: 12 },
-  input: {
-    minHeight: 48,
+  summaryMeta: { fontFamily: FONTS.medium, fontSize: 13 },
+  planBox: {
     borderRadius: RADIUS.card,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    padding: 12,
+    gap: 10,
+  },
+  planBoxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  planBoxTitle: { flex: 1, fontFamily: FONTS.semibold, fontSize: 13 },
+  planBtnRow: { flexDirection: 'row', gap: 8 },
+  planChoiceBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planChoiceText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  label: { fontFamily: FONTS.semibold, fontSize: 12 },
+  input: {
+    minHeight: 46,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    paddingHorizontal: 14,
     fontFamily: FONTS.medium,
     fontSize: 15,
   },
   dateRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    gap: 10,
     minHeight: 48,
     borderRadius: RADIUS.card,
     borderWidth: 1,
-    gap: 10,
+    paddingHorizontal: 14,
   },
   dateLabel: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
-  dateValue: { fontFamily: FONTS.semibold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  dateValue: { fontFamily: FONTS.semibold, fontSize: 14, fontVariant: ['tabular-nums'] },
   groupWrap: { gap: 6 },
-  groupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  groupTitle: { fontFamily: FONTS.semibold, fontSize: 13 },
+  groupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 6,
+  },
+  groupTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
   groupBadge: { fontFamily: FONTS.semibold, fontSize: 11 },
   paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 48,
-    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 10,
   },
+  itemCheckTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   checkbox: {
     width: 22,
     height: 22,
@@ -432,9 +706,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  itemText: { flex: 1, gap: 1 },
-  itemTitle: { flex: 1, fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
-  itemMeta: { fontFamily: FONTS.regular, fontSize: 12 },
+  itemText: { flex: 1, gap: 2 },
+  itemTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
+  itemMeta: { fontFamily: FONTS.regular, fontSize: 11 },
+  miniPlanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 32,
+    paddingHorizontal: 9,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  miniPlanText: { fontFamily: FONTS.semibold, fontSize: 11 },
+  actionRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  secondaryActionBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  secondaryActionText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  primaryDoneBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
   deleteBtn: {
     minHeight: 46,
     borderRadius: RADIUS.card,
@@ -443,15 +748,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    marginTop: 8,
   },
-  deleteText: { fontFamily: FONTS.medium, fontSize: 14 },
-  footer: { paddingHorizontal: GRID.outerMargin, paddingVertical: 12, borderTopWidth: 1 },
-  primaryBtn: {
+  deleteText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  footer: {
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+  },
+  saveBtn: {
     minHeight: 48,
     borderRadius: RADIUS.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
 });

@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronRight, Mail, Plus, Trash2, X } from 'lucide-react-native';
+import { ChevronRight, Mail, Plus, Search, Trash2, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
@@ -25,6 +25,18 @@ import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+
+const HER_TAGS = ['General', 'AHN-I', 'Micro & IC', 'Pharm-I', 'Path-I'] as const;
+const HIS_TAGS = ['General', 'Computers', 'English', 'GA & J&K UT', 'Maths', 'Reasoning'] as const;
+
+function extractTag(appliedSummary: string | null | undefined): string | null {
+  if (!appliedSummary) return null;
+  if (appliedSummary.startsWith('tag:')) {
+    const val = appliedSummary.slice(4).trim();
+    return val || null;
+  }
+  return null;
+}
 
 export default function NotesScreen() {
   const t = useTokens();
@@ -51,40 +63,84 @@ export default function NotesScreen() {
   );
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
+  const subjectTags = isHer ? HER_TAGS : HIS_TAGS;
 
+  const [query, setQuery] = useState('');
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const [editorVisible, setEditorVisible] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingDateIso, setEditingDateIso] = useState<string>(todayIso);
+  const [initialBody, setInitialBody] = useState('');
+  const [initialTag, setInitialTag] = useState<string>('General');
   const [noteBody, setNoteBody] = useState('');
+  const [noteTag, setNoteTag] = useState<string>('General');
 
-  const wsNotes = useMemo(
-    () =>
-      dailyNotes
-        .filter((n) => n.workspace_id === activeWorkspaceId)
-        .slice()
-        .sort((a, b) =>
-          b.date_iso === a.date_iso
-            ? b.updated_at - a.updated_at
-            : b.date_iso.localeCompare(a.date_iso),
-        ),
-    [dailyNotes, activeWorkspaceId],
-  );
+  const wsNotes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return dailyNotes
+      .filter((n) => n.workspace_id === activeWorkspaceId)
+      .filter((n) => {
+        if (!q) return true;
+        const tag = extractTag(n.applied_summary)?.toLowerCase() ?? '';
+        return (
+          n.body.toLowerCase().includes(q) ||
+          n.date_iso.includes(q) ||
+          tag.includes(q)
+        );
+      })
+      .slice()
+      .sort((a, b) =>
+        b.date_iso === a.date_iso
+          ? b.updated_at - a.updated_at
+          : b.date_iso.localeCompare(a.date_iso),
+      );
+  }, [dailyNotes, activeWorkspaceId, query]);
 
   const openNewNote = () => {
     triggerHaptic('selection');
     setEditingNoteId(null);
     setEditingDateIso(todayIso);
+    setInitialBody('');
+    setInitialTag('General');
     setNoteBody('');
+    setNoteTag('General');
     setEditorVisible(true);
   };
 
-  const openEditNote = (id: string, dateIso: string, body: string) => {
+  const openEditNote = (id: string, dateIso: string, body: string, appliedSummary?: string | null) => {
     triggerHaptic('selection');
+    const existingTag = extractTag(appliedSummary) ?? 'General';
     setEditingNoteId(id);
     setEditingDateIso(dateIso);
+    setInitialBody(body);
+    setInitialTag(existingTag);
     setNoteBody(body);
+    setNoteTag(existingTag);
     setEditorVisible(true);
+  };
+
+  const handleCloseEditor = () => {
+    const dirty = noteBody !== initialBody || noteTag !== initialTag;
+    if (!dirty) {
+      setEditorVisible(false);
+      return;
+    }
+    showKuonAlert(
+      'Discard unsaved note?',
+      'Your latest changes have not been saved yet.',
+      [
+        { text: 'Keep editing', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: () => {
+            setEditorVisible(false);
+            setEditingNoteId(null);
+            setNoteBody('');
+          },
+        },
+      ],
+    );
   };
 
   const handleSave = () => {
@@ -95,6 +151,7 @@ export default function NotesScreen() {
       id: editingNoteId ?? undefined,
       dateIso: editingNoteId ? editingDateIso : todayIso,
       body: clean,
+      tag: noteTag,
     });
     setEditorVisible(false);
     setEditingNoteId(null);
@@ -161,23 +218,64 @@ export default function NotesScreen() {
           </Pressable>
         ) : null}
 
+        {/* Compact Search */}
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+          ]}
+        >
+          <Search size={15} color={t.inkSecondary} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search notes or subject"
+            placeholderTextColor={t.inkSecondary}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: t.inkPrimary }]}
+          />
+          {query ? (
+            <Pressable onPress={() => setQuery('')} accessibilityRole="button">
+              <X size={15} color={t.inkSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+
         {wsNotes.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
-            <Text style={[styles.emptyTitle, { color: t.inkPrimary }]}>No notes yet</Text>
+          <View
+            style={[
+              styles.emptyCard,
+              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+            ]}
+          >
+            <Text style={[styles.emptyTitle, { color: t.inkPrimary }]}>
+              {query.trim() ? 'No matching notes' : 'No notes yet'}
+            </Text>
             <Text style={[styles.emptySub, { color: t.inkSecondary }]}>
-              Keep quick study notes, weak areas, or revision reminders here.
+              {query.trim()
+                ? 'Try a different search word.'
+                : 'Keep quick study notes, weak areas, or revision reminders here.'}
             </Text>
           </View>
         ) : (
-          <View style={[styles.listCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
+          <View
+            style={[
+              styles.listCard,
+              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+            ]}
+          >
             {wsNotes.map((note, idx) => {
-              const lines = note.body.split('\n').map((l) => l.trim()).filter(Boolean);
+              const lines = note.body
+                .split('\n')
+                .map((l) => l.trim())
+                .filter(Boolean);
               const titleLine = lines[0] ?? 'Untitled note';
               const preview = lines.slice(1).join(' ');
+              const tag = extractTag(note.applied_summary);
               return (
                 <Pressable
                   key={note.id}
-                  onPress={() => openEditNote(note.id, note.date_iso, note.body)}
+                  onPress={() => openEditNote(note.id, note.date_iso, note.body, note.applied_summary)}
                   accessibilityRole="button"
                   style={[
                     styles.noteRow,
@@ -193,9 +291,16 @@ export default function NotesScreen() {
                         {preview}
                       </Text>
                     ) : null}
-                    <Text style={[styles.noteDate, { color: t.inkSecondary }]}>
-                      {formatCalendarDayLabel(note.date_iso)}
-                    </Text>
+                    <View style={styles.noteMetaRow}>
+                      <Text style={[styles.noteDate, { color: t.inkSecondary }]}>
+                        {formatCalendarDayLabel(note.date_iso)}
+                      </Text>
+                      {tag ? (
+                        <View style={[styles.tagPill, { backgroundColor: t.bgSubtle }]}>
+                          <Text style={[styles.tagPillText, { color: accentText }]}>{tag}</Text>
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
                   <Pressable
                     onPress={() => handleDelete(note.id)}
@@ -216,7 +321,7 @@ export default function NotesScreen() {
       <Modal
         visible={editorVisible}
         animationType="slide"
-        onRequestClose={() => setEditorVisible(false)}
+        onRequestClose={handleCloseEditor}
       >
         <SafeAreaView style={[styles.safe, { backgroundColor: t.bgPaper }]}>
           <KeyboardAvoidingView
@@ -228,13 +333,53 @@ export default function NotesScreen() {
                 {editingNoteId ? 'Edit note' : 'New note'}
               </Text>
               <Pressable
-                onPress={() => setEditorVisible(false)}
+                onPress={handleCloseEditor}
                 accessibilityRole="button"
                 style={styles.closeBtn}
               >
                 <X size={20} color={t.inkSecondary} strokeWidth={2} />
               </Pressable>
             </View>
+
+            <View style={styles.tagBarWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.tagRow}
+              >
+                {subjectTags.map((tagName) => {
+                  const sel = noteTag === tagName;
+                  return (
+                    <Pressable
+                      key={tagName}
+                      onPress={() => {
+                        triggerHaptic('selection');
+                        setNoteTag(tagName);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: sel }}
+                      style={[
+                        styles.editorTagPill,
+                        {
+                          backgroundColor: sel ? accentFill : t.bgSurface,
+                          borderColor: sel ? accentFill : t.borderHairline,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.editorTagText,
+                          { color: sel ? t.onFill : t.inkPrimary },
+                        ]}
+                      >
+                        {tagName}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
             <View style={styles.editorWrap}>
               <TextInput
                 value={noteBody}
@@ -299,7 +444,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: GRID.outerMargin,
     paddingTop: 12,
     paddingBottom: 12,
-    gap: 12,
+    gap: 10,
   },
   pageTitle: { fontFamily: FONTS.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.4 },
   newBtn: {
@@ -311,27 +456,33 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   newBtnText: { fontFamily: FONTS.semibold, fontSize: 13 },
-  content: {
-    paddingHorizontal: GRID.outerMargin,
-    paddingTop: 4,
-    paddingBottom: 32,
-    gap: 16,
-  },
+  content: { paddingHorizontal: GRID.outerMargin, paddingTop: 4, paddingBottom: 32, gap: 12 },
   envelopeCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     borderRadius: RADIUS.card,
     borderWidth: 1,
-    gap: 12,
   },
   envelopeBody: { flex: 1, gap: 2 },
   envelopeTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
   envelopeSub: { fontFamily: FONTS.regular, fontSize: 12 },
-  emptyCard: {
-    padding: 20,
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    minHeight: 40,
     borderRadius: RADIUS.card,
     borderWidth: 1,
+  },
+  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 14 },
+  emptyCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    padding: 20,
     gap: 4,
   },
   emptyTitle: { fontFamily: FONTS.medium, fontSize: 15 },
@@ -345,13 +496,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 10,
+    paddingVertical: 12,
+    gap: 8,
   },
   noteTextCol: { flex: 1, gap: 3 },
   noteTitle: { fontFamily: FONTS.semibold, fontSize: 15 },
   notePreview: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
+  noteMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   noteDate: { fontFamily: FONTS.regular, fontSize: 11, fontVariant: ['tabular-nums'] },
+  tagPill: { borderRadius: RADIUS.pill, paddingHorizontal: 8, paddingVertical: 1 },
+  tagPillText: { fontFamily: FONTS.semibold, fontSize: 10 },
   delBtn: { width: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
   modalHeader: {
     flexDirection: 'row',
@@ -361,23 +515,30 @@ const styles = StyleSheet.create({
     minHeight: 56,
     borderBottomWidth: 1,
   },
-  modalTitle: { fontFamily: FONTS.bold, fontSize: 20 },
+  modalTitle: { fontFamily: FONTS.bold, fontSize: 22, letterSpacing: -0.3 },
   closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  tagBarWrap: { paddingHorizontal: GRID.outerMargin, paddingTop: 12 },
+  tagRow: { flexDirection: 'row', gap: 6 },
+  editorTagPill: {
+    minHeight: 32,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorTagText: { fontFamily: FONTS.medium, fontSize: 12 },
   editorWrap: { flex: 1, padding: GRID.outerMargin },
   editorInput: {
     flex: 1,
-    borderWidth: 1,
     borderRadius: RADIUS.card,
-    padding: 16,
+    borderWidth: 1,
+    padding: 14,
     fontFamily: FONTS.regular,
     fontSize: 16,
     lineHeight: 24,
   },
-  footer: {
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-  },
+  footer: { paddingHorizontal: GRID.outerMargin, paddingVertical: 12, borderTopWidth: 1 },
   saveBtn: {
     minHeight: 48,
     borderRadius: RADIUS.card,

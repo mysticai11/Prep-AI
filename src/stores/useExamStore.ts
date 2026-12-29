@@ -397,6 +397,13 @@ interface ExamStoreState {
     semester: NursingSemesterNumber;
   }) => DbExamMilestoneRow;
   deleteExamMilestone: (id: string) => void;
+  updateExamMilestone: (payload: {
+    id: string;
+    title: string;
+    examDate: string;
+    unitTopicIds: string[];
+  }) => void;
+  archiveExamMilestone: (id: string, done?: boolean) => void;
   spreadMilestoneToPlan: (milestoneId: string) => {
     addedBlocks: number;
     daysRemaining: number;
@@ -585,7 +592,7 @@ interface ExamStoreState {
     mins: number;
     dateIso: string;
   }) => void;
-  saveSimpleDailyNote: (payload: { id?: string; dateIso: string; body: string }) => void;
+  saveSimpleDailyNote: (payload: { id?: string; dateIso: string; body: string; tag?: string | null }) => void;
   deleteSimpleDailyNote: (noteId: string) => void;
   switchPersonalUser: () => void;
   clearToast: () => void;
@@ -3036,20 +3043,21 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     });
   },
 
-  saveSimpleDailyNote: ({ id, dateIso, body }) => {
+  saveSimpleDailyNote: ({ id, dateIso, body, tag }) => {
     const s = get();
     const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
     if (!ws) return;
     const clean = body.trim();
     if (!clean) return;
     const now = Date.now();
+    const cleanTag = tag && tag !== 'General' ? `tag:${tag.trim()}` : '';
     const noteRow: DbDailyNoteRow = {
       id: id ?? `note_${ws.id}_${dateIso}_${now}`,
       workspace_id: ws.id,
       day_index: Math.max(1, s.todayDayIndex),
       date_iso: dateIso,
       body: clean,
-      applied_summary: '',
+      applied_summary: cleanTag,
       updated_at: now,
     };
     upsertDailyNoteRow(noteRow);
@@ -6636,6 +6644,38 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
         cleaned.removedIds.length > 0
           ? `Test removed along with ${cleaned.removedIds.length} unfinished session${cleaned.removedIds.length === 1 ? '' : 's'}.`
           : 'Test milestone removed.',
+    });
+  },
+
+  updateExamMilestone: ({ id, title, examDate, unitTopicIds }) => {
+    const s = get();
+    const existing = s.examMilestones.find((m) => m.id === id);
+    if (!existing) return;
+    const updated: DbExamMilestoneRow = {
+      ...existing,
+      title: title.trim() || existing.title,
+      exam_date: examDate,
+      unit_topic_ids_json: JSON.stringify(unitTopicIds),
+    };
+    upsertExamMilestoneRow(updated);
+    set({
+      examMilestones: s.examMilestones.map((m) => (m.id === id ? updated : m)),
+      toastMessage: 'Class test updated.',
+    });
+  },
+
+  archiveExamMilestone: (id, done = true) => {
+    const s = get();
+    const existing = s.examMilestones.find((m) => m.id === id);
+    if (!existing) return;
+    const updated: DbExamMilestoneRow = {
+      ...existing,
+      status: done ? 'DONE' : 'ACTIVE',
+    };
+    upsertExamMilestoneRow(updated);
+    set({
+      examMilestones: s.examMilestones.map((m) => (m.id === id ? updated : m)),
+      toastMessage: done ? 'Class test marked done.' : 'Class test restored.',
     });
   },
 

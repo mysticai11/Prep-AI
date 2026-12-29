@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,6 +17,7 @@ import {
   Mail,
   Plus,
   Settings,
+  X,
 } from 'lucide-react-native';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
@@ -77,6 +80,7 @@ export default function TodayScreen() {
   const todayCards = useWeeklyStore((s) => s.cardsByDate[todayIso] ?? EMPTY_WEEKLY_CARDS);
   const mathsHero = useWeeklyStore((s) => s.mathsHero);
   const reasoning = useWeeklyStore((s) => s.reasoning);
+  const setMathsHeroClassNumber = useWeeklyStore((s) => s.setMathsHeroClassNumber);
   const logMathsHeroClass = useWeeklyStore((s) => s.logMathsHeroClass);
   const pickReasoningTopic = useWeeklyStore((s) => s.pickReasoningTopic);
   const logReasoningClass = useWeeklyStore((s) => s.logReasoningClass);
@@ -88,12 +92,22 @@ export default function TodayScreen() {
   const updateCard = useWeeklyStore((s) => s.updateCard);
   const removeCard = useWeeklyStore((s) => s.removeCard);
   const moveCardToDate = useWeeklyStore((s) => s.moveCardToDate);
+  const moveUnfinishedFromDate = useWeeklyStore((s) => s.moveUnfinishedFromDate);
 
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
   const [noteSlipVisible, setNoteSlipVisible] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [addVisible, setAddVisible] = useState(false);
   const [actionCard, setActionCard] = useState<WeeklyCard | null>(null);
+  const [mathsEditVisible, setMathsEditVisible] = useState(false);
+  const [mathsClassDraft, setMathsClassDraft] = useState('');
+  const [carryDismissedDate, setCarryDismissedDate] = useState<string | null>(null);
+
+  const yesterdayIso = useMemo(() => addDays(todayIso as StudyDate, -1), [todayIso]);
+  const yesterdayPendingCount = useMemo(
+    () => (cardsByDate[yesterdayIso] ?? EMPTY_WEEKLY_CARDS).filter((c) => c.state === 'PENDING').length,
+    [cardsByDate, yesterdayIso],
+  );
 
   const dayClearedFiredForDateRef = useRef<string | null>(null);
 
@@ -580,6 +594,41 @@ export default function TodayScreen() {
               </Pressable>
             ) : null}
 
+            {/* Calm dismissible chip for unfinished tasks from yesterday (never red, never forced) */}
+            {yesterdayPendingCount > 0 && carryDismissedDate !== todayIso ? (
+              <View
+                style={[
+                  styles.carryChip,
+                  { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+                ]}
+              >
+                <Text style={[styles.carryText, { color: t.inkSecondary }]}>
+                  {yesterdayPendingCount} unfinished from yesterday
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    const moved = moveUnfinishedFromDate(yesterdayIso, todayIso);
+                    if (moved > 0) {
+                      triggerHaptic('selection');
+                      showToastWithUndo(`Moved ${moved} ${moved === 1 ? 'task' : 'tasks'} to today`);
+                    }
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.carryMoveBtn, { backgroundColor: t.bgSubtle }]}
+                >
+                  <Text style={[styles.carryMoveText, { color: t.inkPrimary }]}>Move here</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setCarryDismissedDate(todayIso)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss yesterday reminder"
+                  style={styles.carryCloseBtn}
+                >
+                  <X size={15} color={t.inkSecondary} />
+                </Pressable>
+              </View>
+            ) : null}
+
             {/* Unified Daily Checklist Card */}
             <View style={[styles.paperCard, { backgroundColor: t.bgSurface, borderColor: t.borderHairline }]}>
               {/* His Lecture Rows (top of unified list) */}
@@ -615,10 +664,20 @@ export default function TodayScreen() {
                       >
                         Maths Hero
                       </Text>
-                      <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
-                        Class {mathsHero.classesDone}
-                        {mathsLoggedTodayCount > 1 ? ` · ${mathsLoggedTodayCount} today` : ''}
-                      </Text>
+                      <Pressable
+                        onPress={() => {
+                          setMathsClassDraft(String(mathsHero.classesDone));
+                          setMathsEditVisible(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Set Maths Hero class number"
+                        hitSlop={6}
+                      >
+                        <Text style={[styles.rowMeta, { color: t.inkSecondary }]}>
+                          Class {mathsHero.classesDone}
+                          {mathsLoggedTodayCount > 1 ? ` · ${mathsLoggedTodayCount} today` : ''} · Edit
+                        </Text>
+                      </Pressable>
                     </View>
                     {mathsLoggedTodayCount > 0 ? (
                       <Pressable
@@ -824,6 +883,21 @@ export default function TodayScreen() {
               ) : null}
             </View>
 
+            {/* Always-available quiet button to add a task for today */}
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setAddVisible(true);
+              }}
+              accessibilityRole="button"
+              style={styles.footerAddBtn}
+            >
+              <Plus size={15} color={t.inkSecondary} strokeWidth={2.2} />
+              <Text style={[styles.footerAddText, { color: t.inkSecondary }]}>
+                Add task for today
+              </Text>
+            </Pressable>
+
             {/* Day Complete Card with 5-petal Hanko Stamp */}
             {isDayComplete && hasAnyActivityToday ? (
               <View
@@ -902,6 +976,74 @@ export default function TodayScreen() {
           onClose={() => setPickerVisible(false)}
         />
       )}
+
+      {/* Maths Hero direct class-number setter */}
+      <Modal
+        visible={mathsEditVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMathsEditVisible(false)}
+      >
+        <Pressable
+          style={[styles.modalBackdrop, { backgroundColor: t.scrim }]}
+          onPress={() => setMathsEditVisible(false)}
+        >
+          <Pressable
+            style={[
+              styles.modalCard,
+              { backgroundColor: t.bgSurface, borderColor: t.borderHairline },
+            ]}
+            onPress={() => undefined}
+          >
+            <Text style={[styles.modalTitle, { color: t.inkPrimary }]}>
+              Set current class number
+            </Text>
+            <Text style={[styles.modalSub, { color: t.inkSecondary }]}>
+              Jump straight to the Maths Hero class you are on.
+            </Text>
+            <TextInput
+              value={mathsClassDraft}
+              onChangeText={(txt) => setMathsClassDraft(txt.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              placeholder="e.g. 42"
+              placeholderTextColor={t.inkSecondary}
+              returnKeyType="done"
+              style={[
+                styles.modalInput,
+                {
+                  color: t.inkPrimary,
+                  borderColor: t.borderHairline,
+                  backgroundColor: t.bgPaper,
+                },
+              ]}
+            />
+            <View style={styles.modalBtnRow}>
+              <Pressable
+                onPress={() => setMathsEditVisible(false)}
+                accessibilityRole="button"
+                style={[styles.modalCancelBtn, { borderColor: t.borderHairline }]}
+              >
+                <Text style={[styles.modalCancelText, { color: t.inkPrimary }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const n = parseInt(mathsClassDraft, 10);
+                  if (!Number.isNaN(n)) {
+                    setMathsHeroClassNumber(n);
+                    triggerHaptic('selection');
+                    showToastWithUndo(`Maths Hero set to Class ${n}`);
+                  }
+                  setMathsEditVisible(false);
+                }}
+                accessibilityRole="button"
+                style={[styles.modalSaveBtn, { backgroundColor: accentFill }]}
+              >
+                <Text style={[styles.modalSaveText, { color: t.onFill }]}>Save</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -947,6 +1089,79 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
+  carryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 14,
+    paddingRight: 6,
+    minHeight: 42,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+  },
+  carryText: { flex: 1, fontFamily: FONTS.medium, fontSize: 12 },
+  carryMoveBtn: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  carryMoveText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  carryCloseBtn: { width: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  footerAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 40,
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+  },
+  footerAddText: { fontFamily: FONTS.medium, fontSize: 13 },
+  modalBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: RADIUS.card + 2,
+    borderWidth: 1,
+    padding: 18,
+    gap: 10,
+  },
+  modalTitle: { fontFamily: FONTS.semibold, fontSize: 17 },
+  modalSub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
+  modalInput: {
+    minHeight: 46,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.semibold,
+    fontSize: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  modalBtnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  modalCancelBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelText: { fontFamily: FONTS.medium, fontSize: 14 },
+  modalSaveBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: RADIUS.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSaveText: { fontFamily: FONTS.semibold, fontSize: 14 },
   content: {
     paddingHorizontal: GRID.outerMargin,
     paddingTop: 4,
