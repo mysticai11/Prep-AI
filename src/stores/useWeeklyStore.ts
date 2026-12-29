@@ -101,6 +101,7 @@ interface WeeklyStoreState {
   moveUnfinishedFromDate: (fromDateIso: string, toDateIso: string) => number;
   copyDayToDates: (sourceDateIso: string, targetDateIsos: string[]) => number;
   clearDay: (dateIso: string) => string[];
+  removePendingCardsByTopicId: (topicId: string) => number;
 
   setCardState: (
     dateIso: string,
@@ -475,6 +476,29 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       return { cardsByDate: next };
     });
     return removedBlockIds;
+  },
+
+  removePendingCardsByTopicId: (topicId) => {
+    const wsId = get().workspaceId;
+    if (!wsId || !topicId) return 0;
+    const updates: Record<string, WeeklyCard[]> = {};
+    let removedCount = 0;
+    for (const [dateIso, list] of Object.entries(get().cardsByDate)) {
+      const hasMatch = list.some((c) => c.topicId === topicId && c.state === 'PENDING');
+      if (!hasMatch) continue;
+      const kept = list
+        .filter((c) => !(c.topicId === topicId && c.state === 'PENDING'))
+        .map((c, idx) => ({ ...c, position: idx }));
+      removedCount += list.length - kept.length;
+      updates[dateIso] = kept;
+    }
+    if (removedCount === 0) return 0;
+    const db = getDatabase();
+    replaceMultipleWeeklyDays(db, wsId, updates);
+    set((s) => ({
+      cardsByDate: { ...s.cardsByDate, ...updates },
+    }));
+    return removedCount;
   },
 
   setCardState: (dateIso, cardId, nextState, options) => {

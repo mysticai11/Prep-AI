@@ -183,3 +183,62 @@ export function getUnitNumberFromLabel(unitLabel: string | null | undefined): nu
   const m = /Unit\s+(\d+)/i.exec(unitLabel);
   return m ? Number(m[1]) : null;
 }
+
+export function getNursingCourseStake(
+  semester: NursingSemesterNumber,
+  subjectOrCode: string | null | undefined,
+): { subjectName: string; stakePill: string; stakeDetail: string } | null {
+  if (!subjectOrCode) return null;
+  const key = subjectOrCode.trim().toLowerCase();
+  const semSeed = getNursingSemesterSeed(semester);
+  const course = semSeed.courses.find(
+    (c) =>
+      c.courseCode.toLowerCase() === key ||
+      c.shortLabel.toLowerCase() === key ||
+      c.subjectName.toLowerCase() === key ||
+      key.includes(c.shortLabel.toLowerCase()),
+  );
+  if (!course) return null;
+  const stakePill =
+    course.examType === 'UNIVERSITY_75'
+      ? '75M Univ'
+      : course.examType === 'COLLEGE_25'
+        ? '25M College'
+        : course.examType === 'INTERNSHIP_OSCE'
+          ? 'OSCE / Prac'
+          : 'Sem Internal';
+  return {
+    subjectName: course.subjectName,
+    stakePill,
+    stakeDetail: course.paperBlueprintLabel,
+  };
+}
+
+/**
+ * Expands any legacy `s3c_*` IDs inside an exam_milestone row to official 1-based `inc_s3_*` atomic IDs.
+ */
+export function upgradeLegacyS3cMilestoneIds(ids: readonly string[]): {
+  nextIds: string[];
+  changed: boolean;
+} {
+  const hasLegacy = ids.some((id) => id.startsWith('s3c_'));
+  if (!hasLegacy) {
+    return { nextIds: [...ids], changed: false };
+  }
+  const expanded = expandCleanOrAtomicIdsToAtomic(ids);
+  return { nextIds: expanded, changed: true };
+}
+
+/**
+ * Returns `Unit X · Clean Title` context for any legacy `s3c_*` or official `inc_s*` topic ID.
+ */
+export function findLegacyS3cUnitContext(topicId: string | null | undefined): string | null {
+  if (!topicId) return null;
+  const inc = INC_ATOMIC_INDEX.get(topicId);
+  if (inc) return inc.unitHeaderLabel;
+  const ch = CLEAN_BY_ID.get(topicId);
+  if (ch) {
+    return ch.unitLabel;
+  }
+  return null;
+}

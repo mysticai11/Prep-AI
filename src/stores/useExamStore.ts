@@ -216,8 +216,15 @@ import {
 } from '../seeds/nursing/incBscNursingCurriculum';
 import {
   findIncAtomicSeedById,
+  findLegacyS3cUnitContext,
   getAtomicIdsForCleanChapterId,
+  upgradeLegacyS3cMilestoneIds,
 } from '../seeds/nursing/nursingIdBridge';
+import { getDatabase } from '../db/database';
+import {
+  loadWeeklyCardsForWorkspace,
+  upsertWeeklyCard,
+} from '../db/weeklyPlannerRepository';
 import { getClinicalProceduresForSemester } from '../seeds/nursing/incClinicalLogbook';
 import { rebuildOfflineSearchIndex, type SearchDocInput } from '../db/searchRepository';
 import {
@@ -589,6 +596,16 @@ interface ExamStoreState {
   reconcileTopicMasteryOnUndo: (topicId: string, hasOtherDoneCardsForTopic: boolean) => void;
   markTopicDoneByIdOrTitle: (topicId: string, titleFallback?: string) => void;
   toggleTopicLearned: (topicId: string) => void;
+  saveInlineCustomTopic: (payload: {
+    id?: string;
+    subject: string;
+    unitOrModuleLabel: string;
+    title: string;
+    note?: string;
+    mins?: number;
+    courseGuidance?: string;
+  }) => DbCanonicalTopicRow | null;
+  deleteInlineCustomTopic: (topicId: string) => boolean;
   showToastWithUndo: (message: string, undoFn?: () => void) => void;
   logRevisionOrMockEntry: (payload: {
     title: string;
@@ -1029,6 +1046,65 @@ function syncV16CurriculaIfNeeded(): void {
     }
     setPref('v16_her_clean_sem3_v1', '1');
     setPref('v16_her_clean_sem3_v2', '1');
+  }
+
+  // Idempotent v16 upgrade: migrate legacy s3c_* Class Tests & SOLID checkmarks onto official inc_s3_* atomic IDs
+  // and enrich existing s3c_* weekly card notes with `Unit X · Clean Title` context (zero history loss).
+  if (getPref('v16_her_atomic_upgrade_v1', '0') !== '1') {
+    const snapUp = loadFullSnapshot();
+    const herWs = snapUp.workspaces.find((w) => w.id === 'bsc_nursing_inc');
+    if (herWs) {
+      const topicById = new Map(snapUp.canonicalTopics.map((ct) => [ct.id, ct]));
+      // 1. Propagate SOLID mastery from any ticked s3c_* chapter to its mapped official inc_s3_* atomic points.
+      for (const ct of snapUp.canonicalTopics) {
+        if (!ct.id.startsWith('s3c_') || ct.mastery_status !== 'SOLID') continue;
+        const atomics = getAtomicIdsForCleanChapterId(ct.id);
+        for (const aId of atomics) {
+          const existing = topicById.get(aId);
+          if (existing && existing.mastery_status !== 'SOLID') {
+            const subs = parseStringList(existing.subtopics_json);
+            const updated: DbCanonicalTopicRow = {
+              ...existing,
+              mastery_status: 'SOLID',
+              subtopics_done_json: JSON.stringify(subs),
+            };
+            updateCanonicalTopicRow(updated);
+            updateCanonicalTopicSubtopicsDone(updated.id, subs);
+            topicById.set(updated.id, updated);
+          }
+        }
+      }
+      // 2. Expand legacy s3c_* exam_milestones (Class Tests) to official inc_s3_* atomic IDs.
+      for (const ms of snapUp.examMilestones ?? []) {
+        if (ms.workspace_id !== herWs.id) continue;
+        let ids: string[] = [];
+        try {
+          const parsed = JSON.parse(ms.unit_topic_ids_json);
+          if (Array.isArray(parsed)) ids = parsed.filter((x): x is string => typeof x === 'string');
+        } catch {
+          ids = [];
+        }
+        const up = upgradeLegacyS3cMilestoneIds(ids);
+        if (up.changed) {
+          upsertExamMilestoneRow({
+            ...ms,
+            unit_topic_ids_json: JSON.stringify(up.nextIds),
+          });
+        }
+      }
+      // 3. Enrich existing weekly_day_cards missing unit note context (preserves state & log_block_id).
+      const db = getDatabase();
+      const wsCards = loadWeeklyCardsForWorkspace(db, herWs.id);
+      for (const card of wsCards) {
+        if (card.note && card.note.trim().length > 0) continue;
+        if (!card.topicId) continue;
+        const ctx = findLegacyS3cUnitContext(card.topicId);
+        if (ctx) {
+          upsertWeeklyCard(db, { ...card, note: ctx });
+        }
+      }
+    }
+    setPref('v16_her_atomic_upgrade_v1', '1');
   }
 }
 
@@ -4571,6 +4647,108 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
       workspaceTopics: s.workspaceTopics.filter((wt) => wt.topic_id !== topicId),
       toastMessage: `Deleted custom topic "${target.title}".`,
     });
+  },
+
+  saveInlineCustomTopic: ({
+    id,
+    subject,
+    unitOrModuleLabel,
+    title,
+    note,
+    mins = 45,
+    courseGuidance,
+  }) => {
+    const s = get();
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return null;
+    const cleanSubject = subject.trim() || 'General';
+    const cleanUnit = unitOrModuleLabel.trim() || 'Custom';
+    const cleanNote = note?.trim() || null;
+    const safeMins = Math.max(15, Math.min(180, Math.round(mins)));
+    const estHours = Math.round((safeMins / 60) * 100) / 100;
+
+    const ws = s.workspaces.find((w) => w.id === s.activeWorkspaceId);
+    const prof = ws ? parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm) : null;
+    const isHer = Boolean(
+      prof && (prof.personalRole === 'her_nursing' || isNursingWorkspaceProfile(prof)),
+    );
+    const sem = prof?.nursingSemester ?? 3;
+
+    if (id) {
+      const prev = s.canonicalTopics.find((ct) => ct.id === id);
+      if (!prev || (prev.is_custom ?? 0) !== 1) return null;
+      const updated: DbCanonicalTopicRow = {
+        ...prev,
+        title: cleanTitle,
+        subject: cleanSubject,
+        est_hours: estHours,
+        pyq_frequency_label: cleanUnit,
+        trap_2026_note: cleanNote,
+        subtopics_json: JSON.stringify([cleanTitle]),
+        course_guidance: courseGuidance ?? prev.course_guidance,
+        is_customized: 1,
+      };
+      upsertCustomCanonicalTopic(updated, s.activeWorkspaceId, 0, 1);
+      set({
+        canonicalTopics: s.canonicalTopics.map((ct) => (ct.id === id ? updated : ct)),
+        toastMessage: `Updated "${cleanTitle}".`,
+      });
+      return updated;
+    }
+
+    const prefix = isHer ? `cust_her_s${sem}_` : 'cust_his_';
+    const newId = `${prefix}${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const maxOrder = s.canonicalTopics
+      .filter((t) => t.subject === cleanSubject)
+      .reduce((m, t) => Math.max(m, t.priority_order ?? 100), 100);
+    const row: DbCanonicalTopicRow = {
+      id: newId,
+      title: cleanTitle,
+      subject: cleanSubject,
+      yield_marks: 1,
+      est_hours: estHours,
+      mastery_status: 'TODO',
+      skipped: 0,
+      pdf_uri: null,
+      pdf_page: null,
+      diagnostic_band: null,
+      subtopics_json: JSON.stringify([cleanTitle]),
+      subtopics_done_json: '[]',
+      pyq_frequency_label: cleanUnit,
+      trap_2026_note: cleanNote,
+      course_guidance: courseGuidance ?? (isHer ? `SEM ${sem}` : null),
+      is_custom: 1,
+      is_customized: 1,
+      is_high_yield: 0,
+      priority_order: maxOrder + 10,
+    };
+    const wt: DbWorkspaceTopicRow = {
+      workspace_id: s.activeWorkspaceId,
+      topic_id: newId,
+      is_delta: 0,
+      exam_weight: 1,
+    };
+    upsertCustomCanonicalTopic(row, s.activeWorkspaceId, 0, 1);
+    set({
+      canonicalTopics: [...s.canonicalTopics, row],
+      workspaceTopics: [...s.workspaceTopics, wt],
+      toastMessage: `Added "${cleanTitle}".`,
+    });
+    return row;
+  },
+
+  deleteInlineCustomTopic: (topicId) => {
+    const s = get();
+    const target = s.canonicalTopics.find((ct) => ct.id === topicId);
+    if (!target || (target.is_custom ?? 0) !== 1) return false;
+    deleteCustomTopicById(topicId);
+    useWeeklyStore.getState().removePendingCardsByTopicId(topicId);
+    set({
+      canonicalTopics: s.canonicalTopics.filter((ct) => ct.id !== topicId),
+      workspaceTopics: s.workspaceTopics.filter((wt) => wt.topic_id !== topicId),
+      toastMessage: `Deleted "${target.title}".`,
+    });
+    return true;
   },
 
   addCustomStudyBlock: ({ dayIndex, subject, title, mins }) => {

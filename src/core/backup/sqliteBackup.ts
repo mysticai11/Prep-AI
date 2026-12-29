@@ -730,6 +730,7 @@ export function executeAtomicRestore(
         'v16_master_syllabus_sync_v2',
         'v16_her_clean_sem3_v1',
         'v16_her_clean_sem3_v2',
+        'v16_her_atomic_upgrade_v1',
         'v72_inc_verbatim_synced'
       );
     `);
