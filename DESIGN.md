@@ -1,32 +1,33 @@
-# Kuon Design System — Calm Paper / Editorial
+# Kuon Design System — Swiss Editorial + 2D Coloured Manga Cel-Ink
 
-**Direction:** Quiet, tactile, unhurried. Printed study paper and fine-tip ink.
-At rest, every screen is still, soft-bordered, and legible without visual noise. Richness is saved for two earned moments: the **5-petal Rose Hanko stamp** + **Sakura petals** when a day completes (Her Mode) and the brief **Ink Slash** on row completion (His Mode).
+**Direction:** *Time is the hero, ink is the reward.*
+At rest, Kuon is flat, sharp, printed-ledger editorial paper (`0dp` planes, `1.5–2dp` ink rules, `AnekLatinCondensed` uppercase mastheads & tabular numerals, `MangaHalftoneBand` Ben-Day screentones). On contact, 2D cel-ink hits crisp and fast: `MangaHandTick` hand-drawn circle & brush check, `LocalInkSlash` cut across completed rows, `MangaHankoStamp` + Sakura petals (Her Mode) / Cobalt speedlines (His Mode) on day cleared.
 
-## 1. Visual Principles
-- **Quiet chrome, paper surfaces.** `#FFFFFF` cards sit cleanly over tinted paper (`#FAFAF8` Cobalt Paper for Him, `#FFF9FA` Sakura Paper for Her) separated by `1px` hairlines (`borderHairline`). Zero drop shadows, elevation, blur, gradients, halftone strips, neon, glows, or emoji UI labels.
-- **Two accents + semantic green.** Cobalt (`#2B3FCB` / `#8FA3FD` dark) for His Mode. Rose (`#B4265A` / `#F86BA2` dark) for Her Mode and destructive cues. Green (`#1F7A4C` / `#4ADE80` dark) for checked rows and completed days.
-- **Typography.** `Anek Latin` across the entire app (with `IBMPlexMono_400Regular` reserved strictly for raw JSON paste/backup textareas). Sentence-case editorial headings, body `15–16px` / `22px` line-height, and `tabular-nums` for dates, durations, and counters.
-- **Spacing & radii.** Strict `4px` grid: `20px` outer horizontal margin, `16px` section gaps, `14px` row padding, `>= 44px` touch targets. `borderRadius`: `12` for cards, `20` for bottom sheets, `8` for controls, `999` for pills.
+## 1. Visual Rules
+- **Sharp printed planes, zero SaaS slop.** `0dp` cards, rows, and sheets; `2dp` micro-controls and tag stamps. Zero drop shadows, elevation, blur, gradients, glassmorphism, floating rounded cards, gray pill clouds, or emoji UI labels.
+- **Two signature accents:** Cobalt (`#2B3FCB` / `#8FA3FD` dark) for His Mode. Rose (`#B4265A` / `#F86BA2` dark) for Her Mode and destructive cues. Semantic green (`#1F7A4C` / `#4ADE80` dark) strictly for completion states (`onSuccess` text/icon).
+- **Typography:** `Anek Latin` (400–800) + `AnekLatinCondensed_700Bold.ttf` for display numerals, mastheads, and `56–64dp` ledger time columns. Monospace (`IBMPlexMono_400Regular`) strictly for raw JSON paste/backup textareas.
+- **Signature Manga Craft:**
+  - `MangaHalftoneBand` — pure vector Ben-Day screentone strip on mastheads and stamp cards.
+  - `MangaHandTick` — GPU Skia hand-drawn ink circle + brush check on twos (`~83ms`).
+  - `LocalInkSlash` — row-clipped cel-ink cut on completion.
+  - `MangaHankoStamp` — 5-petal Rose seal on Her completed days & note envelope.
 
 ## 2. Theme Tokens (`src/theme/tokens.ts`)
-| Token | Cobalt Paper (`LIGHT`) | Sakura Paper (`SAKURA`) | `MIDNIGHT` | `AMOLED` |
+| Token | `LIGHT` | `SAKURA` | `MIDNIGHT` | `AMOLED` |
 | :--- | :--- | :--- | :--- | :--- |
-| `bgPaper` (`bg`) | `#FAFAF8` | `#FFF9FA` | `#111420` | `#000000` |
-| `bgSurface` (`plane`) | `#FFFFFF` | `#FFFFFF` | `#181C2C` | `#0C0D12` |
-| `bgSubtle` (`wash`) | `#F2F1EC` | `#FBEFF3` | `#20263B` | `#151720` |
-| `borderHairline` (`hairline`) | `#E6E4DF` | `#F0DFE5` | `#2B324C` | `#262936` |
-| `inkPrimary` (`fg`) | `#16171A` | `#1E171A` | `#F3F4F8` | `#F5F6FA` |
-| `inkSecondary` (`inkMuted`) | `#5B5E66` | `#6B5860` | `#A9AEC4` | `#A7ABC4` |
-| `accent` (`actionText` / `nowText`) | `#2B3FCB` | `#B4265A` | `#8FA3FD` | `#8FA3FD` |
-| `accentSoft` | `#EEF0FC` | `#FCE8F0` | `#1D2547` | `#161C38` |
-| `success` | `#1F7A4C` | `#1F7A4C` | `#4ADE80` | `#4ADE80` |
-| `successSoft` | `#EBF7F0` | `#EBF7F0` | `#132A1E` | `#0E2419` |
+| `bg` / `bgPaper` | `#FFFFFF` | `#FDF7F8` | `#0B0F2A` | `#000000` |
+| `plane` / `bgSurface` | `#F2F3F9` | `#FFFFFF` | `#131838` | `#0B0B12` |
+| `wash` / `bgSubtle` | `#EAECF6` | `#FBE8EE` | `#1B224C` | `#141624` |
+| `fg` / `inkPrimary` | `#0B0F2A` | `#2A131B` | `#FFFFFF` | `#FFFFFF` |
+| `inkMuted` / `inkSecondary` | `#4A4F6E` | `#684854` | `#A9AECB` | `#A7ABC4` |
+| `hairline` / `borderHairline` | `#D4D6E4` | `#E8C5D0` | `#333A66` | `#34374F` |
+| `actionFill` / `actionText` | `#2B3FCB` | `#B4265A` | `#2B3FCB` / `#8FA3FD` | `#2B3FCB` / `#8FA3FD` |
+| `nowFill` / `nowText` | `#B4265A` | `#B4265A` | `#B4265A` / `#F86BA2` | `#B4265A` / `#F86BA2` |
+| `success` / `onSuccess` | `#1F7A4C` / `#FFFFFF` | `#1F7A4C` / `#FFFFFF` | `#4ADE80` / `#0B1210` | `#4ADE80` / `#0B1210` |
 
-Contrast guarantee (`src/__tests__/wcagContrast.test.ts`): `>= 4.5:1` for all text pairs, `>= 3.0:1` for control outlines and rails.
-
-## 3. Four Tabs (Strictly Manual, Zero Phantom Auto-Cards)
-1. **Today** — Greeting (full non-truncating display name), `M T W T F S S` consistency dots (lit on any class log or completed card), and one unified paper checklist (`Maths Hero` + `Reasoning` + self-study cards for Him; countdown pill + planned chapters/tasks for Her). Zero utility clutter.
-2. **Plan** — Unified 7-day `Mon–Sun` week strip backed strictly by `weekly_day_cards`, `Import Week` (keyboard-safe), reorder, `Copy Day`, `Clear Day`, `+ Add to Day`, and Her `Class Tests` checklist strip.
-3. **Syllabus** — Single-page continuous `SectionList` (zero accordions/collapsed boxes). Checkbox toggles learned immediately; tapping title opens `TopicDetailSheet`. His counts match all `100` curated topics (`Computers 9 · English 14 · GA & J&K UT 31 · Reasoning 19 · Quant & Maths 27`). Her Sem 3 renders the `38` clean chapters (`sem3CleanChapters.ts`) with `75M Univ` / `Sem 3 Internal` pills.
-4. **Notes** — Clean paper note list + `+ New Note` editor, plus Her quiet `herNotesFromYou` envelope card.
+## 3. Four Tabs (Hybrid Working Planner + True One-Page Full Syllabus)
+1. **Today** — Swiss-Manga masthead + `MangaHalftoneBand`, square `M–S` consistency ledger, unified `56dp` left time-column ledger with `MangaHandTick` (`Maths Hero` + `Reasoning` clean lecture rows + self-study rows for Him; Class Test strip + Nursing rows for Her). Empty Today offers **`MAKE A PLAN`** + **`+ ADD FOR TODAY`**.
+2. **Plan** — Unified 7-day `M–S` ledger strip, **`MAKE PLAN`** (`PlanTargetSheet` hybrid auto-spreader), **`EDIT WEEK`** (`ManualWeekBuilderSheet`), `Import`, reorder, `Copy Day`, `Clear Day`, and Her `CLASS TESTS` section with **`SPREAD TEST`**.
+3. **Syllabus** — True **one-page printed paper syllabus**: Her sees ALL 4 Sem 3 subjects → ALL 37 official INC units → EVERY official topic point visibly & tickably on one continuous page (`incBscNursingCurriculum.ts`). Him sees ALL un-mashed subjects → modules → atomic topics with inline subtopics, exam tags, and block counts visibly on one continuous page.
+4. **Notes** — Sharp `0dp` editorial journal + Her Sakura halftone note envelope.

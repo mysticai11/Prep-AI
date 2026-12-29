@@ -1,7 +1,7 @@
 # Kuon Engineering & Design Guardrails
 
 - Always read `DESIGN.md` before changing any UI component or screen.
-- **Calm Paper Editorial Identity (v6+):** *Time is the hero, ink is the reward.* Flat solid planes, crisp hairline rules, calm rounded Calm Paper Editorial tokens from `DESIGN.md` (`10–12dp` cards, `18dp` sheets, `8–10dp` controls). Zero drop shadows, elevation, blur, gradients, glassmorphism, glow, FABs, mascots, or emoji UI labels.
+- **Swiss Editorial + 2D Coloured Manga Cel-Ink Identity:** *Time is the hero, ink is the reward.* Flat solid `0dp` ledger planes, crisp `1.5–2dp` ink rules, `AnekLatinCondensed` uppercase mastheads & tabular numerals, `MangaHalftoneBand` screentones, `MangaHandTick` hand-drawn checkmarks, `LocalInkSlash`, `MangaHankoStamp`. Zero drop shadows, elevation, blur, gradients, glassmorphism, glow, rounded SaaS card clutter, or emoji UI labels.
 - **Two Accents Only:** Cobalt (`actionFill` `#2B3FCB` / `actionText` `#8FA3FD` dark) for action, selected, done. Rose (`nowFill` `#B4265A` / `nowText` `#F86BA2` dark) for now, overdue, wrong, destructive. Text on fills is always `onFill` (`#FFFFFF`).
 - **Anek Latin Only:** Use `Anek Latin` (400–800) + static `AnekLatinCondensed_700Bold.ttf`. Monospace (`IBMPlexMono_400Regular`) is strictly restricted to the raw backup JSON textarea.
 - **Mandatory Semantic Contrast Tokens:** Never hardcode hex colors inside screens or primitives — always read from `useTokens()` (`bg`, `plane`, `fg`, `inkMuted`, `hairline`, `actionFill`, `actionText`, `nowFill`, `nowText`, `onFill`, `controlOutline`). Verify `≥ 4.5:1` text and `≥ 3.0:1` outline contrast via `src/__tests__/wcagContrast.test.ts`.
