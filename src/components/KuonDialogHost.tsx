@@ -1,7 +1,5 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MangaHalftoneBand } from './manga/MangaPrimitives';
-import { OutlineButton, PrimaryButton } from './primitives';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
@@ -13,12 +11,11 @@ import {
 } from '../stores/useDialogStore';
 import { useExamStore } from '../stores/useExamStore';
 import { useTokens } from '../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../theme/tokens';
 
 /**
- * Global Kuon-branded Swiss-editorial modal dialog host.
- * Replaces every native Android Alert.alert so warnings, errors, and confirms
- * always honor the active Light / Midnight / AMOLED theme with zero system chrome.
+ * Warm Japanese stationery modal dialog host (zero harsh black cages, sentence-case).
+ * Replaces every native Alert.alert across the app.
  */
 export function KuonDialogHost() {
   const t = useTokens();
@@ -27,21 +24,14 @@ export function KuonDialogHost() {
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
-  const profile = React.useMemo(
-    () => parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm),
-    [activeWs?.profile_json, activeWs?.typing_benchmark_wpm],
-  );
-  const isHer = Boolean(
-    profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile),
-  );
-  const defaultVariant: 'action' | 'now' = isHer ? 'now' : 'action';
+  const isHer = React.useMemo(() => {
+    const profile = parseWorkspaceProfile(activeWs?.profile_json, activeWs?.typing_benchmark_wpm);
+    return Boolean(profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile));
+  }, [activeWs?.profile_json, activeWs?.typing_benchmark_wpm]);
 
   const handlePress = (btn?: KuonDialogButton) => {
     dismissKuonAlert();
-    if (btn?.onPress) {
-      // Invoke after clearing state so chained alerts work cleanly
-      btn.onPress();
-    }
+    if (btn?.onPress) btn.onPress();
   };
 
   const handleBack = () => {
@@ -53,103 +43,54 @@ export function KuonDialogHost() {
   if (!dialog) return null;
 
   const isNow = dialog.tone === 'now';
-  const topBarColor =
-    dialog.tone === 'now'
-      ? t.nowFill
-      : dialog.tone === 'action'
-        ? t.actionFill
-        : t.fg;
-  const eyebrowColor =
-    dialog.tone === 'now'
-      ? t.nowText
-      : dialog.tone === 'action'
-        ? t.actionText
-        : t.inkMuted;
-  const eyebrowText = isNow
-    ? 'WARNING'
-    : dialog.buttons.length > 1
-      ? 'CONFIRM'
-      : 'NOTICE';
+  const defaultFill = isHer ? t.nowFill : t.actionFill;
 
-  const backdropColor = t.scrim;
+  const renderBtn = (btn: KuonDialogButton, idx: number, flex: boolean) => {
+    const isCancel = btn.style === 'cancel';
+    const isDestructive = btn.style === 'destructive';
+    const bg = isCancel
+      ? t.wash
+      : isDestructive || isNow
+        ? t.nowFill
+        : defaultFill;
+    const color = isCancel ? t.fg : t.onFill;
+    return (
+      <Pressable
+        key={`${btn.text}_${idx}`}
+        onPress={() => handlePress(btn)}
+        accessibilityRole="button"
+        style={[
+          styles.btn,
+          flex ? styles.flex1 : null,
+          { backgroundColor: bg },
+        ]}
+      >
+        <Text style={[styles.btnText, { color }]}>{btn.text}</Text>
+      </Pressable>
+    );
+  };
 
   const renderButtons = () => {
     const btns = dialog.buttons;
-
     if (btns.length === 1) {
-      const only = btns[0];
-      return (
-        <PrimaryButton
-          label={only.text}
-          variant={isNow || only.style === 'destructive' ? 'now' : defaultVariant}
-          onPress={() => handlePress(only)}
-        />
-      );
+      return renderBtn(btns[0], 0, false);
     }
-
     if (btns.length === 2) {
       const cancelBtn = btns.find((b) => b.style === 'cancel') ?? btns[0];
       const actionBtn = btns.find((b) => b !== cancelBtn) ?? btns[1];
       return (
         <View style={styles.row2}>
-          <OutlineButton
-            label={cancelBtn.text}
-            height={GRID.ctaHeight}
-            onPress={() => handlePress(cancelBtn)}
-            style={styles.flex1}
-          />
-          <PrimaryButton
-            label={actionBtn.text}
-            variant={actionBtn.style === 'destructive' ? 'now' : defaultVariant}
-            onPress={() => handlePress(actionBtn)}
-            style={styles.flex1}
-          />
+          {renderBtn(cancelBtn, 0, true)}
+          {renderBtn(actionBtn, 1, true)}
         </View>
       );
     }
-
-    // 3+ buttons: stacked full-width so no label wraps or clips on narrow phones
     const sorted = [...btns].sort((a, b) => {
       const rank = (btn: KuonDialogButton) =>
         btn.style === 'destructive' ? 2 : btn.style === 'cancel' ? 1 : 0;
       return rank(a) - rank(b);
     });
-
-    return (
-      <View style={styles.stack}>
-        {sorted.map((btn, idx) => {
-          if (btn.style === 'destructive') {
-            return (
-              <OutlineButton
-                key={`${btn.text}_${idx}`}
-                label={btn.text}
-                variant="now"
-                height={GRID.touchMin}
-                onPress={() => handlePress(btn)}
-              />
-            );
-          }
-          if (btn.style === 'cancel') {
-            return (
-              <OutlineButton
-                key={`${btn.text}_${idx}`}
-                label={btn.text}
-                height={GRID.touchMin}
-                onPress={() => handlePress(btn)}
-              />
-            );
-          }
-          return (
-            <PrimaryButton
-              key={`${btn.text}_${idx}`}
-              label={btn.text}
-              variant={idx === 0 ? 'action' : 'fg'}
-              onPress={() => handlePress(btn)}
-            />
-          );
-        })}
-      </View>
-    );
+    return <View style={styles.stack}>{sorted.map((b, i) => renderBtn(b, i, false))}</View>;
   };
 
   return (
@@ -160,7 +101,7 @@ export function KuonDialogHost() {
       statusBarTranslucent
       onRequestClose={handleBack}
     >
-      <View style={[styles.backdrop, { backgroundColor: backdropColor }]}>
+      <View style={[styles.backdrop, { backgroundColor: t.scrim }]}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={handleBack}
@@ -171,31 +112,14 @@ export function KuonDialogHost() {
           accessibilityLiveRegion="polite"
           style={[
             styles.panel,
-            {
-              backgroundColor: t.bg,
-              borderColor: t.fg,
-            },
+            { backgroundColor: t.plane, borderColor: t.hairline },
           ]}
         >
-          <View style={[styles.topRule, { backgroundColor: topBarColor }]} />
-          <MangaHalftoneBand
-            color={topBarColor}
-            height={6}
-            rows={2}
-            pitch={8}
-            maxRadius={1.4}
-            opacity={0.22}
-          />
-          <View style={styles.content}>
-            <Text style={[TYPE.label, { color: eyebrowColor }]}>{eyebrowText}</Text>
-            <Text style={[styles.dialogTitle, { color: t.fg, marginTop: 6 }]}>{dialog.title}</Text>
-            {dialog.message ? (
-              <Text style={[TYPE.bodyMuted, { color: t.inkMuted, marginTop: 10 }]}>
-                {dialog.message}
-              </Text>
-            ) : null}
-            <View style={styles.actions}>{renderButtons()}</View>
-          </View>
+          <Text style={[styles.title, { color: t.fg }]}>{dialog.title}</Text>
+          {dialog.message ? (
+            <Text style={[styles.message, { color: t.inkMuted }]}>{dialog.message}</Text>
+          ) : null}
+          <View style={styles.actions}>{renderButtons()}</View>
         </View>
       </View>
     </Modal>
@@ -207,30 +131,25 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
   },
   panel: {
     width: '100%',
-    maxWidth: 420,
-    borderRadius: RADIUS.none,
-    borderWidth: 2,
-    overflow: 'hidden',
+    maxWidth: 380,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 22,
   },
-  dialogTitle: {
-    fontFamily: FONTS.condensed,
-    fontSize: 26,
-    lineHeight: 30,
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
+  title: {
+    fontFamily: FONTS.bold,
+    fontSize: 19,
+    lineHeight: 24,
   },
-  topRule: {
-    height: 4,
-    width: '100%',
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 20,
+  message: {
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 8,
   },
   actions: {
     marginTop: 22,
@@ -240,9 +159,20 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   stack: {
-    gap: 10,
+    gap: 8,
   },
   flex1: {
     flex: 1,
+  },
+  btn: {
+    minHeight: GRID.touchMin,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  btnText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
   },
 });

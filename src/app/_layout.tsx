@@ -67,7 +67,7 @@ class StartupErrorBoundary extends React.Component<
       };
       return (
         <View style={[errStyles.wrap, { backgroundColor: t.bg }]}>
-          <Text style={[errStyles.title, { color: t.nowText }]}>KUON COULD NOT OPEN</Text>
+          <Text style={[errStyles.title, { color: t.nowText }]}>Kuon could not open</Text>
           <Text style={[errStyles.msg, { color: t.fg }]}>
             Something went wrong while opening Kuon. Your data is still saved on this device.
           </Text>
@@ -79,7 +79,7 @@ class StartupErrorBoundary extends React.Component<
             accessibilityRole="button"
             style={[errStyles.btn, { backgroundColor: t.actionFill }]}
           >
-            <Text style={[errStyles.btnText, { color: t.onFill }]}>TRY AGAIN</Text>
+            <Text style={[errStyles.btnText, { color: t.onFill }]}>Try again</Text>
           </Pressable>
           <Pressable
             onPress={() => {
@@ -88,7 +88,7 @@ class StartupErrorBoundary extends React.Component<
             accessibilityRole="button"
             style={[errStyles.outlineBtn, { borderColor: t.controlOutline }]}
           >
-            <Text style={[errStyles.btnText, { color: t.fg }]}>EXPORT BACKUP</Text>
+            <Text style={[errStyles.btnText, { color: t.fg }]}>Export backup</Text>
           </Pressable>
         </View>
       );
@@ -103,28 +103,26 @@ const errStyles = StyleSheet.create({
     padding: 24,
     justifyContent: 'center',
     gap: 16,
-    borderTopWidth: 3,
-    borderTopColor: MIDNIGHT_SWISS.nowFill,
   },
-  title: { fontFamily: FONTS.condensed, fontSize: 28, letterSpacing: 1.0 },
+  title: { fontFamily: FONTS.bold, fontSize: 24, lineHeight: 30 },
   msg: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 22 },
   tech: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 18 },
   btn: {
     minHeight: GRID.ctaHeight,
-    borderRadius: RADIUS.none,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   outlineBtn: {
     minHeight: GRID.ctaHeight,
-    borderRadius: RADIUS.none,
-    borderWidth: GRID.ruleThick,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
-  btnText: { fontFamily: FONTS.condensed, fontSize: 18, letterSpacing: 1.0 },
+  btnText: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 },
 });
 
 function RootShell() {

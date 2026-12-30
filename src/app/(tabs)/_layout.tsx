@@ -1,33 +1,25 @@
-import React, { useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-import { triggerHaptic } from '../../core/native/haptics';
 import {
+  BarChart2,
   BookOpen,
-  CalendarRange,
-  CheckSquare,
-  FileText,
+  CalendarDays,
+  CheckCircle2,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { ClassTestSheet } from '../../components/personal/ClassTestSheet';
 import { SettingsSheet } from '../../components/personal/SettingsSheet';
+import { triggerHaptic } from '../../core/native/haptics';
 import {
   isNursingWorkspaceProfile,
   parseWorkspaceProfile,
 } from '../../core/onboarding/onboardingGuard';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
-import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID } from '../../theme/tokens';
+import { FONTS, RADIUS } from '../../theme/tokens';
 
 const TAB_ORDER = ['index', 'plan', 'subjects', 'notes'] as const;
 
@@ -35,17 +27,13 @@ type KuonTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
 >[0];
 
-function KuonGlidingTabBar({
+function StationeryTabBar({
   state,
   isHer,
 }: KuonTabBarProps & { isHer: boolean }) {
   const navRouter = useRouter();
   const t = useTokens();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const sysReduced = useReducedMotion();
-  const reducedPref = useSakugaStore((s) => s.reducedMotion);
-  const reduced = Boolean(sysReduced || reducedPref);
 
   const visibleRoutes = useMemo(
     () =>
@@ -56,52 +44,20 @@ function KuonGlidingTabBar({
   );
 
   const activeRouteName = state.routes[state.index]?.name ?? 'index';
-  const activeIdx = Math.max(
-    0,
-    visibleRoutes.findIndex((r) => r.name === activeRouteName),
-  );
-  const tabWidth = width / Math.max(1, visibleRoutes.length);
-  const glideInset = 12;
-  const glideWidth = Math.max(20, tabWidth - glideInset * 2);
-  const translateX = useSharedValue(activeIdx * tabWidth + glideInset);
-
-  React.useEffect(() => {
-    const target = activeIdx * tabWidth + glideInset;
-    if (reduced) {
-      translateX.value = target;
-    } else {
-      translateX.value = withTiming(target, {
-        duration: 120,
-        easing: Easing.out(Easing.cubic),
-      });
-    }
-  }, [activeIdx, tabWidth, reduced, translateX]);
-
-  const barStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-    width: glideWidth,
-  }));
-
-  const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
-  const glideColor = t.isDark ? accentText : accentFill;
 
   return (
     <View
       style={[
         styles.tabBarRoot,
         {
-          backgroundColor: t.bg,
-          borderTopColor: t.fg,
+          backgroundColor: t.plane,
+          borderTopColor: t.hairline,
           paddingBottom: Math.max(8, insets.bottom),
         },
       ]}
     >
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.glideBar, { backgroundColor: glideColor }, barStyle]}
-      />
-      {visibleRoutes.map((route, routeIdx) => {
+      {visibleRoutes.map((route) => {
         const focused = route.name === activeRouteName;
         const iconColor = focused ? accentText : t.inkMuted;
         const label =
@@ -111,7 +67,7 @@ function KuonGlidingTabBar({
               ? 'Plan'
               : route.name === 'subjects'
                 ? 'Syllabus'
-                : 'Notes';
+                : 'Log';
         const href =
           route.name === 'index'
             ? '/'
@@ -122,34 +78,47 @@ function KuonGlidingTabBar({
                 : '/notes';
         const Icon =
           route.name === 'index'
-            ? CheckSquare
+            ? CheckCircle2
             : route.name === 'plan'
-              ? CalendarRange
+              ? CalendarDays
               : route.name === 'subjects'
                 ? BookOpen
-                : FileText;
+                : BarChart2;
 
         return (
-          <React.Fragment key={route.key}>
-            {routeIdx > 0 ? (
-              <View style={[styles.tabDivider, { backgroundColor: t.hairline }]} />
-            ) : null}
-            <Pressable
-              onPress={() => {
-                if (!focused) {
-                  triggerHaptic('selection');
-                  navRouter.navigate(href as never);
-                }
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: focused }}
-              accessibilityLabel={label}
-              style={styles.tabItem}
+          <Pressable
+            key={route.key}
+            onPress={() => {
+              if (!focused) {
+                triggerHaptic('selection');
+                navRouter.navigate(href as never);
+              }
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: focused }}
+            accessibilityLabel={label}
+            style={styles.tabItem}
+          >
+            <View
+              style={[
+                styles.iconPill,
+                focused ? { backgroundColor: t.accentSoft } : null,
+              ]}
             >
-              <Icon size={20} color={iconColor} strokeWidth={focused ? 2.4 : 1.9} />
-              <Text style={[styles.tabLabel, { color: iconColor }]}>{label}</Text>
-            </Pressable>
-          </React.Fragment>
+              <Icon size={20} color={iconColor} strokeWidth={focused ? 2.2 : 1.7} />
+            </View>
+            <Text
+              style={[
+                styles.tabLabel,
+                {
+                  color: iconColor,
+                  fontFamily: focused ? FONTS.semibold : FONTS.medium,
+                },
+              ]}
+            >
+              {label}
+            </Text>
+          </Pressable>
         );
       })}
     </View>
@@ -157,10 +126,8 @@ function KuonGlidingTabBar({
 }
 
 export default function TabsLayout() {
-  const trigger = useSakugaStore((s) => s.trigger);
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
-  const prevIdx = useRef(0);
 
   const typingLogVisible = useModalHostStore((s) => s.typingLogVisible);
   const closeTypingLog = useModalHostStore((s) => s.closeTypingLog);
@@ -178,48 +145,23 @@ export default function TabsLayout() {
     profile.personalRole === 'her_nursing' || isNursingWorkspaceProfile(profile),
   );
 
-  const onTabFocus = (name: (typeof TAB_ORDER)[number]) => {
-    const nextIdx = TAB_ORDER.indexOf(name);
-    if (nextIdx !== -1 && nextIdx !== prevIdx.current) {
-      const dir: 1 | -1 = nextIdx > prevIdx.current ? 1 : -1;
-      prevIdx.current = nextIdx;
-      trigger({ kind: 'TAB_WIPE', nonce: Date.now(), direction: dir });
-    }
-  };
-
   return (
     <View style={styles.root}>
       <Tabs
-        tabBar={(props) => <KuonGlidingTabBar {...props} isHer={isHer} />}
+        tabBar={(props) => <StationeryTabBar {...props} isHer={isHer} />}
         screenOptions={{
+          lazy: true,
           headerShown: false,
           animation: 'none',
         }}
       >
-        <Tabs.Screen
-          name="index"
-          listeners={{ focus: () => onTabFocus('index') }}
-          options={{ title: 'Today' }}
-        />
-        <Tabs.Screen
-          name="plan"
-          listeners={{ focus: () => onTabFocus('plan') }}
-          options={{ title: 'Plan' }}
-        />
-        <Tabs.Screen
-          name="subjects"
-          listeners={{ focus: () => onTabFocus('subjects') }}
-          options={{ title: 'Syllabus' }}
-        />
-        <Tabs.Screen
-          name="notes"
-          listeners={{ focus: () => onTabFocus('notes') }}
-          options={{ title: 'Notes' }}
-        />
+        <Tabs.Screen name="index" options={{ title: 'Today' }} />
+        <Tabs.Screen name="plan" options={{ title: 'Plan' }} />
+        <Tabs.Screen name="subjects" options={{ title: 'Syllabus' }} />
+        <Tabs.Screen name="notes" options={{ title: 'Log' }} />
         <Tabs.Screen name="drills" options={{ href: null }} />
       </Tabs>
 
-      {/* Single root host for Personal Edition sheets (+ Typing Lab tucked inside His Settings) */}
       <SettingsSheet visible={settingsVisible} onClose={closeSettings} />
       <ClassTestSheet visible={classTestVisible} onClose={closeClassTest} />
       <TypingLabModal visible={typingLogVisible} onClose={closeTypingLog} />
@@ -232,31 +174,23 @@ const styles = StyleSheet.create({
   tabBarRoot: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderTopWidth: 2,
-    paddingTop: 8,
-    position: 'relative',
-  },
-  tabDivider: {
-    width: 1,
-    height: 22,
-  },
-  glideBar: {
-    position: 'absolute',
-    top: -2,
-    left: 0,
-    height: 3.5,
+    borderTopWidth: 1,
+    paddingTop: 6,
   },
   tabItem: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
+  },
+  iconPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
   },
   tabLabel: {
-    fontFamily: FONTS.condensed,
-    fontSize: 12,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    letterSpacing: 0.1,
   },
 });

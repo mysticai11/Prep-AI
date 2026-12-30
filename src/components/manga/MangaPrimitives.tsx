@@ -8,7 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { Canvas, Circle, Line, Rect, vec } from '@shopify/react-native-skia';
+import Svg, { Circle, Line, Pattern, Rect } from 'react-native-svg';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -22,20 +22,20 @@ import { triggerHaptic } from '../../core/native/haptics';
 import { computeFittedClockMetrics } from '../../core/dayScale';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { GRID, TYPE } from '../../theme/tokens';
+import { GRID, RADIUS, TYPE } from '../../theme/tokens';
 
 /**
- * Pure vector Ben-Day halftone screentone band (zero gradients, zero blur).
- * Adds flat printed Editorial Manga texture to focal headers, stamps, and print sheets.
+ * Pure lightweight SVG Ben-Day dot band (ZERO Skia GPU canvases!).
+ * Adds subtle tactile printed texture where requested.
  */
 export function MangaHalftoneBand({
   color,
-  height = 18,
-  rows = 3,
+  height = 8,
+  rows = 2,
   pitch = 10,
-  maxRadius = 2.6,
+  maxRadius = 1.6,
   flip = false,
-  opacity = 0.28,
+  opacity = 0.16,
   style,
 }: {
   color?: string;
@@ -51,22 +51,13 @@ export function MangaHalftoneBand({
   const { width: winWidth } = useWindowDimensions();
   const [width, setWidth] = useState(Math.max(320, Math.round(winWidth)));
   const dotColor = color ?? t.fg;
+  const patternId = useMemo(
+    () => `ht_${Math.round(pitch)}_${Math.round(height)}_${flip ? 'f' : 'n'}`,
+    [pitch, height, flip],
+  );
 
-  const dots = useMemo(() => {
-    const out: Array<{ cx: number; cy: number; r: number }> = [];
-    const safeRows = Math.max(1, rows);
-    const rowStep = height / safeRows;
-    for (let rIdx = 0; rIdx < safeRows; rIdx++) {
-      const weight = flip ? (rIdx + 1) / safeRows : (safeRows - rIdx) / safeRows;
-      const radius = Math.max(0.7, maxRadius * weight);
-      const y = rowStep * rIdx + rowStep / 2;
-      const offsetX = rIdx % 2 === 1 ? pitch / 2 : 0;
-      for (let x = offsetX; x <= width + pitch; x += pitch) {
-        out.push({ cx: x, cy: y, r: radius });
-      }
-    }
-    return out;
-  }, [width, height, rows, pitch, maxRadius, flip]);
+  const safeRows = Math.max(1, rows);
+  const rowStep = height / safeRows;
 
   const onLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -79,24 +70,36 @@ export function MangaHalftoneBand({
       pointerEvents="none"
       style={[{ width: '100%', height, opacity, overflow: 'hidden' }, style]}
     >
-      <Canvas style={{ width, height }}>
-        {dots.map((d, i) => (
-          <Circle key={i} cx={d.cx} cy={d.cy} r={d.r} color={dotColor} />
-        ))}
-      </Canvas>
+      <Svg width={width} height={height}>
+        <Pattern id={patternId} width={pitch} height={height} patternUnits="userSpaceOnUse">
+          {Array.from({ length: safeRows }, (_, rIdx) => {
+            const weight = flip ? (rIdx + 1) / safeRows : (safeRows - rIdx) / safeRows;
+            const r = Math.max(0.6, maxRadius * weight);
+            const cy = rowStep * rIdx + rowStep / 2;
+            const cx = rIdx % 2 === 1 ? pitch / 2 : 0;
+            return (
+              <React.Fragment key={rIdx}>
+                <Circle cx={cx} cy={cy} r={r} fill={dotColor} />
+                {rIdx % 2 === 0 ? <Circle cx={pitch} cy={cy} r={r} fill={dotColor} /> : null}
+              </React.Fragment>
+            );
+          })}
+        </Pattern>
+        <Rect x={0} y={0} width={width} height={height} fill={`url(#${patternId})`} />
+      </Svg>
     </View>
   );
 }
 
 /**
- * Architectural 2dp Editorial Manga panel frame with crisp corner registration ticks (+).
- * Reserved strictly for focal hero instruments and print sheets.
+ * Soft warm stationery panel frame (replaces harsh 2dp black cages).
+ * Keeps optional subtle corner registration ticks when explicitly requested.
  */
 export function MangaFrame({
   children,
   borderColor,
   tickColor,
-  showTicks = true,
+  showTicks = false,
   style,
 }: {
   children: React.ReactNode;
@@ -106,7 +109,7 @@ export function MangaFrame({
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTokens();
-  const bColor = borderColor ?? t.fg;
+  const bColor = borderColor ?? t.hairline;
   const tc = tickColor ?? bColor;
 
   return (
@@ -114,24 +117,20 @@ export function MangaFrame({
       {children}
       {showTicks ? (
         <>
-          <View pointerEvents="none" style={[styles.tickH, { top: 4, left: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickV, { top: 4, left: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickH, { top: 4, right: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickV, { top: 4, right: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickH, { bottom: 4, left: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickV, { bottom: 4, left: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickH, { bottom: 4, right: 4, backgroundColor: tc }]} />
-          <View pointerEvents="none" style={[styles.tickV, { bottom: 4, right: 4, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickH, { top: 6, left: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickV, { top: 6, left: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickH, { top: 6, right: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickV, { top: 6, right: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickH, { bottom: 6, left: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickV, { bottom: 6, left: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickH, { bottom: 6, right: 6, backgroundColor: tc }]} />
+          <View pointerEvents="none" style={[styles.tickV, { bottom: 6, right: 6, backgroundColor: tc }]} />
         </>
       ) : null}
     </View>
   );
 }
 
-/**
- * Single mechanical vertical-slot rolling glyph used inside RollingDigits.
- * Uses ONE single Text node (never mounts an overlapping twin) so Android can NEVER ghost/duplicate digits.
- */
 function RollingGlyph({
   char,
   color,
@@ -183,11 +182,7 @@ function RollingGlyph({
         allowFontScaling={false}
         style={[
           TYPE.display,
-          {
-            fontSize,
-            lineHeight,
-            color,
-          },
+          { fontSize, lineHeight, color },
           !reduced && char !== ':' ? animStyle : undefined,
         ]}
       >
@@ -197,10 +192,6 @@ function RollingGlyph({
   );
 }
 
-/**
- * Mechanical fixed-width rolling numerals for Timer clocks and D-XX countdowns.
- * Zero horizontal jitter across Android condensed font glyphs.
- */
 export function RollingDigits({
   value,
   color,
@@ -224,7 +215,9 @@ export function RollingDigits({
   const fitted = computeFittedClockMetrics(value, fontSize, maxWidth);
   const effectiveFontSize = fitted.fontSize;
   const effectiveLineHeight =
-    maxWidth && lineHeight === fontSize ? fitted.fontSize : Math.min(lineHeight, Math.round(fitted.fontSize * (lineHeight / Math.max(1, fontSize))));
+    maxWidth && lineHeight === fontSize
+      ? fitted.fontSize
+      : Math.min(lineHeight, Math.round(fitted.fontSize * (lineHeight / Math.max(1, fontSize))));
   const dw = digitWidth ? Math.min(digitWidth, fitted.digitWidth) : fitted.digitWidth;
   const cw = colonWidth ? Math.min(colonWidth, fitted.colonWidth) : fitted.colonWidth;
 
@@ -252,8 +245,7 @@ export interface MatrixCellItem {
 }
 
 /**
- * Interactive Skia Canvas Mastery Matrix with crisp diagonal entry sweep
- * and finger-drag crosshair loupe inspection (zero View-box fatigue).
+ * Interactive SVG Mastery Matrix (zero Skia canvases).
  */
 export function SkiaMasteryMatrix({
   items,
@@ -282,8 +274,8 @@ export function SkiaMasteryMatrix({
     Math.min(cellSize, Math.floor((containerW - Math.max(0, safeCols - 1) * gap) / safeCols)),
   );
   const rows = Math.max(1, Math.ceil(items.length / safeCols));
-  const canvasW = safeCols * effectiveCellSize + Math.max(0, safeCols - 1) * gap;
-  const canvasH = rows * effectiveCellSize + Math.max(0, rows - 1) * gap;
+  const svgW = safeCols * effectiveCellSize + Math.max(0, safeCols - 1) * gap;
+  const svgH = rows * effectiveCellSize + Math.max(0, rows - 1) * gap;
 
   useEffect(() => {
     if (reduced) {
@@ -343,8 +335,8 @@ export function SkiaMasteryMatrix({
       }}
     >
       <GestureDetector gesture={pan}>
-        <View style={{ width: canvasW, height: canvasH }}>
-          <Canvas style={{ width: canvasW, height: canvasH }}>
+        <View style={{ width: svgW, height: svgH }}>
+          <Svg width={svgW} height={svgH}>
             {items.map((item, idx) => {
               const col = idx % safeCols;
               const row = Math.floor(idx / safeCols);
@@ -365,27 +357,33 @@ export function SkiaMasteryMatrix({
                   y={y}
                   width={effectiveCellSize}
                   height={effectiveCellSize}
-                  color={color}
+                  rx={3}
+                  ry={3}
+                  fill={color}
                 />
               );
             })}
             {activeIdx !== null ? (
               <>
                 <Line
-                  p1={vec(activeCol * (effectiveCellSize + gap) + effectiveCellSize / 2, 0)}
-                  p2={vec(activeCol * (effectiveCellSize + gap) + effectiveCellSize / 2, canvasH)}
-                  color={t.fg}
+                  x1={activeCol * (effectiveCellSize + gap) + effectiveCellSize / 2}
+                  y1={0}
+                  x2={activeCol * (effectiveCellSize + gap) + effectiveCellSize / 2}
+                  y2={svgH}
+                  stroke={t.fg}
                   strokeWidth={1.2}
                 />
                 <Line
-                  p1={vec(0, activeRow * (effectiveCellSize + gap) + effectiveCellSize / 2)}
-                  p2={vec(canvasW, activeRow * (effectiveCellSize + gap) + effectiveCellSize / 2)}
-                  color={t.fg}
+                  x1={0}
+                  y1={activeRow * (effectiveCellSize + gap) + effectiveCellSize / 2}
+                  x2={svgW}
+                  y2={activeRow * (effectiveCellSize + gap) + effectiveCellSize / 2}
+                  stroke={t.fg}
                   strokeWidth={1.2}
                 />
               </>
             ) : null}
-          </Canvas>
+          </Svg>
         </View>
       </GestureDetector>
 
@@ -397,8 +395,8 @@ export function SkiaMasteryMatrix({
       >
         <Text style={[TYPE.label, { color: activeItem ? t.fg : t.inkMuted }]}>
           {activeItem
-            ? `#${(activeIdx ?? 0) + 1} · ${activeItem.label} · ${activeItem.state.toUpperCase()}`
-            : 'DRAG ACROSS GRID TO INSPECT ANY TOPIC'}
+            ? `#${(activeIdx ?? 0) + 1} · ${activeItem.label} · ${activeItem.state}`
+            : 'Drag across grid to inspect any topic'}
         </Text>
       </View>
     </View>
@@ -407,19 +405,20 @@ export function SkiaMasteryMatrix({
 
 const styles = StyleSheet.create({
   frameRoot: {
-    borderWidth: 2,
-    borderRadius: 0,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
     position: 'relative',
+    overflow: 'hidden',
   },
   tickH: {
     position: 'absolute',
-    width: 8,
+    width: 6,
     height: 1.5,
   },
   tickV: {
     position: 'absolute',
     width: 1.5,
-    height: 8,
+    height: 6,
   },
   digitsRow: {
     flexDirection: 'row',

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { getCurrentCalendarDate } from '../../core/time/studyDate';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS, TYPE } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 const DAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
@@ -24,7 +24,7 @@ export function formatFriendlyDate(iso: string): string {
 }
 
 /**
- * Simple, calm in-app month calendar picker (zero typed YYYY-MM-DD input).
+ * Calm warm-stationery month calendar picker (48dp touch cells, zero typed YYYY-MM-DD).
  */
 export function SimpleCalendarPicker({
   selectedDate,
@@ -42,9 +42,7 @@ export function SimpleCalendarPicker({
   const t = useTokens();
   const resolvedToday = todayIso ?? getCurrentCalendarDate();
   const activeAccent = accentColor ?? t.actionFill;
-  const initial = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
-    ? selectedDate
-    : minDate;
+  const initial = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ? selectedDate : minDate;
   const [iy, im] = initial.split('-').map(Number);
   const [viewYear, setViewYear] = useState(iy);
   const [viewMonth, setViewMonth] = useState(im - 1);
@@ -65,11 +63,11 @@ export function SimpleCalendarPicker({
 
   const cells = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1, 12, 0, 0);
-    const mondayOffset = (first.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
+    const mondayOffset = (first.getDay() + 6) % 7;
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     const out: Array<{ iso: string | null; day: number }> = [];
-    for (let i = 0; i < mondayOffset; i++) out.push({ iso: null, day: 0 });
-    for (let d = 1; d <= daysInMonth; d++) {
+    for (let i = 0; i < mondayOffset; i += 1) out.push({ iso: null, day: 0 });
+    for (let d = 1; d <= daysInMonth; d += 1) {
       out.push({ iso: toIso(viewYear, viewMonth, d), day: d });
     }
     return out;
@@ -84,30 +82,30 @@ export function SimpleCalendarPicker({
   };
 
   return (
-    <View style={[styles.root, { borderColor: t.fg, backgroundColor: t.plane }]}>
-      <View style={[styles.navRow, { borderBottomColor: t.fg }]}>
+    <View style={[styles.root, { borderColor: t.hairline, backgroundColor: t.plane }]}>
+      <View style={[styles.navRow, { borderBottomColor: t.hairline }]}>
         <Pressable
           onPress={() => shiftMonth(-1)}
           disabled={!canGoPrev}
           accessibilityLabel="Previous month"
           style={[styles.navBtn, { opacity: canGoPrev ? 1 : 0.3 }]}
         >
-          <ChevronLeft size={20} strokeWidth={2.2} color={t.fg} />
+          <ChevronLeft size={20} strokeWidth={2} color={t.fg} />
         </Pressable>
-        <Text style={[styles.monthText, { color: t.fg }]}>{monthLabel.toUpperCase()}</Text>
+        <Text style={[styles.monthText, { color: t.fg }]}>{monthLabel}</Text>
         <Pressable
           onPress={() => shiftMonth(1)}
           accessibilityLabel="Next month"
           style={styles.navBtn}
         >
-          <ChevronRight size={20} strokeWidth={2.2} color={t.fg} />
+          <ChevronRight size={20} strokeWidth={2} color={t.fg} />
         </Pressable>
       </View>
 
       <View style={styles.weekRow}>
         {DAY_HEADERS.map((h, i) => (
-          <View key={i} style={styles.cell}>
-            <Text style={[TYPE.label, { color: t.inkMuted, fontSize: 11 }]}>{h}</Text>
+          <View key={i} style={styles.headCell}>
+            <Text style={[styles.headLabel, { color: t.inkMuted }]}>{h}</Text>
           </View>
         ))}
       </View>
@@ -115,7 +113,7 @@ export function SimpleCalendarPicker({
       <View style={styles.grid}>
         {cells.map((c, idx) => {
           if (!c.iso) {
-            return <View key={`e_${idx}`} style={styles.cell} />;
+            return <View key={`e_${idx}`} style={styles.cellWrap} />;
           }
           const isSelected = c.iso === selectedDate;
           const isToday = c.iso === resolvedToday;
@@ -131,29 +129,33 @@ export function SimpleCalendarPicker({
               accessibilityRole="button"
               accessibilityLabel={`${formatFriendlyDate(c.iso)}${isToday ? ', today' : ''}`}
               accessibilityState={{ selected: isSelected, disabled: isDisabled }}
-              style={[
-                styles.cell,
-                isSelected
-                  ? { backgroundColor: activeAccent }
-                  : isToday
-                    ? { borderWidth: 1.5, borderColor: t.fg }
-                    : null,
-              ]}
+              style={styles.cellWrap}
             >
-              <Text
+              <View
                 style={[
-                  styles.dayNum,
-                  {
-                    color: isSelected
-                      ? t.onFill
-                      : isDisabled
-                        ? t.hairline
-                        : t.fg,
-                  },
+                  styles.dayPill,
+                  isSelected
+                    ? { backgroundColor: activeAccent }
+                    : isToday
+                      ? { borderWidth: 1.5, borderColor: activeAccent }
+                      : null,
                 ]}
               >
-                {c.day}
-              </Text>
+                <Text
+                  style={[
+                    styles.dayNum,
+                    {
+                      color: isSelected
+                        ? t.onFill
+                        : isDisabled
+                          ? t.hairline
+                          : t.fg,
+                    },
+                  ]}
+                >
+                  {c.day}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
@@ -164,8 +166,8 @@ export function SimpleCalendarPicker({
 
 const styles = StyleSheet.create({
   root: {
-    borderWidth: 1.5,
-    borderRadius: RADIUS.none,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
     overflow: 'hidden',
     marginTop: 6,
   },
@@ -173,7 +175,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 1,
   },
   navBtn: {
     width: GRID.touchMin,
@@ -182,28 +184,44 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   monthText: {
-    fontFamily: FONTS.condensed,
-    fontSize: 18,
-    letterSpacing: 1.0,
+    fontFamily: FONTS.semibold,
+    fontSize: 15,
   },
   weekRow: {
     flexDirection: 'row',
-    paddingTop: 4,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  headCell: {
+    width: '14.2857%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  headLabel: {
+    fontFamily: FONTS.medium,
+    fontSize: 11,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
-  cell: {
+  cellWrap: {
     width: '14.2857%',
-    minHeight: 48,
-    height: 48,
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayPill: {
+    width: 36,
+    height: 36,
+    borderRadius: RADIUS.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dayNum: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.medium,
     fontSize: 14,
     fontVariant: ['tabular-nums'],
   },

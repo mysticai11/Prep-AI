@@ -544,7 +544,6 @@ export function Toast({ message, actionLabel, onAction, onDismiss, isHer = false
           bottom: Math.max(insets.bottom, 12) + 74,
           backgroundColor: t.fg,
           borderColor: t.fg,
-          borderLeftColor: accent,
         },
       ]}
     >
@@ -558,8 +557,8 @@ export function Toast({ message, actionLabel, onAction, onDismiss, isHer = false
           style={[styles.toastAction, { backgroundColor: accent }]}
           hitSlop={8}
         >
-          <Text style={[TYPE.label, { color: t.onFill, fontFamily: FONTS.condensed, fontSize: 15, letterSpacing: 1.0 }]}>
-            {actionLabel.toUpperCase()}
+          <Text style={[styles.toastActionText, { color: t.onFill }]}>
+            {actionLabel}
           </Text>
         </Pressable>
       ) : null}
@@ -809,19 +808,18 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: GRID.outerMargin,
     right: GRID.outerMargin,
-    borderWidth: 1.5,
-    borderLeftWidth: 4,
-    borderRadius: RADIUS.none,
-    paddingLeft: 14,
-    paddingRight: 10,
-    paddingVertical: 10,
+    borderWidth: 1,
+    borderRadius: RADIUS.card,
+    paddingLeft: 16,
+    paddingRight: 8,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
   toastText: {
-    fontFamily: FONTS.semibold,
+    fontFamily: FONTS.medium,
     fontSize: 14,
     lineHeight: 19,
   },
@@ -830,7 +828,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: RADIUS.none,
+    borderRadius: RADIUS.control,
+  },
+  toastActionText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
+    lineHeight: 18,
   },
   progressSegs: {
     flexDirection: 'row',

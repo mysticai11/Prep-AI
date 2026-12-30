@@ -1,23 +1,28 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Canvas, Path } from '@shopify/react-native-skia';
-import { useReducedMotion } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { triggerHaptic } from '../../core/native/haptics';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { MOTION } from '../../theme/tokens';
 
 /**
- * GPU-accelerated Skia hand-drawn manga ink circle + tapered brush check mark.
- * Wrapped in React.memo + memoized SVG paths so toggling one row never re-renders siblings.
- * Animates on twos (3 crisp frames x 83ms) using strictly Kuon Cobalt / Rose / Deep Ink tokens.
- * Touch target is strictly 52x52dp (>= 48dp minimum).
+ * 60/120fps pure-SVG hand-drawn ink check circle (ZERO Skia GPU canvases per row!).
+ * Animates a crisp Reanimated micro-pop on toggle so even 100+ syllabus items feel instantaneous.
+ * Touch target is strictly 48x48dp (or 52x52dp via hitSlop).
  */
 export const MangaHandTick = React.memo(function MangaHandTick({
   checked,
   partial = false,
   tone = 'action',
-  size = 34,
+  size = 26,
   accessibilityLabel,
   onPress,
 }: {
@@ -34,60 +39,54 @@ export const MangaHandTick = React.memo(function MangaHandTick({
   const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
   const reduced = Boolean(sysReduced || reducedPref || !sakugaEnabled);
 
-  const [strokeStep, setStrokeStep] = useState<0 | 1 | 2>(checked ? 2 : 0);
+  const scale = useSharedValue(1);
   const prevCheckedRef = useRef(checked);
 
   useEffect(() => {
     if (prevCheckedRef.current === checked) return;
     prevCheckedRef.current = checked;
-    if (!checked) {
-      setStrokeStep(0);
-      return;
-    }
     if (reduced) {
-      setStrokeStep(2);
+      scale.value = 1;
       return;
     }
-    setStrokeStep(0);
-    const t1 = setTimeout(() => setStrokeStep(1), Math.round(MOTION.twosMs * 0.7));
-    const t2 = setTimeout(() => setStrokeStep(2), Math.round(MOTION.twosMs * 1.5));
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [checked, reduced]);
+    if (checked) {
+      scale.value = withSequence(
+        withTiming(0.84, { duration: 55 }),
+        withSpring(1, { damping: 14, stiffness: 360, mass: 0.55 }),
+      );
+    } else {
+      scale.value = withSequence(
+        withTiming(0.92, { duration: 45 }),
+        withSpring(1, { damping: 18, stiffness: 320, mass: 0.5 }),
+      );
+    }
+  }, [checked, reduced, scale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const accentFill = tone === 'now' ? t.nowFill : t.actionFill;
   const accentText = tone === 'now' ? t.nowText : t.actionText;
   const isPartial = partial && !checked;
   const ringColor = checked ? accentFill : isPartial ? accentText : t.controlOutline;
-  const canvasSize = size + 6;
+  const svgSize = size + 6;
 
-  const { circlePath, checkStep1Path, checkStep2Path, partialSlashPath } = useMemo(() => {
-    const cx = canvasSize / 2;
-    const cy = canvasSize / 2;
-    const r = size / 2 - 2.5;
-    const circle = `M ${(cx - r * 0.92).toFixed(1)} ${(cy + r * 0.08).toFixed(1)} C ${(cx - r * 1.04).toFixed(1)} ${(cy - r * 0.78).toFixed(1)}, ${(cx - r * 0.25).toFixed(1)} ${(cy - r * 1.04).toFixed(1)}, ${(cx + r * 0.24).toFixed(1)} ${(cy - r * 0.95).toFixed(1)} C ${(cx + r * 0.88).toFixed(1)} ${(cy - r * 0.82).toFixed(1)}, ${(cx + r * 1.05).toFixed(1)} ${(cy - r * 0.08).toFixed(1)}, ${(cx + r * 0.94).toFixed(1)} ${(cy + r * 0.32).toFixed(1)} C ${(cx + r * 0.80).toFixed(1)} ${(cy + r * 0.96).toFixed(1)}, ${(cx + r * 0.02).toFixed(1)} ${(cy + r * 1.04).toFixed(1)}, ${(cx - r * 0.36).toFixed(1)} ${(cy + r * 0.93).toFixed(1)} C ${(cx - r * 0.86).toFixed(1)} ${(cy + r * 0.76).toFixed(1)}, ${(cx - r * 0.90).toFixed(1)} ${(cy + r * 0.35).toFixed(1)}, ${(cx - r * 0.92).toFixed(1)} ${(cy + r * 0.08).toFixed(1)} Z`;
+  const { circlePath, checkPath, partialSlashPath } = useMemo(() => {
+    const cx = svgSize / 2;
+    const cy = svgSize / 2;
+    const r = size / 2 - 2;
+    const circle = `M ${(cx - r * 0.94).toFixed(1)} ${(cy + r * 0.06).toFixed(1)} C ${(cx - r * 1.02).toFixed(1)} ${(cy - r * 0.76).toFixed(1)}, ${(cx - r * 0.24).toFixed(1)} ${(cy - r * 1.02).toFixed(1)}, ${(cx + r * 0.22).toFixed(1)} ${(cy - r * 0.95).toFixed(1)} C ${(cx + r * 0.86).toFixed(1)} ${(cy - r * 0.82).toFixed(1)}, ${(cx + r * 1.03).toFixed(1)} ${(cy - r * 0.06).toFixed(1)}, ${(cx + r * 0.93).toFixed(1)} ${(cy + r * 0.30).toFixed(1)} C ${(cx + r * 0.79).toFixed(1)} ${(cy + r * 0.95).toFixed(1)}, ${(cx + r * 0.02).toFixed(1)} ${(cy + r * 1.02).toFixed(1)}, ${(cx - r * 0.35).toFixed(1)} ${(cy + r * 0.92).toFixed(1)} C ${(cx - r * 0.85).toFixed(1)} ${(cy + r * 0.75).toFixed(1)}, ${(cx - r * 0.91).toFixed(1)} ${(cy + r * 0.33).toFixed(1)}, ${(cx - r * 0.94).toFixed(1)} ${(cy + r * 0.06).toFixed(1)} Z`;
 
-    const sx = (cx - r * 0.44).toFixed(1);
-    const sy = (cy + r * 0.04).toFixed(1);
-    const mx = (cx - r * 0.12).toFixed(1);
-    const my = (cy + r * 0.42).toFixed(1);
-    const ex = (cx + r * 0.62).toFixed(1);
-    const ey = (cy - r * 0.46).toFixed(1);
-    const c1 = `M ${sx} ${sy} Q ${(cx - r * 0.28).toFixed(1)} ${(cy + r * 0.28).toFixed(1)} ${mx} ${my}`;
-    const c2 = `${c1} Q ${(cx + r * 0.22).toFixed(1)} ${(cy - r * 0.04).toFixed(1)} ${ex} ${ey}`;
-    const ps = `M ${(cx - r * 0.48).toFixed(1)} ${(cy + r * 0.46).toFixed(1)} L ${(cx + r * 0.48).toFixed(1)} ${(cy - r * 0.46).toFixed(1)}`;
-    return { circlePath: circle, checkStep1Path: c1, checkStep2Path: c2, partialSlashPath: ps };
-  }, [canvasSize, size]);
-
-  const showCheck = checked && strokeStep >= 1;
-  const checkPath = strokeStep === 1 ? checkStep1Path : checkStep2Path;
+    const check = `M ${(cx - r * 0.42).toFixed(1)} ${(cy + r * 0.04).toFixed(1)} L ${(cx - r * 0.12).toFixed(1)} ${(cy + r * 0.38).toFixed(1)} L ${(cx + r * 0.52).toFixed(1)} ${(cy - r * 0.38).toFixed(1)}`;
+    const ps = `M ${(cx - r * 0.44).toFixed(1)} ${(cy + r * 0.42).toFixed(1)} L ${(cx + r * 0.44).toFixed(1)} ${(cy - r * 0.42).toFixed(1)}`;
+    return { circlePath: circle, checkPath: check, partialSlashPath: ps };
+  }, [svgSize, size]);
 
   return (
     <Pressable
       onPress={() => {
-        triggerHaptic(checked  ? 'light' : 'medium');
+        triggerHaptic(checked ? 'light' : 'medium');
         onPress();
       }}
       accessibilityRole="checkbox"
@@ -96,45 +95,49 @@ export const MangaHandTick = React.memo(function MangaHandTick({
       hitSlop={6}
       style={({ pressed }) => [styles.hit, { opacity: pressed ? 0.78 : 1 }]}
     >
-      <View style={{ width: canvasSize, height: canvasSize, alignItems: 'center', justifyContent: 'center' }}>
-        <Canvas style={{ width: canvasSize, height: canvasSize }}>
-          {checked ? <Path path={circlePath} color={accentFill} /> : null}
-          {isPartial ? <Path path={circlePath} color={t.accentSoft} /> : null}
+      <Animated.View style={[styles.center, { width: svgSize, height: svgSize }, animStyle]}>
+        <Svg width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`}>
+          {checked ? <Path d={circlePath} fill={accentFill} /> : null}
+          {isPartial ? <Path d={circlePath} fill={t.accentSoft} /> : null}
           <Path
-            path={circlePath}
-            color={ringColor}
-            style="stroke"
-            strokeWidth={checked ? 2.4 : isPartial ? 2.2 : 2.0}
+            d={circlePath}
+            fill="none"
+            stroke={ringColor}
+            strokeWidth={checked ? 1.8 : isPartial ? 1.9 : 1.7}
           />
           {isPartial ? (
             <Path
-              path={partialSlashPath}
-              color={accentText}
-              style="stroke"
-              strokeWidth={3.0}
-              strokeCap="round"
+              d={partialSlashPath}
+              fill="none"
+              stroke={accentText}
+              strokeWidth={2.4}
+              strokeLinecap="round"
             />
           ) : null}
-          {showCheck ? (
+          {checked ? (
             <Path
-              path={checkPath}
-              color={t.onFill}
-              style="stroke"
-              strokeWidth={3.4}
-              strokeCap="round"
-              strokeJoin="round"
+              d={checkPath}
+              fill="none"
+              stroke={t.onFill}
+              strokeWidth={2.6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
           ) : null}
-        </Canvas>
-      </View>
+        </Svg>
+      </Animated.View>
     </Pressable>
   );
 });
 
 const styles = StyleSheet.create({
   hit: {
-    width: 52,
-    height: 52,
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  center: {
     alignItems: 'center',
     justifyContent: 'center',
   },
