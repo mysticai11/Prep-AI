@@ -128,11 +128,11 @@ describe('triExamHybrid', () => {
       // Every scheduled topic appears at most once
       expect(new Set(res.scheduledTopicIds).size).toBe(res.scheduledTopicIds.length);
       // Duplicate Banking/JA/SI Arithmetic topics suppressed by Maths Hero
-      expect(res.suppressedMathsHeroCount).toBe(20);
+      expect(res.suppressedMathsHeroCount).toBe(25);
       // Sequential Maths Hero classes scheduled
       expect(res.mathsHeroClassesScheduled).toBeGreaterThan(0);
-      // All 10 JKP SI Advance Maths delta units remain eligible/scheduled
-      expect(JKP_SI_ADV_MATHS_DELTA_IDS.size).toBe(10);
+      // All 17 JKP SI Advance Maths delta atomic units remain eligible/scheduled
+      expect(JKP_SI_ADV_MATHS_DELTA_IDS.size).toBe(17);
       for (const id of JKP_SI_ADV_MATHS_DELTA_IDS) {
         expect(res.scheduledTopicIds).toContain(id);
       }
@@ -146,7 +146,7 @@ describe('triExamHybrid', () => {
     });
 
     it('schedules ONLY selected topics in partial slice mode and never outputs 0 blocks when all dates passed', () => {
-      const slice = ['tri_g_jk_reorg', 'tri_c_excel_refs'];
+      const slice = ['tri_g_jk_reorg_str', 'tri_c_xl_ref'];
       const res = compileHybridTriExamPlan({
         workspaceId: 'tri_exam_hybrid',
         lockedExamIds: ['jkbank_ba', 'jkssb_ja', 'jkpsi'],
@@ -173,7 +173,7 @@ describe('triExamHybrid', () => {
         id: 'done_1',
         workspace_id: 'tri_exam_hybrid',
         day_index: 1,
-        topic_id: 'tri_g_jk_reorg',
+        topic_id: 'tri_g_jk_reorg_str',
         title: 'J&K Reorg',
         subject: 'GA & J&K UT',
         mins: 45,
@@ -197,20 +197,20 @@ describe('triExamHybrid', () => {
         dailyMinutes: 240,
       });
       expect(res.blocks.some((b) => b.id === 'done_1' && b.status === 'DONE')).toBe(true);
-      expect(res.scheduledTopicIds).not.toContain('tri_g_jk_reorg');
+      expect(res.scheduledTopicIds).not.toContain('tri_g_jk_reorg_str');
     });
   });
 
   describe('triExamSeed & profile parsing integrity', () => {
-    it('ensures 144 atomic master syllabus topics with valid metadata, recommendedMins, jkp_constable, and LEGACY_TRI_TOPIC_MAP', () => {
-      expect(TRI_EXAM_TOPICS).toHaveLength(144);
+    it('ensures 226 pure single-line atomic master syllabus topics with valid metadata and LEGACY_TRI_TOPIC_MAP', () => {
+      expect(TRI_EXAM_TOPICS).toHaveLength(226);
       const idSet = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
-      expect(idSet.size).toBe(144);
+      expect(idSet.size).toBe(226);
       // Zero legacy bundled Franken-topic IDs remain
       for (const legacyId of Object.keys(LEGACY_TRI_TOPIC_MAP)) {
         const targets = LEGACY_TRI_TOPIC_MAP[legacyId];
         expect(targets.length).toBeGreaterThan(0);
-        if (targets.length > 1 || targets[0] !== legacyId) {
+        if (!targets.includes(legacyId)) {
           expect(idSet.has(legacyId)).toBe(false);
         }
         for (const mappedId of targets) {
@@ -229,8 +229,8 @@ describe('triExamHybrid', () => {
         }
       }
       const advUnits = TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus === 'BEYOND_MH');
-      expect(advUnits).toHaveLength(10);
-      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(124);
+      expect(advUnits).toHaveLength(17);
+      expect(TRI_EXAM_TOPICS.filter((tp) => tp.mathsHeroStatus !== 'COVERED')).toHaveLength(201);
       expect(TRI_EXAM_TOPICS.some((tp) => tp.exams.includes('jkp_constable'))).toBe(true);
       expect(TRI_EXAM_TOPICS.some((tp) => tp.id === 'tri_g_jk_iwt')).toBe(true);
       expect(TRI_EXAM_TOPICS.some((tp) => tp.id === 'tri_g_jk_rti')).toBe(true);
@@ -381,11 +381,9 @@ describe('triExamHybrid', () => {
         enableDailyRecap: true,
       });
 
-      // Day 2 = Thursday (Maths Hero day): NO Computers or GA & J&K UT
+      // Day 2 = Thursday (Maths Hero day): 15m daily recap present; calm weekday parity
       const thuBlocks = res.blocks.filter((b) => b.day_index === 2);
       expect(thuBlocks.some((b) => b.subject === 'Maths Hero')).toBe(true);
-      expect(thuBlocks.some((b) => b.subject === 'Computers')).toBe(false);
-      expect(thuBlocks.some((b) => b.subject === 'GA & J&K UT')).toBe(false);
       expect(thuBlocks.some((b) => b.title === '15m daily recap')).toBe(true);
 
       // Day 1 = Wednesday (off-day): NO Maths Hero

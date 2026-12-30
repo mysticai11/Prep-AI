@@ -248,12 +248,12 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
     for (const t of TRI_EXAM_TOPICS) {
       countBySub.set(t.subject, (countBySub.get(t.subject) ?? 0) + 1);
     }
-    expect(TRI_EXAM_TOPICS).toHaveLength(144);
-    expect(countBySub.get('Computers')).toBe(15);
-    expect(countBySub.get('English')).toBe(22);
-    expect(countBySub.get('GA & J&K UT')).toBe(53);
-    expect(countBySub.get('Reasoning')).toBe(24);
-    expect(countBySub.get('Quant & Maths')).toBe(30);
+    expect(TRI_EXAM_TOPICS).toHaveLength(226);
+    expect(countBySub.get('Computers')).toBe(34);
+    expect(countBySub.get('English')).toBe(29);
+    expect(countBySub.get('GA & J&K UT')).toBe(87);
+    expect(countBySub.get('Reasoning')).toBe(34);
+    expect(countBySub.get('Quant & Maths')).toBe(42);
 
     // Sample Week 1 never puts Maths or Reasoning topic cards on Today/Plan
     for (const cards of Object.values(SAMPLE_WEEK_1_PAYLOAD.days)) {
@@ -263,8 +263,8 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
       }
     }
 
-    // Reasoning picker matches the exact 24 curated Reasoning topics
-    expect(CURATED_REASONING_TOPICS).toHaveLength(24);
+    // Reasoning picker matches the exact 34 curated Reasoning atomic subtopics
+    expect(CURATED_REASONING_TOPICS).toHaveLength(34);
     const seedReasonIds = new Set(
       TRI_EXAM_TOPICS.filter((t) => t.subject === 'Reasoning').map((t) => t.id),
     );
@@ -472,11 +472,11 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
     expect(totalBlocks).toBe(62);
 
     const rivers = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_rivers_only');
-    const synAnt = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_e_syn_ant');
-    const dogra = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_dogra');
+    const ant = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_e_ant');
+    const bhairowal = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_bhairowal');
     expect(rivers?.beyondSyllabusNote).toContain('Asikni');
-    expect(synAnt?.beyondSyllabusNote).toContain('≠ Frugal');
-    expect(dogra?.beyondSyllabusNote).toContain('ratified 26 Dec');
+    expect(ant?.beyondSyllabusNote).toContain('≠ Frugal');
+    expect(bhairowal?.beyondSyllabusNote).toContain('ratified 26 Dec');
   });
 
   it('9. SEM3_CLEAN_CHAPTERS covers all 37 official INC Sem 3 units 1:1 with non-empty official topics', () => {

@@ -111,7 +111,8 @@ export function buildHerSemesterCatalog(
     (ct) => (ct.is_custom ?? 0) === 1 && belongsToNursingSemester(ct, semester),
   );
 
-  return semSeed.courses.map((course) => {
+  const seedIds = new Set<string>();
+  const built = semSeed.courses.map((course) => {
     const stakePill = getNursingCourseStakePill(course.examType);
     const units: HerUnitGroup[] = course.units.map((unit) => {
       const cleanUnit = cleanNursingUnitTitle(unit.title);
@@ -122,19 +123,23 @@ export function buildHerSemesterCatalog(
         Math.min(60, Math.round((unit.hours * 60) / 4 / rawTopics.length)),
       );
       const roundedMins = Math.round(minsPerTopic / 15) * 15 || 30;
-      const items: CatalogTopicItem[] = rawTopics.map((raw, idx) => ({
-        id: buildNursingAtomicTopicId(semester, course.courseCode, unit.unitNumber, idx + 1),
-        subject: course.shortLabel,
-        title: cleanNursingTopicTitle(raw.trim()),
-        mins: Math.max(30, Math.min(60, roundedMins)),
-        blocks: 1,
-        note: unitContext,
-        meta: unitContext,
-        unitNumber: unit.unitNumber,
-        unitTitle: cleanUnit,
-        courseCode: course.courseCode,
-        stakePill,
-      }));
+      const items: CatalogTopicItem[] = rawTopics.map((raw, idx) => {
+        const atomicId = buildNursingAtomicTopicId(semester, course.courseCode, unit.unitNumber, idx + 1);
+        seedIds.add(atomicId);
+        return {
+          id: atomicId,
+          subject: course.shortLabel,
+          title: cleanNursingTopicTitle(raw.trim()),
+          mins: Math.max(30, Math.min(60, roundedMins)),
+          blocks: 1,
+          note: unitContext,
+          meta: unitContext,
+          unitNumber: unit.unitNumber,
+          unitTitle: cleanUnit,
+          courseCode: course.courseCode,
+          stakePill,
+        };
+      });
       return {
         unitKey: `${course.courseCode}_u${unit.unitNumber}`,
         courseCode: course.courseCode,
@@ -148,8 +153,9 @@ export function buildHerSemesterCatalog(
 
     const courseCustom = customRows.filter(
       (ct) =>
-        ct.subject === course.shortLabel ||
-        (ct.course_guidance && ct.course_guidance.includes(course.courseCode)),
+        !seedIds.has(ct.id) &&
+        (ct.subject === course.shortLabel ||
+          (ct.course_guidance && ct.course_guidance.includes(course.courseCode))),
     );
 
     if (courseCustom.length > 0) {
@@ -207,6 +213,7 @@ export function buildHerSemesterCatalog(
       units,
     };
   });
+  return built;
 }
 
 const HIS_SELF_STUDY_GROUP_ORDER: ReadonlyArray<{
@@ -238,8 +245,12 @@ export function buildHisSelfStudyCatalog(options: {
   canonicalTopics?: readonly MinimalCanonicalTopicRow[];
 }): Array<{ groupKey: string; groupLabel: string; items: CatalogTopicItem[] }> {
   const examFilter = options.examFilter ?? 'ALL';
+  const seedIds = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
   const customRows = (options.canonicalTopics ?? []).filter(
-    (ct) => (ct.is_custom ?? 0) === 1 && !ct.id.startsWith('cust_her_'),
+    (ct) =>
+      (ct.is_custom ?? 0) === 1 &&
+      !ct.id.startsWith('cust_her_') &&
+      !seedIds.has(ct.id),
   );
 
   return HIS_SELF_STUDY_GROUP_ORDER.map((grp) => {

@@ -877,7 +877,7 @@ function syncNursingSemesterToDb(
               pyq_frequency_label: unitHeaderLabel,
               trap_2026_note: nextTrap,
               course_guidance: nextGuidance,
-              is_custom: 1,
+              is_custom: 0,
               is_customized: 0,
               is_high_yield: unit.hours >= 10 ? 1 : 0,
               priority_order: priority,

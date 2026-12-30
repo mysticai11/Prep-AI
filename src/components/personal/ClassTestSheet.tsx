@@ -274,9 +274,10 @@ export function ClassTestSheet({
 
   const handleStartFocus = () => {
     if (!activeMilestone || !viewData) return;
-    const leftIds = viewData.items.filter((it) => !it.done).map((it) => it.id);
-    if (leftIds.length === 0) return;
-    const atomicIds = expandCleanOrAtomicIdsToAtomic(leftIds);
+    const rawLeft = viewData.items.filter((it) => !it.done).map((it) => it.id);
+    const targetIds = rawLeft.length > 0 ? rawLeft : viewData.items.map((it) => it.id);
+    if (targetIds.length === 0) return;
+    const atomicIds = expandCleanOrAtomicIdsToAtomic(targetIds);
     const topicById = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
     const items = atomicIds.map((id) => {
       const ct = topicById.get(id);

@@ -99,8 +99,8 @@ describe('Living subtopics, exam targeting, custom topics & zero-server live syn
     const coItems = buildHisSelfStudyCatalog({ examFilter: 'jkp_constable' }).flatMap((g) => g.items);
 
     const siAdvCount = (list: typeof allItems) => list.filter((it) => it.isSiAdv).length;
-    expect(siAdvCount(allItems)).toBe(10);
-    expect(siAdvCount(siItems)).toBe(10);
+    expect(siAdvCount(allItems)).toBe(17);
+    expect(siAdvCount(siItems)).toBe(17);
     expect(siAdvCount(baItems)).toBe(0);
     expect(siAdvCount(jaItems)).toBe(0);
     expect(siAdvCount(coItems)).toBe(0);
@@ -161,6 +161,27 @@ describe('Living subtopics, exam targeting, custom topics & zero-server live syn
       .flatMap((g) => g.items.map((i) => i.id));
     expect(baIds).toContain('cust_his_xyz');
     expect(siIds).not.toContain('cust_his_xyz');
+  });
+
+  it('never duplicates seeded Nursing atomic topics even if legacy rows carry is_custom: 1', () => {
+    const baseHer = buildHerSemesterCatalog(3, []);
+    const allBaseIds = baseHer.flatMap((c) => c.units.flatMap((u) => u.items.map((it) => it.id)));
+    const firstItem = baseHer[0].units[0].items[0];
+    const poisonedLegacyRow = {
+      id: firstItem.id,
+      title: firstItem.title,
+      subject: firstItem.subject,
+      est_hours: 0.5,
+      mastery_status: 'TODO',
+      pyq_frequency_label: firstItem.meta,
+      trap_2026_note: null,
+      course_guidance: baseHer[0].paperLabel,
+      is_custom: 1,
+    };
+    const afterPoison = buildHerSemesterCatalog(3, [poisonedLegacyRow]);
+    const allAfterIds = afterPoison.flatMap((c) => c.units.flatMap((u) => u.items.map((it) => it.id)));
+    expect(allAfterIds).toHaveLength(allBaseIds.length);
+    expect(new Set(allAfterIds).size).toBe(allBaseIds.length);
   });
 
   it('validates live sync packs, rejects hostile/http URLs, and merges syllabus additively without overwriting SOLID or customized rows', () => {

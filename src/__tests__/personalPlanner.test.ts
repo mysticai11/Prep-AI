@@ -112,7 +112,7 @@ describe('buildPersonalSchedule — His Mode', () => {
   });
 
   it('uses activeBatchTopicIds strictly and reports batchComplete when all batch topics are done', () => {
-    const batch = ['tri_e_art_pro_mod', 'tri_c_net_l2'];
+    const batch = ['tri_e_articles', 'tri_c_net_dev'];
     const activeRes = buildPersonalSchedule({
       role: 'his_competitive',
       todayIso: '2026-12-28', // Monday
