@@ -31,7 +31,8 @@ import {
   SimpleCalendarPicker,
   formatFriendlyDate,
 } from '../primitives/SimpleCalendarPicker';
-import { findIncAtomicSeedById, isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
+import { buildClassTestWeeklyDays } from '../../core/weekly/classTestWeeklyEngine';
+import { expandCleanOrAtomicIdsToAtomic, findIncAtomicSeedById, isCleanOrAtomicTopicDone } from '../../seeds/nursing/nursingIdBridge';
 import { parseWorkspaceProfile } from '../../core/onboarding/onboardingGuard';
 import type { StudyDate } from '../../types/schema';
 import { showKuonAlert } from '../../stores/useDialogStore';
@@ -57,6 +58,9 @@ export function ClassTestSheet({
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
+  const cardsByDate = useWeeklyStore((s) => s.cardsByDate);
+  const replaceWorkspaceCardsAfterResume = useWeeklyStore((s) => s.replaceWorkspaceCardsAfterResume);
+  const setActiveClassTestMode = useExamStore((s) => s.setActiveClassTestMode);
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -536,26 +540,83 @@ export function ClassTestSheet({
                 })}
               </View>
 
+              {activeMilestone.status === 'ACTIVE' && viewData.items.some((it) => !it.done) ? (
+                <Pressable
+                  onPress={() => {
+                    const leftIds = viewData.items.filter((it) => !it.done).map((it) => it.id);
+                    const atomicIds = expandCleanOrAtomicIdsToAtomic(leftIds);
+                    const topicById = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
+                    const items = atomicIds.map((id) => {
+                      const ct = topicById.get(id);
+                      return {
+                        id,
+                        title: ct?.title ?? id,
+                        subject: ct?.subject ?? 'Class Test',
+                        mins: Math.max(25, Math.min(90, Math.round((ct?.est_hours ?? 0.75) * 60))),
+                      };
+                    });
+                    const res = buildClassTestWeeklyDays({
+                      workspaceId: activeWorkspaceId,
+                      milestoneId: activeMilestone.id,
+                      title: activeMilestone.title,
+                      testDateIso: activeMilestone.exam_date,
+                      todayIso,
+                      dailyTasks: 3,
+                      items,
+                      existingCardsByDate: cardsByDate,
+                    });
+                    replaceWorkspaceCardsAfterResume(res.days);
+                    setActiveClassTestMode({
+                      milestoneId: activeMilestone.id,
+                      title: activeMilestone.title,
+                      kind: 'CLASS_TEST',
+                      testDate: activeMilestone.exam_date,
+                      startedAtDate: todayIso,
+                      pausedFromDayIndex: 0,
+                      topicIds: atomicIds,
+                    });
+                    triggerHaptic('success');
+                    showToastWithUndo(
+                      `Focus mode started: ${res.cardCount} tasks across ${res.dayCount} days`,
+                    );
+                    onClose();
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.primaryDoneBtn, { backgroundColor: t.nowFill }]}
+                >
+                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>
+                    Start focus mode
+                  </Text>
+                </Pressable>
+              ) : null}
+
               <View style={styles.actionRow}>
                 <Pressable
                   onPress={startEditExisting}
                   accessibilityRole="button"
                   style={[
                     styles.secondaryActionBtn,
-                    { borderColor: t.fg, backgroundColor: t.plane },
+                    { borderColor: t.hairline, backgroundColor: t.plane },
                   ]}
                 >
-                  <Pencil size={15} color={t.fg} strokeWidth={2} />
-                  <Text style={[styles.secondaryActionText, { color: t.fg }]}>EDIT</Text>
+                  <Pencil size={15} color={t.fg} strokeWidth={1.9} />
+                  <Text style={[styles.secondaryActionText, { color: t.fg }]}>Edit</Text>
                 </Pressable>
                 <Pressable
                   onPress={handleArchiveDone}
                   accessibilityRole="button"
-                  style={[styles.primaryDoneBtn, { backgroundColor: t.nowFill }]}
+                  style={[
+                    styles.primaryDoneBtn,
+                    {
+                      backgroundColor: t.accentSoft,
+                      borderColor: t.nowFill,
+                      borderWidth: 1,
+                    },
+                  ]}
                 >
-                  <Check size={16} color={t.onFill} strokeWidth={2.5} />
-                  <Text style={[styles.saveBtnText, { color: t.onFill }]}>
-                    {activeMilestone.status !== 'ACTIVE' ? 'REOPEN TEST' : 'MARK DONE'}
+                  <Check size={16} color={t.nowText} strokeWidth={2.3} />
+                  <Text style={[styles.saveBtnText, { color: t.nowText }]}>
+                    {activeMilestone.status !== 'ACTIVE' ? 'Reopen test' : 'Mark done'}
                   </Text>
                 </Pressable>
               </View>
@@ -719,41 +780,41 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     minHeight: 58,
-    borderBottomWidth: 2,
+    borderBottomWidth: 1,
     gap: 10,
   },
-  title: { fontFamily: FONTS.condensed, fontSize: 26, letterSpacing: 0.5 },
+  title: { fontFamily: FONTS.bold, fontSize: 21 },
   headerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
-  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  closeBtn: { width: 42, minHeight: 42, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
   summaryCard: {
     padding: 16,
     gap: 2,
   },
-  summaryDays: { fontFamily: FONTS.condensed, fontSize: 32, lineHeight: 34, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
-  summaryMeta: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
+  summaryDays: { fontFamily: FONTS.bold, fontSize: 28, lineHeight: 32, fontVariant: ['tabular-nums'] },
+  summaryMeta: { fontFamily: FONTS.medium, fontSize: 13 },
   inlinePlanBox: {
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderTopWidth: 1.5,
+    borderTopWidth: 1,
     gap: 8,
   },
   planBtnRow: { flexDirection: 'row', gap: 6 },
   planChoiceBtn: {
     flex: 1,
     minHeight: 40,
-    borderRadius: RADIUS.none,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  planChoiceText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5 },
-  label: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
+  planChoiceText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  label: { fontFamily: FONTS.semibold, fontSize: 12 },
   input: {
     minHeight: 48,
-    borderRadius: RADIUS.none,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
     paddingHorizontal: 14,
-    fontFamily: FONTS.medium,
+    fontFamily: FONTS.regular,
     fontSize: 15,
   },
   dateRow: {
@@ -761,50 +822,50 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     minHeight: 48,
-    borderRadius: RADIUS.none,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
     paddingHorizontal: 14,
   },
   dateLabel: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
-  dateValue: { fontFamily: FONTS.bold, fontSize: 13, fontVariant: ['tabular-nums'] },
-  paperCard: { borderRadius: RADIUS.none, borderWidth: 1.5, overflow: 'hidden' },
+  dateValue: { fontFamily: FONTS.semibold, fontSize: 13, fontVariant: ['tabular-nums'] },
+  paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingRight: 12,
     paddingVertical: 6,
     minHeight: 54,
-    gap: 4,
+    gap: 6,
   },
   itemText: { flex: 1, gap: 2, paddingVertical: 6 },
-  itemTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
-  itemMeta: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.4 },
+  itemTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 19 },
+  itemMeta: { fontFamily: FONTS.regular, fontSize: 12 },
   miniPlanBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     minHeight: 38,
     paddingHorizontal: 10,
-    borderRadius: RADIUS.none,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
   },
-  miniPlanText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
+  miniPlanText: { fontFamily: FONTS.semibold, fontSize: 12 },
   actionRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   secondaryActionBtn: {
     flex: 1,
     minHeight: 48,
-    borderRadius: RADIUS.none,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
-  secondaryActionText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
+  secondaryActionText: { fontFamily: FONTS.medium, fontSize: 15 },
   primaryDoneBtn: {
     flex: 1,
     minHeight: 48,
-    borderRadius: RADIUS.none,
+    borderRadius: RADIUS.control,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -812,24 +873,24 @@ const styles = StyleSheet.create({
   },
   deleteBtn: {
     minHeight: 48,
-    borderRadius: RADIUS.none,
-    borderWidth: 1.5,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  deleteText: { fontFamily: FONTS.condensed, fontSize: 17, letterSpacing: 0.8 },
+  deleteText: { fontFamily: FONTS.medium, fontSize: 15 },
   footer: {
     paddingHorizontal: GRID.outerMargin,
     paddingTop: 12,
-    borderTopWidth: 2,
+    borderTopWidth: 1,
   },
   saveBtn: {
     minHeight: 50,
-    borderRadius: RADIUS.none,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveBtnText: { fontFamily: FONTS.condensed, fontSize: 19, letterSpacing: 0.9 },
+  saveBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
 });

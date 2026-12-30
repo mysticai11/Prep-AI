@@ -8,7 +8,7 @@ import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID } from '../../theme/tokens';
+import { FONTS, GRID, RADIUS } from '../../theme/tokens';
 
 /**
  * Quiet checklist modal opened from Today's `Maths Hero` row (`Topics (X/18)`).
@@ -177,18 +177,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: GRID.outerMargin,
     minHeight: 58,
     paddingVertical: 10,
-    borderBottomWidth: 2,
+    borderBottomWidth: 1,
     gap: 8,
   },
-  title: { fontFamily: FONTS.condensed, fontSize: 28, lineHeight: 32, letterSpacing: 0.6 },
-  sub: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
-  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  title: { fontFamily: FONTS.bold, fontSize: 22, lineHeight: 28 },
+  sub: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  closeBtn: { width: 42, minHeight: 42, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
-  segRow: { flexDirection: 'row', borderWidth: 1.5, overflow: 'hidden' },
+  segRow: { flexDirection: 'row', borderWidth: 1, borderRadius: RADIUS.control, overflow: 'hidden' },
   segBtn: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
-  segText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
-  helper: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 18 },
-  listBox: { borderWidth: 1.5, overflow: 'hidden' },
+  segText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  helper: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
+  listBox: { borderWidth: 1, borderRadius: RADIUS.card, overflow: 'hidden' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

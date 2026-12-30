@@ -731,8 +731,19 @@ export function PlanTargetSheet({
               accessibilityRole="button"
               style={[styles.buildBtn, { backgroundColor: accentFill }]}
             >
-              <Text style={[styles.buildBtnText, { color: t.onFill }]}>BUILD PLAN</Text>
+              <Text style={[styles.buildBtnText, { color: t.onFill }]}>Build plan</Text>
             </Pressable>
+            {onOpenImport ? (
+              <Pressable
+                onPress={onOpenImport}
+                accessibilityRole="button"
+                style={styles.importLinkBtn}
+              >
+                <Text style={[styles.importLinkText, { color: accentText }]}>
+                  Import a ready-made week
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -749,19 +760,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 12,
-    borderBottomWidth: 2,
+    borderBottomWidth: 1,
     gap: 8,
   },
-  title: { fontFamily: FONTS.condensed, fontSize: 28, lineHeight: 32, letterSpacing: 0.6 },
-  sub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
-  closeBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  title: { fontFamily: FONTS.bold, fontSize: 22, lineHeight: 28 },
+  sub: { fontFamily: FONTS.regular, fontSize: 13, marginTop: 1 },
+  closeBtn: { width: 42, minHeight: 42, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
   content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
-  secLabel: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.8, marginTop: 4 },
-  segRow: { flexDirection: 'row', borderWidth: 1.5 },
+  secLabel: { fontFamily: FONTS.semibold, fontSize: 12, marginTop: 4 },
+  segRow: { flexDirection: 'row', borderWidth: 1, borderRadius: RADIUS.control, overflow: 'hidden' },
   segBtn: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  segDivider: { borderLeftWidth: 1.5 },
-  segText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.6 },
-  box: { borderWidth: 1, padding: 12, gap: 10 },
+  segDivider: { borderLeftWidth: 1 },
+  segText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  box: { borderWidth: 1, borderRadius: RADIUS.card, padding: 12, gap: 10 },
   inlineBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
   rectBtn: {
     flexDirection: 'row',
@@ -835,19 +846,25 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: GRID.outerMargin,
     paddingVertical: 12,
-    borderTopWidth: 2,
+    borderTopWidth: 1,
     gap: 8,
   },
   summaryText: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    letterSpacing: 0.5,
+    fontFamily: FONTS.medium,
+    fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
   buildBtn: {
     minHeight: 48,
+    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  buildBtnText: { fontFamily: FONTS.condensed, fontSize: 20, letterSpacing: 1 },
+  buildBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  importLinkBtn: {
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  importLinkText: { fontFamily: FONTS.medium, fontSize: 13 },
 });
