@@ -94,6 +94,7 @@ export function SettingsSheet({
   const eraseAllUserData = useExamStore((s) => s.eraseAllUserData);
   const updatePersonalScheduleConfig = useExamStore((s) => s.updatePersonalScheduleConfig);
   const setHerVacationPaused = useExamStore((s) => s.setHerVacationPaused);
+  const setClassesOnlyToday = useExamStore((s) => s.setClassesOnlyToday);
   const switchPersonalUser = useExamStore((s) => s.switchPersonalUser);
   const switchPersonalWorkspace = useExamStore((s) => s.switchPersonalWorkspace);
   const openTypingLog = useModalHostStore((s) => s.openTypingLog);
@@ -631,7 +632,25 @@ export function SettingsSheet({
                     thumbColor={t.onFill}
                   />
                 </View>
-              ) : null}
+              ) : (
+                <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.hairline }]}>
+                  <View style={styles.switchTextCol}>
+                    <Text style={[styles.rowTitle, { color: t.fg }]}>Classes-only Today</Text>
+                    <Text style={[styles.rowSub, { color: t.inkMuted }]}>
+                      Pause other plans on Today; tick chapters directly in Syllabus
+                    </Text>
+                  </View>
+                  <Switch
+                    value={Boolean(profile?.classesOnlyToday)}
+                    onValueChange={(v) => {
+                      triggerHaptic('selection');
+                      setClassesOnlyToday(v);
+                    }}
+                    trackColor={{ false: t.hairline, true: accent }}
+                    thumbColor={t.onFill}
+                  />
+                </View>
+              )}
 
               <View style={[styles.switchRow, styles.rowBorder, { borderBottomColor: t.borderHairline }]}>
                 <Text style={[styles.rowTitle, { color: t.inkPrimary }]}>Haptics</Text>
