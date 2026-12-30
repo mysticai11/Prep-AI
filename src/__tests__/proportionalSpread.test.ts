@@ -106,8 +106,8 @@ describe('70/20/10 proportional full-horizon stretching', () => {
       todayIso: '2026-12-28',
       startDateIso: '2026-12-28',
       topics: TRI_EXAM_TOPICS,
-      totalDays: 150,
-      dailyMinutes: 420,
+      totalDays: 210,
+      dailyMinutes: 480,
       mathsHeroEnabled: true,
     });
 

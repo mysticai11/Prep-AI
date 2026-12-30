@@ -224,11 +224,11 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
       days: {
         '2027-01-01': [
           { subject: 'Computers', title: 'CPU pipelining 1/2', mins: 45, topicId: 'tri_c_cpu_pipe', note: 'PC vs IR; RAW, WAR, WAW hazards' },
-          { subject: 'GA & J&K UT', title: 'Ancient J&K 1/3', mins: 45, topicId: 'tri_g_jk_anc', note: 'Gonanda → Karkota → Utpala → Lohara' },
+          { subject: 'GA & J&K UT', title: 'Ancient J&K 1/3', mins: 45, topicId: 'tri_g_jk_ancient', note: 'Gonanda → Karkota → Utpala → Lohara' },
         ],
         '2027-01-02': [
           { subject: 'Computers', title: 'CPU pipelining 2/2', mins: 45, topicId: 'tri_c_cpu_pipe', note: 'Bottlenecks and "always" traps' },
-          { subject: 'GA & J&K UT', title: 'Ancient J&K 2/3', mins: 45, topicId: 'tri_g_jk_anc', note: '4th Buddhist Council, Ambaran, Jammu founding' },
+          { subject: 'GA & J&K UT', title: 'Ancient J&K 2/3', mins: 45, topicId: 'tri_g_jk_ancient', note: '4th Buddhist Council, Ambaran, Jammu founding' },
         ],
         '2027-01-03': [
           { subject: 'Revision', title: 'W1 Revision & MCQs', mins: 60, note: 'Registers, hazards, dynasties; 10–15 MCQs' },
@@ -236,7 +236,7 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
         ],
         '2027-01-04': [
           { subject: 'English', title: 'Articles, pronouns, modals 1/2', mins: 45, topicId: 'tri_e_art_pro_mod', note: 'an MBA, a university' },
-          { subject: 'GA & J&K UT', title: 'Ancient J&K 3/3', mins: 45, topicId: 'tri_g_jk_anc', note: 'Dynasty and site recall' },
+          { subject: 'GA & J&K UT', title: 'Ancient J&K 3/3', mins: 45, topicId: 'tri_g_jk_medieval', note: 'Dynasty and site recall' },
         ],
         '2027-01-05': [
           { subject: 'Computers', title: 'Memory, ports, OS', mins: 45, topicId: 'tri_c_mem_os', note: 'Speed order, compiler vs OS' },
@@ -261,11 +261,11 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
       days: {
         '2027-01-08': [
           { subject: 'Computers', title: 'Binary 1/2', mins: 45, topicId: 'tri_c_bin_bcd', note: "Two's complement overflow" },
-          { subject: 'GA & J&K UT', title: 'Heritage 1/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Crewel (Kashida, Zalakdozi)' },
+          { subject: 'GA & J&K UT', title: 'Heritage 1/4', mins: 45, topicId: 'tri_g_jk_crafts', note: 'Crewel (Kashida, Zalakdozi)' },
         ],
         '2027-01-09': [
           { subject: 'Computers', title: 'Binary 2/2', mins: 45, topicId: 'tri_c_bin_bcd', note: 'Zero extension, 4-bit BCD' },
-          { subject: 'GA & J&K UT', title: 'Heritage 2/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Bhand Pather, Jhiri Mela' },
+          { subject: 'GA & J&K UT', title: 'Heritage 2/4', mins: 45, topicId: 'tri_g_jk_festivals', note: 'Bhand Pather, Jhiri Mela' },
         ],
         '2027-01-10': [
           { subject: 'Revision', title: 'W2 Revision', mins: 60, note: 'Overflow, clause types, crafts and temples' },
@@ -273,11 +273,11 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
         ],
         '2027-01-11': [
           { subject: 'English', title: 'Prepositions & tenses 2/2', mins: 45, topicId: 'tri_e_prep_tense', note: 'Mixed errors' },
-          { subject: 'GA & J&K UT', title: 'Heritage 3/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Ranbireshwar Temple, shrines' },
+          { subject: 'GA & J&K UT', title: 'Heritage 3/4', mins: 45, topicId: 'tri_g_jk_festivals', note: 'Ranbireshwar Temple, shrines' },
         ],
         '2027-01-12': [
           { subject: 'Computers', title: 'Word & Access', mins: 45, topicId: 'tri_c_word_access', note: 'Mail Merge, Track Changes, Different First Page' },
-          { subject: 'GA & J&K UT', title: 'Heritage 4/4', mins: 45, topicId: 'tri_g_jk_heritage', note: 'Consolidation' },
+          { subject: 'GA & J&K UT', title: 'Heritage 4/4', mins: 45, topicId: 'tri_g_jk_crafts', note: 'Consolidation' },
         ],
         '2027-01-13': [
           { subject: 'English', title: 'Clauses 1/2', mins: 45, topicId: 'tri_e_clause_punct', note: 'Subordinators; phrase vs clause' },
@@ -335,11 +335,11 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
       days: {
         '2027-01-22': [
           { subject: 'Computers', title: 'PowerPoint 2/2', mins: 45, topicId: 'tri_c_ppt_panes', note: 'Views, presenter tools' },
-          { subject: 'GA & J&K UT', title: 'Rivers 1/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Sindhu, Vitasta, Asikni, Parushni, Vipasha' },
+          { subject: 'GA & J&K UT', title: 'Rivers 1/4', mins: 45, topicId: 'tri_g_jk_rivers_only', note: 'Sindhu, Vitasta, Asikni, Parushni, Vipasha' },
         ],
         '2027-01-23': [
           { subject: 'Computers', title: 'Networking 1/3', mins: 45, topicId: 'tri_c_net_l2', note: 'Switch (MAC) vs router (IP)' },
-          { subject: 'GA & J&K UT', title: 'Rivers 2/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Tawi, Neeru → Chenab; Ujh → Ravi; Poonch → Jhelum' },
+          { subject: 'GA & J&K UT', title: 'Rivers 2/4', mins: 45, topicId: 'tri_g_jk_rivers_only', note: 'Tawi, Neeru → Chenab; Ujh → Ravi; Poonch → Jhelum' },
         ],
         '2027-01-24': [
           { subject: 'Revision', title: 'W4 Revision', mins: 60, note: 'River matching; switch, router, modem, gateway' },
@@ -351,15 +351,15 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
         ],
         '2027-01-26': [
           { subject: 'English', title: 'Error spotting 3/3', mins: 45, topicId: 'tri_e_err_spot', note: 'Sentence improvement PYQs' },
-          { subject: 'GA & J&K UT', title: 'Rivers 3/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Lakes, drainage' },
+          { subject: 'GA & J&K UT', title: 'Rivers 3/4', mins: 45, topicId: 'tri_g_jk_lakes', note: 'Lakes, drainage' },
         ],
         '2027-01-27': [
           { subject: 'Computers', title: 'Networking 3/3', mins: 45, topicId: 'tri_c_net_l2', note: 'IPv6, 2026 Constable PYQs' },
-          { subject: 'GA & J&K UT', title: 'Rivers 4/4', mins: 45, topicId: 'tri_g_jk_rivers', note: 'Swapped-pair drill' },
+          { subject: 'GA & J&K UT', title: 'Rivers 4/4', mins: 45, topicId: 'tri_g_jk_rivers_only', note: 'Swapped-pair drill' },
         ],
         '2027-01-28': [
           { subject: 'English', title: 'Vocab 1/2', mins: 45, topicId: 'tri_e_syn_ant', note: 'pellucid = lucid, perspicacious = astute, profligate ≠ frugal' },
-          { subject: 'GA & J&K UT', title: 'Climate & fauna 1/3', mins: 45, topicId: 'tri_g_jk_fauna', note: 'Zones, crops' },
+          { subject: 'GA & J&K UT', title: 'Climate & fauna 1/3', mins: 45, topicId: 'tri_g_jk_climate', note: 'Zones, crops' },
         ],
       },
     },
@@ -372,10 +372,10 @@ export const JAN_2027_WEEK_PRESETS: ReadonlyArray<WeeklyImportPreset> = [
       days: {
         '2027-01-29': [
           { subject: 'Computers', title: 'Cyber security', mins: 45, topicId: 'tri_c_cyber', note: 'Malware types, 2FA' },
-          { subject: 'GA & J&K UT', title: 'Climate & fauna 2/3', mins: 45, topicId: 'tri_g_jk_fauna', note: 'Hangul, Markhor census' },
+          { subject: 'GA & J&K UT', title: 'Climate & fauna 2/3', mins: 45, topicId: 'tri_g_jk_wildlife', note: 'Hangul, Markhor census' },
         ],
         '2027-01-30': [
-          { subject: 'Computers', title: 'Internet & e-banking 1/2', mins: 45, topicId: 'tri_c_internet_cache', note: 'Cache vs history' },
+          { subject: 'Computers', title: 'Internet & e-banking 1/2', mins: 45, topicId: 'tri_c_internet_ipv6', note: 'Cache vs history' },
           { subject: 'English', title: 'Vocab 2/2', mins: 45, topicId: 'tri_e_syn_ant', note: 'Close synonyms in context' },
         ],
         '2027-01-31': [

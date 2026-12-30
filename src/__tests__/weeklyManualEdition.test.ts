@@ -248,12 +248,12 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
     for (const t of TRI_EXAM_TOPICS) {
       countBySub.set(t.subject, (countBySub.get(t.subject) ?? 0) + 1);
     }
-    expect(TRI_EXAM_TOPICS).toHaveLength(120);
-    expect(countBySub.get('Computers')).toBe(13);
-    expect(countBySub.get('English')).toBe(19);
-    expect(countBySub.get('GA & J&K UT')).toBe(36);
+    expect(TRI_EXAM_TOPICS).toHaveLength(144);
+    expect(countBySub.get('Computers')).toBe(15);
+    expect(countBySub.get('English')).toBe(22);
+    expect(countBySub.get('GA & J&K UT')).toBe(53);
     expect(countBySub.get('Reasoning')).toBe(24);
-    expect(countBySub.get('Quant & Maths')).toBe(28);
+    expect(countBySub.get('Quant & Maths')).toBe(30);
 
     // Sample Week 1 never puts Maths or Reasoning topic cards on Today/Plan
     for (const cards of Object.values(SAMPLE_WEEK_1_PAYLOAD.days)) {
@@ -471,7 +471,7 @@ describe('Kuon Weekly & Manual Edition — 7 Acceptance Suites', () => {
     expect(seenDates.size).toBe(31);
     expect(totalBlocks).toBe(62);
 
-    const rivers = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_rivers');
+    const rivers = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_rivers_only');
     const synAnt = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_e_syn_ant');
     const dogra = TRI_EXAM_TOPICS.find((t) => t.id === 'tri_g_jk_dogra');
     expect(rivers?.beyondSyllabusNote).toContain('Asikni');
