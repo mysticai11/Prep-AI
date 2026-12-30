@@ -5,7 +5,6 @@ import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react-native';
 import { triggerHaptic } from '../../core/native/haptics';
 import { getPref, setPref } from '../../db/repository';
 import { MangaHankoStamp } from '../manga/MangaHankoStamp';
-import { MangaFrame, MangaHalftoneBand } from '../manga/MangaPrimitives';
 import {
   getCachedPrivateNotes,
   getSeenLiveNoteIds,
@@ -18,7 +17,7 @@ import {
 } from '../../seeds/personal/herNotesFromYou';
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+import { FONTS, GRID } from '../../theme/tokens';
 
 const FAV_PREF_KEY = 'her_favorite_note_indices';
 
@@ -35,6 +34,10 @@ function loadFavorites(): Set<number> {
   return new Set();
 }
 
+/**
+ * From-scratch Folded Sakura Note Slip for Her Mode.
+ * Sharp 0dp ink border, corner registration ticks, pressed rose 花 hanko seal.
+ */
 export function PersonalNoteSlipSheet({
   visible,
   todayIso,
@@ -86,9 +89,10 @@ export function PersonalNoteSlipSheet({
   }, [visible, todayIso]);
 
   const favList = Array.from(favorites).sort((a, b) => a - b);
-  const displayIndices = favsOnly && favList.length > 0
-    ? favList.filter((i) => i < resolvedNotes.length)
-    : Array.from({ length: Math.max(1, resolvedNotes.length) }, (_, i) => i);
+  const displayIndices =
+    favsOnly && favList.length > 0
+      ? favList.filter((i) => i < resolvedNotes.length)
+      : Array.from({ length: Math.max(1, resolvedNotes.length) }, (_, i) => i);
   const total = Math.max(1, displayIndices.length);
   const safePos = ((noteIdx % total) + total) % total;
   const safeIdx = displayIndices[safePos] ?? 0;
@@ -111,11 +115,21 @@ export function PersonalNoteSlipSheet({
   return (
     <Modal visible={visible} transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.backdrop, { backgroundColor: t.scrim }]}>
-        <Pressable style={styles.flex} onPress={onClose} accessibilityLabel="Close note" />
+        <Pressable style={styles.flex} onPress={onClose} accessibilityLabel="Close note slip" />
         <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 20) }]}>
-          <MangaFrame borderColor={t.nowFill} tickColor={t.nowFill} style={{ backgroundColor: t.bg }}>
+          <View
+            style={[
+              styles.slip,
+              { backgroundColor: t.bgPaper, borderColor: t.nowFill },
+            ]}
+          >
+            <View pointerEvents="none" style={[styles.tickTL, { borderColor: t.nowFill }]} />
+            <View pointerEvents="none" style={[styles.tickTR, { borderColor: t.nowFill }]} />
+            <View pointerEvents="none" style={[styles.tickBL, { borderColor: t.nowFill }]} />
+            <View pointerEvents="none" style={[styles.tickBR, { borderColor: t.nowFill }]} />
+
             <View style={[styles.header, { borderBottomColor: t.nowFill }]}>
-              <Text style={[styles.eyebrow, { color: t.nowText }]}>
+              <Text style={[styles.eyebrow, { color: roseColor }]}>
                 {isPinnedToday ? 'FOR TODAY · ' : 'A NOTE FOR YOU · '}
                 {formatCalendarDayLabel(todayIso).toUpperCase()}
               </Text>
@@ -124,7 +138,7 @@ export function PersonalNoteSlipSheet({
                   onPress={toggleFavorite}
                   accessibilityRole="button"
                   accessibilityLabel={isFav ? 'Remove from favorites' : 'Save note as favorite'}
-                  style={styles.closeBtn}
+                  style={styles.iconBtn}
                 >
                   <Heart
                     size={18}
@@ -133,12 +147,16 @@ export function PersonalNoteSlipSheet({
                     strokeWidth={2}
                   />
                 </Pressable>
-                <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close note" style={styles.closeBtn}>
-                  <X size={20} color={t.fg} strokeWidth={2.2} />
+                <Pressable
+                  onPress={onClose}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close note slip"
+                  style={styles.iconBtn}
+                >
+                  <X size={20} color={t.fg} strokeWidth={2} />
                 </Pressable>
               </View>
             </View>
-            <MangaHalftoneBand color={t.nowFill} height={8} rows={2} opacity={0.2} />
 
             <View style={styles.noteArea}>
               <ScrollView style={{ maxHeight: 280 }}>
@@ -158,20 +176,14 @@ export function PersonalNoteSlipSheet({
                       }}
                       accessibilityRole="button"
                       style={[
-                        styles.savedChip,
+                        styles.savedBtn,
                         {
-                          borderColor: favsOnly ? t.nowFill : t.fg,
-                          backgroundColor: favsOnly ? t.accentSoft : t.plane,
+                          borderColor: favsOnly ? t.nowFill : t.hairline,
+                          backgroundColor: favsOnly ? t.accentSoft : 'transparent',
                         },
                       ]}
                     >
-                      <Heart
-                        size={12}
-                        color={favsOnly ? roseColor : t.fg}
-                        fill={favsOnly ? roseColor : 'transparent'}
-                        strokeWidth={2}
-                      />
-                      <Text style={[styles.savedChipText, { color: favsOnly ? roseColor : t.fg }]}>
+                      <Text style={[styles.savedText, { color: favsOnly ? roseColor : t.fg }]}>
                         {favsOnly ? 'ALL NOTES' : `SAVED (${favList.length})`}
                       </Text>
                     </Pressable>
@@ -190,10 +202,10 @@ export function PersonalNoteSlipSheet({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Previous note"
-                style={[styles.navBtn, { borderColor: t.fg, backgroundColor: t.plane }]}
+                style={[styles.navBtn, { borderRightColor: t.hairline }]}
               >
-                <ChevronLeft size={16} color={t.fg} strokeWidth={2.2} />
-                <Text style={[styles.secondaryText, { color: t.fg }]}>PREV</Text>
+                <ChevronLeft size={16} color={t.fg} strokeWidth={2} />
+                <Text style={[styles.navText, { color: t.fg }]}>Prev</Text>
               </Pressable>
 
               <Pressable
@@ -204,13 +216,13 @@ export function PersonalNoteSlipSheet({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Next note"
-                style={[styles.primaryBtn, { backgroundColor: t.nowFill }]}
+                style={[styles.nextBtn, { backgroundColor: t.nowFill }]}
               >
-                <Text style={[styles.primaryText, { color: t.onFill }]}>NEXT NOTE</Text>
-                <ChevronRight size={16} color={t.onFill} strokeWidth={2.4} />
+                <Text style={[styles.nextText, { color: t.onFill }]}>Next note</Text>
+                <ChevronRight size={16} color={t.onFill} strokeWidth={2.2} />
               </Pressable>
             </View>
-          </MangaFrame>
+          </View>
         </View>
       </View>
     </Modal>
@@ -221,39 +233,42 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   wrap: { paddingHorizontal: GRID.outerMargin },
+  slip: {
+    borderWidth: 2,
+    position: 'relative',
+  },
+  tickTL: { position: 'absolute', top: 5, left: 5, width: 9, height: 9, borderTopWidth: 1.5, borderLeftWidth: 1.5 },
+  tickTR: { position: 'absolute', top: 5, right: 5, width: 9, height: 9, borderTopWidth: 1.5, borderRightWidth: 1.5 },
+  tickBL: { position: 'absolute', bottom: 5, left: 5, width: 9, height: 9, borderBottomWidth: 1.5, borderLeftWidth: 1.5 },
+  tickBR: { position: 'absolute', bottom: 5, right: 5, width: 9, height: 9, borderBottomWidth: 1.5, borderRightWidth: 1.5 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingLeft: 16,
-    paddingRight: 6,
+    paddingLeft: 18,
+    paddingRight: 8,
     minHeight: 52,
-    borderBottomWidth: 1,
+    borderBottomWidth: 1.5,
     gap: 8,
   },
   headerRight: { flexDirection: 'row', alignItems: 'center' },
-  eyebrow: { flex: 1, fontFamily: FONTS.semibold, fontSize: 13 },
-  closeBtn: { width: 42, minHeight: 42, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  noteArea: { paddingHorizontal: 20, paddingVertical: 22, gap: 18 },
+  eyebrow: { flex: 1, fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.7 },
+  iconBtn: { width: 40, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  noteArea: { paddingHorizontal: 22, paddingVertical: 24, gap: 18 },
   noteText: { fontFamily: FONTS.medium, fontSize: 18, lineHeight: 28 },
   stampRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   stampLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  noteCount: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
-  savedChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 36,
+  noteCount: { fontFamily: FONTS.bold, fontSize: 11, fontVariant: ['tabular-nums'] },
+  savedBtn: {
+    minHeight: 32,
     paddingHorizontal: 10,
     borderWidth: 1,
-    borderRadius: RADIUS.pill,
+    justifyContent: 'center',
   },
-  savedChipText: { fontFamily: FONTS.semibold, fontSize: 11 },
+  savedText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
   footer: {
     flexDirection: 'row',
-    gap: 10,
-    padding: 14,
-    borderTopWidth: 1,
+    borderTopWidth: 1.5,
   },
   navBtn: {
     flexDirection: 'row',
@@ -261,19 +276,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     minHeight: 48,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderRadius: RADIUS.control,
+    paddingHorizontal: 20,
+    borderRightWidth: 1,
   },
-  secondaryText: { fontFamily: FONTS.medium, fontSize: 15 },
-  primaryBtn: {
+  navText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  nextBtn: {
     flex: 1,
     flexDirection: 'row',
     gap: 4,
     minHeight: 48,
-    borderRadius: RADIUS.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  nextText: { fontFamily: FONTS.semibold, fontSize: 14 },
 });
