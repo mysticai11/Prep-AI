@@ -59,6 +59,7 @@ export function PlanTargetSheet({
   titleOverride,
   onClose,
   onBuilt,
+  onOpenImport,
 }: {
   visible: boolean;
   isHer: boolean;
@@ -68,6 +69,7 @@ export function PlanTargetSheet({
   titleOverride?: string;
   onClose: () => void;
   onBuilt?: (summary: { dayCount: number; cardCount: number; startDateIso: string }) => void;
+  onOpenImport?: () => void;
 }) {
   const t = useTokens();
   const insets = useSafeAreaInsets();
