@@ -1,18 +1,28 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
-  type ScrollViewInstance,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { CalendarPlus, ChevronDown, ChevronRight, Search, X } from 'lucide-react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CalendarPlus, Info, Plus, Search, X } from 'lucide-react-native';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHandTick } from '../../components/manga/MangaHandTick';
-import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
+import { TactilePressable } from '../../components/primitives/TactilePressable';
+import {
+  CustomTopicSheet,
+  type CustomTopicEditTarget,
+} from '../../components/personal/CustomTopicSheet';
 import { PlanTargetSheet } from '../../components/personal/PlanTargetSheet';
 import {
   isNursingWorkspaceProfile,
@@ -28,38 +38,15 @@ import {
   getNursingSemesterSeed,
   type NursingSemesterNumber,
 } from '../../seeds/nursing/incBscNursingCurriculum';
-import { TRI_EXAM_TOPICS, type TriExamSubject } from '../../seeds/triExam/triExamSeed';
-import { CustomTopicSheet, type CustomTopicEditTarget } from '../../components/personal/CustomTopicSheet';
+import {
+  TRI_EXAM_TOPICS,
+  type TriExamSubject,
+} from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID, RADIUS } from '../../theme/tokens';
-
-const HIS_SUBJECT_TABS: Array<{ id: 'ALL' | TriExamSubject; label: string }> = [
-  { id: 'ALL', label: 'ALL' },
-  { id: 'Computers', label: 'COMP' },
-  { id: 'English', label: 'ENG' },
-  { id: 'GA & J&K UT', label: 'GA/J&K' },
-  { id: 'Reasoning', label: 'REAS' },
-  { id: 'Quant & Maths', label: 'MATHS' },
-];
-
-const HIS_EXAM_FILTERS: Array<{ id: 'ALL' | 'LEFT' | TriExamId; label: string }> = [
-  { id: 'ALL', label: 'ALL EXAMS' },
-  { id: 'jkbank_ba', label: 'BA' },
-  { id: 'jkssb_ja', label: 'JA' },
-  { id: 'jkpsi', label: 'SI' },
-  { id: 'jkp_constable', label: 'CONST' },
-  { id: 'LEFT', label: 'LEFT' },
-];
-
-const EXAM_CODE: Record<TriExamId, string> = {
-  jkbank_ba: 'BA',
-  jkssb_ja: 'JA',
-  jkpsi: 'SI',
-  jkp_constable: 'CONST',
-};
 
 const HIS_SUBJECT_ORDER: readonly TriExamSubject[] = [
   'Computers',
@@ -69,39 +56,124 @@ const HIS_SUBJECT_ORDER: readonly TriExamSubject[] = [
   'Quant & Maths',
 ];
 
-/**
- * True One-Page Printed Paper Syllabus — Swiss Editorial + Coloured Manga Cel-Ink.
- * - Her: ALL official INC courses -> ALL 37 units -> EVERY official verbatim topic line visible & tickable right on ONE page.
- * - Him: ALL 120 un-mashed atomic topics grouped by Subject -> Module with inline subtopics, exam tags, block counts & 2026 traps right on ONE page.
- */
+const HIS_SHORT_LABEL: Record<TriExamSubject, string> = {
+  Computers: 'Computers',
+  English: 'English',
+  'GA & J&K UT': 'GA & J&K',
+  Reasoning: 'Reasoning',
+  'Quant & Maths': 'Maths',
+};
+
+const HIS_EXAM_FILTERS: ReadonlyArray<{ id: 'ALL' | 'LEFT' | TriExamId; label: string }> = [
+  { id: 'ALL', label: 'All' },
+  { id: 'jkbank_ba', label: 'BA' },
+  { id: 'jkssb_ja', label: 'JA' },
+  { id: 'jkpsi', label: 'SI' },
+  { id: 'jkp_constable', label: 'Constable' },
+  { id: 'LEFT', label: 'Left' },
+];
+
+const EXAM_CODE: Record<TriExamId, string> = {
+  jkbank_ba: 'BA',
+  jkssb_ja: 'JA',
+  jkpsi: 'SI',
+  jkp_constable: 'Const',
+};
+
+interface HisTopicItem {
+  id: string;
+  subject: TriExamSubject;
+  moduleLabel: string;
+  title: string;
+  exams: readonly TriExamId[];
+  estHours: number;
+  beyondSyllabusNote: string;
+  isCustom: boolean;
+  customTarget?: CustomTopicEditTarget;
+}
+
+interface HerUnitItem {
+  courseCode: string;
+  shortLabel: string;
+  unitNumber: number;
+  title: string;
+  hours: number;
+  done: number;
+  total: number;
+  leftIds: string[];
+  items: Array<{
+    id: string;
+    text: string;
+    done: boolean;
+    isCustom: boolean;
+    customTarget?: CustomTopicEditTarget;
+  }>;
+}
+
+interface HerCoursePage {
+  kind: 'HER';
+  key: string;
+  courseCode: string;
+  shortLabel: string;
+  subjectName: string;
+  paperLabel: string;
+  stakeTag: string;
+  done: number;
+  total: number;
+  units: HerUnitItem[];
+}
+
+interface HisSubjectPage {
+  kind: 'HIS';
+  key: string;
+  subject: TriExamSubject;
+  label: string;
+  done: number;
+  total: number;
+  modules: Array<{
+    label: string;
+    topics: HisTopicItem[];
+  }>;
+  leftIds: string[];
+}
+
+type PaperPage = HerCoursePage | HisSubjectPage;
+
 export default function SyllabusScreen() {
   const t = useTokens();
+  const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const toggleTopicLearned = useExamStore((s) => s.toggleTopicLearned);
-  const showToastWithUndo = useExamStore((s) => s.showToastWithUndo);
-
-  const [hisSubjectTab, setHisSubjectTab] = useState<'ALL' | TriExamSubject>('ALL');
-  const [hisExamFilter, setHisExamFilter] = useState<'ALL' | 'LEFT' | TriExamId>('ALL');
-  const [herCourseTab, setHerCourseTab] = useState<string>('ALL');
-  const [herFilter, setHerFilter] = useState<'ALL' | 'UNIV' | 'INTERNAL' | 'LEFT'>('ALL');
-  const [viewMode, setViewMode] = useState<'FULL' | 'BY_SUBJECT'>('FULL');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [collapsedUnits, setCollapsedUnits] = useState<Record<string, boolean>>({});
-  const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
-  const [foldDone, setFoldDone] = useState(false);
-  const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
-  const scrollRef = useRef<ScrollViewInstance>(null);
-  const sectionYRef = useRef<Record<string, number>>({});
   const triggerSakuga = useSakugaStore((s) => s.trigger);
+  const syncCardsForTopicMastery = useWeeklyStore((s) => s.syncCardsForTopicMastery);
+  const { todayIso } = useLiveCalendarDate();
 
+  const pagerRef = useRef<FlatList<PaperPage>>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [hisExamFilter, setHisExamFilter] = useState<'ALL' | 'LEFT' | TriExamId>('ALL');
+  const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
+
+  // Detail sheets
+  const [selectedHerUnitKey, setSelectedHerUnitKey] = useState<{
+    courseCode: string;
+    unitNumber: number;
+  } | null>(null);
+  const [detailTopic, setDetailTopic] = useState<HisTopicItem | null>(null);
+  const [searchVisible, setSearchVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Action sheets
   const [planVisible, setPlanVisible] = useState(false);
   const [planPreselectedIds, setPlanPreselectedIds] = useState<string[] | undefined>(undefined);
   const [planTitle, setPlanTitle] = useState<string | undefined>(undefined);
-  const [customSheetVisible, setCustomSheetVisible] = useState(false);
+  const [customVisible, setCustomVisible] = useState(false);
   const [customEditTarget, setCustomEditTarget] = useState<CustomTopicEditTarget | null>(null);
+  const [customDefaultSubject, setCustomDefaultSubject] = useState<string | undefined>(undefined);
+  const [customDefaultUnit, setCustomDefaultUnit] = useState<number | undefined>(undefined);
 
   const activeWs = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
@@ -121,6 +193,13 @@ export default function SyllabusScreen() {
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
 
+  useEffect(() => {
+    setPageIndex(0);
+    setSelectedHerUnitKey(null);
+    setDetailTopic(null);
+    setSearchQuery('');
+  }, [activeWorkspaceId, nursingSemester]);
+
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
     for (const ct of canonicalTopics) {
@@ -129,38 +208,287 @@ export default function SyllabusScreen() {
     return map;
   }, [canonicalTopics]);
 
-  const { todayIso } = useLiveCalendarDate();
-  const syncCardsForTopicMastery = useWeeklyStore((s) => s.syncCardsForTopicMastery);
+  const handleToggle = useCallback(
+    (id: string, currentlyDone: boolean) => {
+      toggleTopicLearned(id);
+      syncCardsForTopicMastery(id, todayIso, !currentlyDone);
+      if (!currentlyDone) {
+        triggerHaptic('success');
+        const nonce = Date.now();
+        setSlashKeys((prev) => ({ ...prev, [id]: nonce }));
+        triggerSakuga({ kind: 'BLOCK_DONE', nonce });
+      } else {
+        triggerHaptic('selection');
+      }
+    },
+    [toggleTopicLearned, syncCardsForTopicMastery, todayIso, triggerSakuga],
+  );
 
-  const handleToggle = (id: string, currentlyDone: boolean) => {
-    toggleTopicLearned(id);
-    syncCardsForTopicMastery(id, todayIso, !currentlyDone);
-    if (!currentlyDone) {
-      triggerHaptic('success');
-      const nonce = Date.now();
-      setSlashKeys((prev) => ({ ...prev, [id]: nonce }));
-      triggerSakuga({ kind: 'BLOCK_DONE', nonce });
-    } else {
-      triggerHaptic('selection');
+  // Build horizontal paper pages
+  const { pages, totalDone, totalCount } = useMemo(() => {
+    if (isHer) {
+      const semSeed = getNursingSemesterSeed(nursingSemester);
+      let allDone = 0;
+      let allTotal = 0;
+      const builtPages: HerCoursePage[] = semSeed.courses.map((course) => {
+        let cDone = 0;
+        let cTotal = 0;
+        const units: HerUnitItem[] = course.units.map((unit) => {
+          const rawTopics = unit.topics.length > 0 ? unit.topics : [unit.title];
+          const items: HerUnitItem['items'] = rawTopics.map((text, idx) => {
+            const id = buildNursingAtomicTopicId(
+              nursingSemester,
+              course.courseCode,
+              unit.unitNumber,
+              idx + 1,
+            );
+            return {
+              id,
+              text: cleanNursingTopicTitle(text.trim()),
+              done: Boolean(doneById.get(id)),
+              isCustom: false,
+            };
+          });
+          // Merge custom topics for this course + unit
+          const customForUnit = canonicalTopics.filter((ct) => {
+            if ((ct.is_custom ?? 0) !== 1) return false;
+            const matchesCourse =
+              ct.subject === course.shortLabel ||
+              (ct.course_guidance && ct.course_guidance.includes(course.courseCode));
+            if (!matchesCourse) return false;
+            const matchesSem =
+              ct.id.startsWith(`cust_her_s${nursingSemester}_`) ||
+              (!/^cust_her_s\d+_/.test(ct.id) &&
+                (!ct.course_guidance ||
+                  !/^SEM\s*\d+/i.test(ct.course_guidance) ||
+                  new RegExp(`^SEM\\s*${nursingSemester}\\b`, 'i').test(ct.course_guidance)));
+            if (!matchesSem) return false;
+            const mUnit = /Unit\s+(\d+)/i.exec(ct.pyq_frequency_label ?? '');
+            return mUnit ? Number(mUnit[1]) === unit.unitNumber : false;
+          });
+          for (const ct of customForUnit) {
+            items.push({
+              id: ct.id,
+              text: ct.title,
+              done: Boolean(doneById.get(ct.id)),
+              isCustom: true,
+              customTarget: {
+                id: ct.id,
+                title: ct.title,
+                subject: ct.subject,
+                unitOrModuleLabel: ct.pyq_frequency_label?.trim() || `Unit ${unit.unitNumber}`,
+                mins: Math.round((ct.est_hours || 0.5) * 60),
+                note: ct.trap_2026_note ?? undefined,
+                courseGuidance: ct.course_guidance,
+              },
+            });
+          }
+          const uDone = items.filter((i) => i.done).length;
+          cDone += uDone;
+          cTotal += items.length;
+          return {
+            courseCode: course.courseCode,
+            shortLabel: course.shortLabel,
+            unitNumber: unit.unitNumber,
+            title: cleanNursingUnitTitle(unit.title),
+            hours: unit.hours,
+            done: uDone,
+            total: items.length,
+            leftIds: items.filter((i) => !i.done).map((i) => i.id),
+            items,
+          };
+        });
+        allDone += cDone;
+        allTotal += cTotal;
+        return {
+          kind: 'HER',
+          key: course.courseCode,
+          courseCode: course.courseCode,
+          shortLabel: course.shortLabel,
+          subjectName: course.subjectName,
+          paperLabel: course.paperBlueprintLabel,
+          stakeTag: course.examType === 'UNIVERSITY_75' ? '75M Univ' : 'Internal',
+          done: cDone,
+          total: cTotal,
+          units,
+        };
+      });
+      return { pages: builtPages as PaperPage[], totalDone: allDone, totalCount: allTotal };
     }
+
+    // His 5 subject sheets
+    const hisCustomTopics = canonicalTopics.filter(
+      (ct) => (ct.is_custom ?? 0) === 1 && !ct.id.startsWith('cust_her_'),
+    );
+    const allDone =
+      TRI_EXAM_TOPICS.filter((tp) => doneById.get(tp.id)).length +
+      hisCustomTopics.filter((ct) => doneById.get(ct.id)).length;
+    const allTotal = TRI_EXAM_TOPICS.length + hisCustomTopics.length;
+
+    const builtPages: HisSubjectPage[] = HIS_SUBJECT_ORDER.map((sub) => {
+      const seedItems: HisTopicItem[] = TRI_EXAM_TOPICS.filter((tp) => tp.subject === sub).map(
+        (tp) => ({
+          id: tp.id,
+          subject: sub,
+          moduleLabel: tp.moduleLabel,
+          title: tp.title,
+          exams: tp.exams,
+          estHours: tp.estHours,
+          beyondSyllabusNote: tp.beyondSyllabusNote,
+          isCustom: false,
+        }),
+      );
+      const customItems: HisTopicItem[] = hisCustomTopics
+        .filter((ct) => ct.subject === sub)
+        .map((ct) => {
+          const parsedExams = (ct.course_guidance ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(
+              (s): s is TriExamId =>
+                s === 'jkbank_ba' ||
+                s === 'jkssb_ja' ||
+                s === 'jkpsi' ||
+                s === 'jkp_constable',
+            );
+          return {
+            id: ct.id,
+            subject: sub,
+            moduleLabel: ct.pyq_frequency_label?.trim() || 'Custom',
+            title: ct.title,
+            exams: parsedExams,
+            estHours: ct.est_hours || 0.75,
+            beyondSyllabusNote: ct.trap_2026_note?.trim() || '',
+            isCustom: true,
+            customTarget: {
+              id: ct.id,
+              title: ct.title,
+              subject: ct.subject,
+              unitOrModuleLabel: ct.pyq_frequency_label?.trim() || 'Custom',
+              mins: Math.round((ct.est_hours || 0.75) * 60),
+              note: ct.trap_2026_note ?? undefined,
+              courseGuidance: ct.course_guidance,
+            },
+          };
+        });
+      const subAll = [...seedItems, ...customItems];
+      const subDone = subAll.filter((i) => doneById.get(i.id)).length;
+      const filtered = subAll.filter((tp) => {
+        if (hisExamFilter === 'LEFT') return !doneById.get(tp.id);
+        if (hisExamFilter !== 'ALL' && tp.exams.length > 0 && !tp.exams.includes(hisExamFilter)) {
+          return false;
+        }
+        return true;
+      });
+      const modOrder: string[] = [];
+      const byMod = new Map<string, HisTopicItem[]>();
+      for (const tp of filtered) {
+        if (!byMod.has(tp.moduleLabel)) {
+          byMod.set(tp.moduleLabel, []);
+          modOrder.push(tp.moduleLabel);
+        }
+        byMod.get(tp.moduleLabel)!.push(tp);
+      }
+      return {
+        kind: 'HIS',
+        key: sub,
+        subject: sub,
+        label: HIS_SHORT_LABEL[sub],
+        done: subDone,
+        total: subAll.length,
+        modules: modOrder.map((m) => ({ label: m, topics: byMod.get(m)! })),
+        leftIds: subAll.filter((tp) => !doneById.get(tp.id)).map((tp) => tp.id),
+      };
+    });
+    return { pages: builtPages as PaperPage[], totalDone: allDone, totalCount: allTotal };
+  }, [isHer, nursingSemester, canonicalTopics, doneById, hisExamFilter]);
+
+  const safeIndex = Math.min(pageIndex, Math.max(0, pages.length - 1));
+
+  // Resolve currently open Her unit sheet
+  const activeHerUnit = useMemo(() => {
+    if (!isHer || !selectedHerUnitKey) return null;
+    const course = (pages as HerCoursePage[]).find(
+      (p) => p.courseCode === selectedHerUnitKey.courseCode,
+    );
+    return (
+      course?.units.find((u) => u.unitNumber === selectedHerUnitKey.unitNumber) ?? null
+    );
+  }, [isHer, selectedHerUnitKey, pages]);
+
+  // Search results across all pages
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const out: Array<{
+      id: string;
+      title: string;
+      meta: string;
+      done: boolean;
+      pageIdx: number;
+      herUnit?: { courseCode: string; unitNumber: number };
+      hisTopic?: HisTopicItem;
+    }> = [];
+    pages.forEach((pg, idx) => {
+      if (pg.kind === 'HER') {
+        for (const u of pg.units) {
+          if (u.title.toLowerCase().includes(q)) {
+            out.push({
+              id: `u_${pg.courseCode}_${u.unitNumber}`,
+              title: `Unit ${u.unitNumber}: ${u.title}`,
+              meta: `${pg.shortLabel} · ${u.done}/${u.total} points`,
+              done: u.total > 0 && u.done === u.total,
+              pageIdx: idx,
+              herUnit: { courseCode: pg.courseCode, unitNumber: u.unitNumber },
+            });
+          }
+          for (const it of u.items) {
+            if (it.text.toLowerCase().includes(q)) {
+              out.push({
+                id: it.id,
+                title: it.text,
+                meta: `${pg.shortLabel} · Unit ${u.unitNumber}`,
+                done: it.done,
+                pageIdx: idx,
+                herUnit: { courseCode: pg.courseCode, unitNumber: u.unitNumber },
+              });
+            }
+          }
+        }
+      } else {
+        for (const m of pg.modules) {
+          for (const tp of m.topics) {
+            if (
+              tp.title.toLowerCase().includes(q) ||
+              m.label.toLowerCase().includes(q) ||
+              tp.beyondSyllabusNote.toLowerCase().includes(q)
+            ) {
+              out.push({
+                id: tp.id,
+                title: tp.title,
+                meta: `${pg.label} · ${m.label}`,
+                done: Boolean(doneById.get(tp.id)),
+                pageIdx: idx,
+                hisTopic: tp,
+              });
+            }
+          }
+        }
+      }
+    });
+    return out.slice(0, 40);
+  }, [searchQuery, pages, doneById]);
+
+  const jumpToPage = (idx: number) => {
+    triggerHaptic('selection');
+    setPageIndex(idx);
+    pagerRef.current?.scrollToIndex({ index: idx, animated: true });
   };
 
-  const toggleUnitCollapsed = (key: string) => {
-    triggerHaptic('selection');
-    setCollapsedUnits((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const toggleSubjectExpanded = (key: string) => {
-    triggerHaptic('selection');
-    setExpandedSubjects((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const jumpToKey = (key: string) => {
-    triggerHaptic('selection');
-    setCollapsedUnits((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
-    const y = sectionYRef.current[key];
-    if (typeof y === 'number') {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+  const handlePagerScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const idx = Math.round(e.nativeEvent.contentOffset.x / Math.max(1, screenWidth));
+    if (idx !== pageIndex && idx >= 0 && idx < pages.length) {
+      setPageIndex(idx);
     }
   };
 
@@ -171,900 +499,671 @@ export default function SyllabusScreen() {
     setPlanVisible(true);
   };
 
-  // ── HER: Full Official INC Semester Syllabus (all courses, all units, all real topic points) ──
-  const herData = useMemo(() => {
-    if (!isHer) return null;
-    const semSeed = getNursingSemesterSeed(nursingSemester);
-    let totalPoints = 0;
-    let totalDone = 0;
-
-    const courses = semSeed.courses
-      .map((course) => {
-        const isUniv = course.examType === 'UNIVERSITY_75';
-        const units = course.units
-          .map((unit) => {
-            const rawTopics = unit.topics.length > 0 ? unit.topics : [unit.title];
-            const items = rawTopics.map((text, idx) => {
-              const id = buildNursingAtomicTopicId(
-                nursingSemester,
-                course.courseCode,
-                unit.unitNumber,
-                idx + 1,
-              );
-              const done = Boolean(doneById.get(id));
-              return { id, text: cleanNursingTopicTitle(text.trim()), done, isCustom: false, ct: undefined as typeof canonicalTopics[number] | undefined };
-            });
-            // Merge custom topics belonging to this course + unit inline
-            const customForUnit = canonicalTopics.filter((ct) => {
-              if ((ct.is_custom ?? 0) !== 1) return false;
-              const matchesCourse =
-                ct.subject === course.shortLabel ||
-                (ct.course_guidance && ct.course_guidance.includes(course.courseCode));
-              if (!matchesCourse) return false;
-              const matchesSem =
-                ct.id.startsWith(`cust_her_s${nursingSemester}_`) ||
-                (!/^cust_her_s\d+_/.test(ct.id) &&
-                  (!ct.course_guidance || !/^SEM\s*\d+/i.test(ct.course_guidance) || new RegExp(`^SEM\\s*${nursingSemester}\\b`, 'i').test(ct.course_guidance)));
-              if (!matchesSem) return false;
-              const mUnit = /Unit\s+(\d+)/i.exec(ct.pyq_frequency_label ?? '');
-              return mUnit ? Number(mUnit[1]) === unit.unitNumber : false;
-            });
-            for (const ct of customForUnit) {
-              items.push({
-                id: ct.id,
-                text: ct.title,
-                done: Boolean(doneById.get(ct.id)),
-                isCustom: true,
-                ct,
-              });
-            }
-            const unitDone = items.filter((i) => i.done).length;
-            totalPoints += items.length;
-            totalDone += unitDone;
-
-            const cleanUTitle = cleanNursingUnitTitle(unit.title);
-            const q = searchQuery.trim().toLowerCase();
-            const visibleItems = items.filter((i) => {
-              if ((herFilter === 'LEFT' || foldDone) && i.done) return false;
-              if (q && !i.text.toLowerCase().includes(q) && !cleanUTitle.toLowerCase().includes(q)) return false;
-              return true;
-            });
-            return {
-              unitNumber: unit.unitNumber,
-              title: cleanUTitle,
-              hours: unit.hours,
-              done: unitDone,
-              total: items.length,
-              items: visibleItems,
-              leftIds: items.filter((i) => !i.done).map((i) => i.id),
-            };
-          })
-          .filter((u) => u.items.length > 0);
-
-        const cDone = course.units.reduce((acc, u) => {
-          const rts = u.topics.length > 0 ? u.topics : [u.title];
-          return (
-            acc +
-            rts.filter((_, idx) =>
-              doneById.get(
-                buildNursingAtomicTopicId(
-                  nursingSemester,
-                  course.courseCode,
-                  u.unitNumber,
-                  idx + 1,
-                ),
-              ),
-            ).length
-          );
-        }, 0);
-        const cTotal = course.units.reduce(
-          (acc, u) => acc + (u.topics.length > 0 ? u.topics.length : 1),
-          0,
-        );
-
-        return {
-          courseCode: course.courseCode,
-          shortLabel: course.shortLabel,
-          subjectName: course.subjectName,
-          paperLabel: course.paperBlueprintLabel,
-          isUniv,
-          stakeTag: isUniv ? '75M UNIV' : 'INTERNAL',
-          done: cDone,
-          total: cTotal,
-          units,
-        };
-      })
-      .filter((c) => {
-        if (herCourseTab !== 'ALL' && c.shortLabel !== herCourseTab) return false;
-        if (herFilter === 'UNIV' && !c.isUniv) return false;
-        if (herFilter === 'INTERNAL' && c.isUniv) return false;
-        return c.units.length > 0;
-      });
-
-    return {
-      semLabel: semSeed.label,
-      courseTabs: semSeed.courses.map((c) => c.shortLabel),
-      courses,
-      totalDone,
-      totalPoints,
-    };
-  }, [isHer, nursingSemester, herCourseTab, herFilter, doneById, canonicalTopics, searchQuery, foldDone]);
-
-  // ── HIM: Complete Un-Mashed 120-Topic 4-Exam Syllabus + Custom Topics ──
-  const hisData = useMemo(() => {
-    if (isHer) return null;
-    const hisCustomTopics = canonicalTopics.filter(
-      (ct) => (ct.is_custom ?? 0) === 1 && !ct.id.startsWith('cust_her_'),
-    );
-    const totalDone =
-      TRI_EXAM_TOPICS.filter((tp) => doneById.get(tp.id)).length +
-      hisCustomTopics.filter((ct) => doneById.get(ct.id)).length;
-    const totalCount = TRI_EXAM_TOPICS.length + hisCustomTopics.length;
-
-    const subjects = HIS_SUBJECT_ORDER.filter(
-      (sub) => hisSubjectTab === 'ALL' || sub === hisSubjectTab,
-    )
-      .map((sub) => {
-        const subSeed = TRI_EXAM_TOPICS.filter((tp) => tp.subject === sub);
-        const subCustom = hisCustomTopics.filter((ct) => ct.subject === sub);
-        const subAll = [
-          ...subSeed.map((tp) => ({
-            id: tp.id,
-            subject: tp.subject,
-            moduleLabel: tp.moduleLabel,
-            title: tp.title,
-            exams: tp.exams,
-            estHours: tp.estHours,
-            mathsHeroStatus: tp.mathsHeroStatus,
-            beyondSyllabusNote: tp.beyondSyllabusNote,
-            isCustom: false,
-            ct: undefined as (typeof canonicalTopics)[number] | undefined,
-          })),
-          ...subCustom.map((ct) => {
-            const parsedExams = (ct.course_guidance ?? '')
-              .split(',')
-              .map((s) => s.trim())
-              .filter(
-                (s): s is TriExamId =>
-                  s === 'jkbank_ba' ||
-                  s === 'jkssb_ja' ||
-                  s === 'jkpsi' ||
-                  s === 'jkp_constable',
-              );
-            return {
-              id: ct.id,
-              subject: sub,
-              moduleLabel: ct.pyq_frequency_label?.trim() || 'Custom Topics',
-              title: ct.title,
-              exams: parsedExams,
-              estHours: ct.est_hours || 0.75,
-              mathsHeroStatus: undefined as (typeof TRI_EXAM_TOPICS)[number]['mathsHeroStatus'],
-              beyondSyllabusNote: ct.trap_2026_note?.trim() || '',
-              isCustom: true,
-              ct,
-            };
-          }),
-        ];
-
-        const subDone = subAll.filter((tp) => doneById.get(tp.id)).length;
-        const q = searchQuery.trim().toLowerCase();
-        const filtered = subAll.filter((tp) => {
-          if ((hisExamFilter === 'LEFT' || foldDone) && doneById.get(tp.id)) return false;
-          if (
-            hisExamFilter !== 'ALL' &&
-            hisExamFilter !== 'LEFT' &&
-            tp.exams.length > 0 &&
-            !tp.exams.includes(hisExamFilter)
-          ) {
-            return false;
-          }
-          if (
-            q &&
-            !tp.title.toLowerCase().includes(q) &&
-            !tp.moduleLabel.toLowerCase().includes(q) &&
-            !tp.beyondSyllabusNote.toLowerCase().includes(q)
-          ) {
-            return false;
-          }
-          return true;
-        });
-
-        const moduleOrder: string[] = [];
-        const byModule = new Map<string, typeof filtered>();
-        for (const tp of filtered) {
-          if (!byModule.has(tp.moduleLabel)) {
-            byModule.set(tp.moduleLabel, []);
-            moduleOrder.push(tp.moduleLabel);
-          }
-          byModule.get(tp.moduleLabel)!.push(tp);
-        }
-
-        const modules = moduleOrder.map((mLabel) => {
-          const topics = byModule.get(mLabel)!;
-          const allInMod = subAll.filter((tp) => tp.moduleLabel === mLabel);
-          return {
-            label: mLabel,
-            done: allInMod.filter((tp) => doneById.get(tp.id)).length,
-            total: allInMod.length,
-            leftIds: allInMod.filter((tp) => !doneById.get(tp.id)).map((tp) => tp.id),
-            topics,
-          };
-        });
-
-        return {
-          subject: sub,
-          done: subDone,
-          total: subAll.length,
-          modules,
-          canPlan: sub === 'Computers' || sub === 'English' || sub === 'GA & J&K UT',
-        };
-      })
-      .filter((s) => s.modules.length > 0);
-
-    return { subjects, totalDone, totalCount };
-  }, [isHer, hisSubjectTab, hisExamFilter, doneById, canonicalTopics, searchQuery, foldDone]);
-
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
-      {/* Swiss-Manga Masthead */}
-      <View style={[styles.masthead, { borderBottomColor: t.fg }]}>
-        <View style={styles.mastheadTop}>
-          <View>
-            <Text style={[styles.pageTitle, { color: t.fg }]}>
-              {isHer ? `SEM ${nursingSemester} SYLLABUS` : 'SYLLABUS'}
-            </Text>
-            <Text style={[styles.counterLine, { color: t.inkMuted }]}>
-              {isHer
-                ? `${herData?.totalDone ?? 0} / ${herData?.totalPoints ?? 0} OFFICIAL POINTS DONE`
-                : `${hisData?.totalDone ?? 0} / ${hisData?.totalCount ?? 0} TOPICS DONE · 4 EXAMS`}
-            </Text>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <Pressable
-              onPress={() => {
-                triggerHaptic('selection');
-                setCustomEditTarget(null);
-                setCustomSheetVisible(true);
-              }}
-              accessibilityRole="button"
-              style={[styles.makePlanBtn, { backgroundColor: t.plane, borderWidth: 1.5, borderColor: t.fg }]}
-            >
-              <Text style={[styles.makePlanText, { color: t.fg }]}>+ TOPIC</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                triggerHaptic('selection');
-                setPlanPreselectedIds(undefined);
-                setPlanTitle('MAKE A PLAN');
-                setPlanVisible(true);
-              }}
-              accessibilityRole="button"
-              style={[styles.makePlanBtn, { backgroundColor: accentFill }]}
-            >
-              <CalendarPlus size={14} color={t.onFill} strokeWidth={2.2} />
-              <Text style={[styles.makePlanText, { color: t.onFill }]}>MAKE PLAN</Text>
-            </Pressable>
-          </View>
+      {/* Compact Header */}
+      <View style={styles.header}>
+        <View style={styles.flex}>
+          <Text style={[styles.pageTitle, { color: t.fg }]}>
+            {isHer ? `Sem ${nursingSemester} syllabus` : 'Syllabus'}
+          </Text>
+          <Text style={[styles.counterLine, { color: t.inkMuted }]}>
+            {totalDone} of {totalCount} done · Swipe pages
+          </Text>
+        </View>
+        <View style={styles.headerIcons}>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              setSearchVisible(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Search syllabus"
+            style={[styles.iconBtn, { backgroundColor: t.plane, borderColor: t.hairline }]}
+          >
+            <Search size={19} color={t.fg} strokeWidth={1.9} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              const current = pages[safeIndex];
+              setCustomEditTarget(null);
+              setCustomDefaultSubject(
+                current?.kind === 'HER' ? current.shortLabel : current?.subject,
+              );
+              setCustomDefaultUnit(undefined);
+              setCustomVisible(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Add custom topic"
+            style={[styles.iconBtn, { backgroundColor: accentFill, borderColor: accentFill }]}
+          >
+            <Plus size={19} color={t.onFill} strokeWidth={2.2} />
+          </Pressable>
         </View>
       </View>
-      <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.18} />
 
-      {/* Fast Subject Jump Bar + 2-Way View Mode Toggle + Collapsible Search */}
-      <View style={[styles.tabStripWrap, { borderBottomColor: t.hairline }]}>
-        <View style={styles.viewModeRow}>
-          <View style={[styles.viewSeg, { borderColor: t.fg }]}>
-            {(['FULL', 'BY_SUBJECT'] as const).map((mode) => {
-              const sel = viewMode === mode;
-              return (
-                <Pressable
-                  key={mode}
-                  onPress={() => {
-                    triggerHaptic('selection');
-                    setViewMode(mode);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: sel }}
+      {/* Horizontal Subject Pills synced with pager */}
+      <View style={styles.tabBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabRow}
+        >
+          {pages.map((pg, idx) => {
+            const active = idx === safeIndex;
+            const label = pg.kind === 'HER' ? pg.shortLabel : pg.label;
+            return (
+              <Pressable
+                key={pg.key}
+                onPress={() => jumpToPage(idx)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.tabPill,
+                  {
+                    backgroundColor: active ? accentFill : t.plane,
+                    borderColor: active ? accentFill : t.hairline,
+                  },
+                ]}
+              >
+                <Text
                   style={[
-                    styles.viewSegBtn,
-                    { backgroundColor: sel ? accentFill : t.plane },
+                    styles.tabPillText,
+                    { color: active ? t.onFill : t.fg },
                   ]}
                 >
-                  <Text style={[styles.viewSegText, { color: sel ? t.onFill : t.fg }]}>
-                    {mode === 'FULL' ? 'FULL PAGE' : 'BY SUBJECT'}
+                  {label}
+                </Text>
+                <Text
+                  style={[
+                    styles.tabPillCount,
+                    { color: active ? t.onFill : t.inkMuted },
+                  ]}
+                >
+                  {pg.done}/{pg.total}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* Quiet exam filter strip for His mode */}
+        {!isHer ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
+          >
+            {HIS_EXAM_FILTERS.map((f) => {
+              const sel = hisExamFilter === f.id;
+              return (
+                <Pressable
+                  key={f.id}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    setHisExamFilter(f.id);
+                  }}
+                  accessibilityRole="button"
+                  style={[
+                    styles.filterChip,
+                    {
+                      backgroundColor: sel ? t.accentSoft : 'transparent',
+                      borderColor: sel ? accentFill : t.hairline,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      { color: sel ? accentText : t.inkMuted },
+                    ]}
+                  >
+                    {f.label}
                   </Text>
                 </Pressable>
               );
             })}
-          </View>
-          <Pressable
-            onPress={() => {
-              triggerHaptic('selection');
-              setFoldDone((v) => !v);
-            }}
-            accessibilityRole="button"
-            accessibilityState={{ selected: foldDone }}
-            style={[
-              styles.foldDoneBtn,
-              {
-                borderColor: foldDone ? accentFill : t.fg,
-                backgroundColor: foldDone ? t.accentSoft : t.plane,
-              },
-            ]}
-          >
-            <Text style={[styles.miniFilterText, { color: foldDone ? accentText : t.fg }]}>
-              {foldDone ? 'SHOW DONE' : 'FOLD DONE'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              triggerHaptic('selection');
-              setSearchOpen((v) => {
-                if (v && searchQuery) setSearchQuery('');
-                return !v;
-              });
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={searchOpen ? 'Close search' : 'Search syllabus'}
-            style={[
-              styles.searchIconBtn,
-              {
-                borderColor: searchOpen || searchQuery ? accentFill : t.fg,
-                backgroundColor: searchOpen || searchQuery ? accentFill : t.plane,
-              },
-            ]}
-          >
-            {searchOpen ? (
-              <X size={18} color={t.onFill} strokeWidth={2.2} />
-            ) : (
-              <Search size={18} color={searchQuery ? t.onFill : t.fg} strokeWidth={2.2} />
-            )}
-          </Pressable>
-        </View>
-
-        {searchOpen || searchQuery ? (
-          <View style={[styles.searchRow, { borderColor: t.fg, backgroundColor: t.bg }]}>
-            <Search size={15} color={t.inkMuted} strokeWidth={2} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoFocus={searchOpen && !searchQuery}
-              placeholder={isHer ? 'Search units or topics...' : 'Search chapters or subtopics...'}
-              placeholderTextColor={t.inkMuted}
-              returnKeyType="search"
-              style={[styles.searchInput, { color: t.fg }]}
-            />
-            {searchQuery ? (
-              <Pressable
-                onPress={() => setSearchQuery('')}
-                accessibilityRole="button"
-                accessibilityLabel="Clear syllabus search"
-                style={styles.clearSearchBtn}
-              >
-                <X size={16} color={t.fg} strokeWidth={2} />
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        {viewMode === 'FULL' ? (
-          <>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.tabStrip}
-            >
-              {isHer && herData
-                ? ['ALL', ...herData.courseTabs].map((tab) => {
-                    const sel = herCourseTab === tab;
-                    return (
-                      <Pressable
-                        key={tab}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setHerCourseTab(tab);
-                        }}
-                        style={[
-                          styles.tabBox,
-                          {
-                            backgroundColor: sel ? accentFill : t.plane,
-                            borderColor: sel ? accentFill : t.fg,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.tabBoxText, { color: sel ? t.onFill : t.fg }]}>
-                          {tab.toUpperCase()}
-                        </Text>
-                      </Pressable>
-                    );
-                  })
-                : HIS_SUBJECT_TABS.map((tab) => {
-                    const sel = hisSubjectTab === tab.id;
-                    return (
-                      <Pressable
-                        key={tab.id}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setHisSubjectTab(tab.id);
-                        }}
-                        style={[
-                          styles.tabBox,
-                          {
-                            backgroundColor: sel ? accentFill : t.plane,
-                            borderColor: sel ? accentFill : t.fg,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.tabBoxText, { color: sel ? t.onFill : t.fg }]}>
-                          {tab.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-            </ScrollView>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterStrip}
-            >
-              {isHer
-                ? (
-                    [
-                      { id: 'ALL', label: 'ALL UNITS' },
-                      { id: 'UNIV', label: '75M UNIV' },
-                      { id: 'INTERNAL', label: 'INTERNAL' },
-                      { id: 'LEFT', label: 'LEFT ONLY' },
-                    ] as const
-                  ).map((f) => {
-                    const sel = herFilter === f.id;
-                    return (
-                      <Pressable
-                        key={f.id}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setHerFilter(f.id);
-                        }}
-                        style={[
-                          styles.miniFilter,
-                          {
-                            borderColor: sel ? accentText : t.hairline,
-                            backgroundColor: sel ? t.accentSoft : 'transparent',
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.miniFilterText, { color: sel ? accentText : t.inkMuted }]}>
-                          {f.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })
-                : HIS_EXAM_FILTERS.map((f) => {
-                    const sel = hisExamFilter === f.id;
-                    return (
-                      <Pressable
-                        key={f.id}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setHisExamFilter(f.id);
-                        }}
-                        style={[
-                          styles.miniFilter,
-                          {
-                            borderColor: sel ? accentText : t.hairline,
-                            backgroundColor: sel ? t.accentSoft : 'transparent',
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.miniFilterText, { color: sel ? accentText : t.inkMuted }]}>
-                          {f.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-            </ScrollView>
-
-            {/* Quick-jump rail for active single Her course */}
-            {isHer && herData && herCourseTab !== 'ALL' && herData.courses[0]?.units.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterStrip}
-              >
-                {herData.courses[0].units.map((u) => {
-                  const uKey = `${herData.courses[0].courseCode}_u${u.unitNumber}`;
-                  return (
-                    <Pressable
-                      key={uKey}
-                      onPress={() => jumpToKey(uKey)}
-                      accessibilityRole="button"
-                      style={[styles.jumpUnitPill, { borderColor: t.fg, backgroundColor: t.plane }]}
-                    >
-                      <Text style={[styles.jumpUnitText, { color: t.fg }]}>U{u.unitNumber}</Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-          </>
+          </ScrollView>
         ) : null}
       </View>
 
-      {/* TWO-MODE SYLLABUS: FULL PAGE (all topics visible, collapsible units) OR BY SUBJECT (collapsed subject cards) */}
-      <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.pageContent}>
-        {(isHer && herData && herData.courses.length === 0) ||
-        (!isHer && hisData && hisData.subjects.length === 0) ? (
-          <View style={[styles.emptyBox, { borderColor: t.fg, backgroundColor: t.plane }]}>
-            <Text style={[styles.emptyTitle, { color: t.fg }]}>
-              {searchQuery ? 'NO MATCHES' : 'ALL CAUGHT UP'}
-            </Text>
-            <Text style={[styles.emptySub, { color: t.inkMuted }]}>
-              {searchQuery
-                ? 'Try a shorter keyword or clear your search filter.'
-                : 'Every topic in this view is already checked off.'}
-            </Text>
-          </View>
-        ) : null}
-        {isHer && herData
-          ? herData.courses.map((course) => {
-              const isSubjectOpen = viewMode === 'FULL' || Boolean(expandedSubjects[course.courseCode]);
-              return (
-              <View key={course.courseCode} style={[styles.coursePanel, { borderColor: t.fg }]}>
-                <Pressable
-                  onPress={viewMode === 'BY_SUBJECT' ? () => toggleSubjectExpanded(course.courseCode) : undefined}
-                  accessibilityRole={viewMode === 'BY_SUBJECT' ? 'button' : 'header'}
-                  style={[styles.courseHead, { backgroundColor: t.plane, borderBottomColor: isSubjectOpen ? t.fg : 'transparent' }]}
-                >
-                  {viewMode === 'BY_SUBJECT' ? (
-                    isSubjectOpen ? (
-                      <ChevronDown size={18} color={t.fg} strokeWidth={2.2} />
-                    ) : (
-                      <ChevronRight size={18} color={t.fg} strokeWidth={2.2} />
-                    )
-                  ) : null}
+      {/* Full-Page Swipeable Printed Paper Sheets (1 Subject = 1 Page) */}
+      <FlatList
+        ref={pagerRef}
+        data={pages}
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        keyExtractor={(item) => item.key}
+        windowSize={3}
+        initialNumToRender={1}
+        maxToRenderPerBatch={2}
+        getItemLayout={(_, index) => ({
+          length: screenWidth,
+          offset: screenWidth * index,
+          index,
+        })}
+        onMomentumScrollEnd={handlePagerScrollEnd}
+        renderItem={({ item: pg }) => {
+          const pct = pg.total > 0 ? Math.min(1, pg.done / pg.total) : 0;
+          return (
+            <View style={{ width: screenWidth, flex: 1, paddingHorizontal: GRID.outerMargin, paddingBottom: 14 }}>
+              <View
+                style={[
+                  styles.paperSheet,
+                  { backgroundColor: t.plane, borderColor: t.hairline },
+                ]}
+              >
+                {/* 3dp top accent progress rule */}
+                <View style={[styles.sheetProgressTrack, { backgroundColor: t.hairline }]}>
+                  <View
+                    style={[
+                      styles.sheetProgressFill,
+                      { backgroundColor: accentFill, width: `${Math.round(pct * 100)}%` },
+                    ]}
+                  />
+                </View>
+
+                {/* Sheet header */}
+                <View style={[styles.sheetHead, { borderBottomColor: t.hairline }]}>
                   <View style={styles.flex}>
-                    <View style={styles.courseTitleRow}>
-                      <Text style={[styles.courseTitle, { color: t.fg }]}>
-                        {course.subjectName.toUpperCase()}
-                      </Text>
-                    </View>
-                    <Text style={[styles.courseMeta, { color: t.inkMuted }]}>
-                      {course.courseCode} · {course.stakeTag} · {course.paperLabel}
+                    <Text style={[styles.sheetTitle, { color: t.fg }]} numberOfLines={2}>
+                      {pg.kind === 'HER' ? pg.subjectName : pg.subject}
+                    </Text>
+                    <Text style={[styles.sheetMeta, { color: t.inkMuted }]}>
+                      {pg.kind === 'HER'
+                        ? `${pg.courseCode} · ${pg.stakeTag} · ${pg.done}/${pg.total} points`
+                        : `${pg.done}/${pg.total} chapters done`}
                     </Text>
                   </View>
-                  <Text style={[styles.courseNum, { color: accentText }]}>
-                    {course.done}/{course.total}
-                  </Text>
-                </Pressable>
-
-                {isSubjectOpen ? course.units.map((unit) => {
-                  const uKey = `${course.courseCode}_u${unit.unitNumber}`;
-                  const isFolded = Boolean(collapsedUnits[uKey]);
-                  return (
-                  <View
-                    key={uKey}
-                    onLayout={(e) => {
-                      sectionYRef.current[uKey] = e.nativeEvent.layout.y;
-                    }}
-                  >
-                    <View
-                      style={[
-                        styles.unitBar,
-                        { backgroundColor: t.wash, borderBottomColor: t.hairline, borderTopColor: t.fg },
-                      ]}
+                  {pg.kind === 'HIS' && pg.leftIds.length > 0 ? (
+                    <Pressable
+                      onPress={() => openPlanFor(pg.leftIds, `Plan ${pg.label}`)}
+                      accessibilityRole="button"
+                      style={[styles.planSheetBtn, { backgroundColor: t.accentSoft }]}
                     >
-                      <Pressable
-                        onPress={() => toggleUnitCollapsed(uKey)}
-                        accessibilityRole="button"
-                        style={styles.unitFoldTap}
-                      >
-                        <Text style={[styles.foldGlyph, { color: t.fg }]}>
-                          {isFolded ? '[+]' : '[−]'}
-                        </Text>
-                        <View style={styles.flex}>
-                          <Text style={[styles.unitTitle, { color: t.fg }]}>
-                            UNIT {unit.unitNumber} · {unit.title.toUpperCase()}
-                          </Text>
-                          <Text style={[styles.unitMeta, { color: t.inkMuted }]}>
-                            {unit.hours}H · {unit.done}/{unit.total} POINTS
-                          </Text>
-                        </View>
-                      </Pressable>
-                      {unit.leftIds.length > 0 ? (
-                        <Pressable
-                          onPress={() =>
-                            openPlanFor(
-                              unit.leftIds,
-                              `${course.shortLabel} U${unit.unitNumber}`,
-                            )
-                          }
-                          accessibilityRole="button"
-                          style={[styles.planUnitBtn, { borderColor: accentFill }]}
-                        >
-                          <Text style={[styles.planUnitText, { color: accentText }]}>
-                            + PLAN UNIT
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
+                      <CalendarPlus size={14} color={accentText} strokeWidth={2} />
+                      <Text style={[styles.planSheetText, { color: accentText }]}>
+                        Plan
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
 
-                    {!isFolded ? unit.items.map((item, idx) => (
-                      <View
-                        key={item.id}
-                        style={[
-                          styles.pointRow,
-                          idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
-                          item.done && { backgroundColor: t.successSoft },
-                        ]}
-                      >
-                        <MangaHandTick
-                          checked={item.done}
-                          tone="now"
-                          size={24}
-                          accessibilityLabel={`Toggle ${item.text}`}
-                          onPress={() => handleToggle(item.id, item.done)}
-                        />
-                        <Pressable
-                          onPress={() => {
-                            if (item.isCustom && item.ct) {
-                              setCustomEditTarget({
-                                id: item.ct.id,
-                                subject: item.ct.subject,
-                                unitOrModuleLabel: item.ct.pyq_frequency_label ?? `Unit ${unit.unitNumber} · ${unit.title}`,
-                                title: item.ct.title,
-                                note: item.ct.trap_2026_note ?? undefined,
-                                mins: Math.round((item.ct.est_hours || 0.75) * 60),
-                                courseGuidance: item.ct.course_guidance,
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.sheetBody}
+                >
+                  {pg.kind === 'HER' ? (
+                    <View style={styles.gridWrap}>
+                      {pg.units.map((u) => {
+                        const uPct = u.total > 0 ? Math.min(1, u.done / u.total) : 0;
+                        const complete = u.total > 0 && u.done === u.total;
+                        return (
+                          <TactilePressable
+                            key={`${pg.courseCode}_u${u.unitNumber}`}
+                            onPress={() => {
+                              triggerHaptic('selection');
+                              setSelectedHerUnitKey({
+                                courseCode: pg.courseCode,
+                                unitNumber: u.unitNumber,
                               });
-                              setCustomSheetVisible(true);
-                              return;
-                            }
-                            handleToggle(item.id, item.done);
-                          }}
-                          style={styles.pointBody}
-                        >
-                          <Text
+                            }}
                             style={[
-                              styles.pointText,
+                              styles.unitCard,
                               {
-                                color: item.done ? t.inkMuted : t.fg,
-                                textDecorationLine: item.done ? 'line-through' : 'none',
+                                backgroundColor: complete ? t.successSoft : t.bg,
+                                borderColor: complete ? accentFill : t.hairline,
                               },
                             ]}
                           >
-                            {item.text}
-                          </Text>
-                          {item.isCustom ? (
-                            <Text style={[styles.unitMeta, { color: accentText }]}>
-                              CUSTOM · TAP TO EDIT
+                            <View style={styles.unitCardTop}>
+                              <Text style={[styles.unitNumLabel, { color: accentText }]}>
+                                Unit {u.unitNumber}
+                              </Text>
+                              <Text style={[styles.unitFrac, { color: t.inkMuted }]}>
+                                {u.done}/{u.total}
+                              </Text>
+                            </View>
+                            <Text style={[styles.unitCardTitle, { color: t.fg }]} numberOfLines={3}>
+                              {u.title}
                             </Text>
-                          ) : null}
-                        </Pressable>
-                        <Pressable
-                          onPress={() =>
-                            openPlanFor(
-                              [item.id],
-                              item.done ? `REVISE: ${item.text}` : `PLAN: ${item.text}`,
-                            )
-                          }
-                          accessibilityRole="button"
-                          accessibilityLabel={item.done ? `Revise ${item.text}` : `Plan ${item.text}`}
-                          style={styles.rowIconAction}
-                        >
-                          <CalendarPlus size={18} color={accentText} strokeWidth={1.9} />
-                        </Pressable>
-                        <LocalInkSlash
-                          triggerKey={slashKeys[item.id] ?? 0}
-                          surface={t.isDark ? 'dark' : 'light'}
-                        />
+                            <View style={[styles.miniBarTrack, { backgroundColor: t.hairline }]}>
+                              <View
+                                style={[
+                                  styles.miniBarFill,
+                                  {
+                                    backgroundColor: accentFill,
+                                    width: `${Math.round(uPct * 100)}%`,
+                                  },
+                                ]}
+                              />
+                            </View>
+                          </TactilePressable>
+                        );
+                      })}
+                    </View>
+                  ) : pg.modules.length === 0 ? (
+                    <View style={styles.sheetEmpty}>
+                      <Text style={[styles.sheetEmptyText, { color: t.inkMuted }]}>
+                        No chapters match this filter.
+                      </Text>
+                    </View>
+                  ) : (
+                    pg.modules.map((mod) => (
+                      <View key={mod.label} style={styles.modBlock}>
+                        <Text style={[styles.modLabel, { color: t.inkMuted }]}>
+                          {mod.label}
+                        </Text>
+                        <View style={styles.gridWrap}>
+                          {mod.topics.map((tp) => {
+                            const done = Boolean(doneById.get(tp.id));
+                            return (
+                              <Pressable
+                                key={tp.id}
+                                onPress={() => handleToggle(tp.id, done)}
+                                onLongPress={() => {
+                                  triggerHaptic('selection');
+                                  setDetailTopic(tp);
+                                }}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: done }}
+                                style={[
+                                  styles.chapterTile,
+                                  {
+                                    backgroundColor: done ? t.successSoft : t.bg,
+                                    borderColor: done ? accentFill : t.hairline,
+                                  },
+                                ]}
+                              >
+                                <View style={styles.chapterTileTop}>
+                                  <MangaHandTick
+                                    checked={done}
+                                    tone="action"
+                                    size={20}
+                                    accessibilityLabel={`Toggle ${tp.title}`}
+                                    onPress={() => handleToggle(tp.id, done)}
+                                  />
+                                  <Pressable
+                                    onPress={() => {
+                                      triggerHaptic('selection');
+                                      setDetailTopic(tp);
+                                    }}
+                                    hitSlop={8}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Details for ${tp.title}`}
+                                  >
+                                    <Info size={15} color={t.inkMuted} strokeWidth={1.8} />
+                                  </Pressable>
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.chapterTitle,
+                                    {
+                                      color: done ? t.inkMuted : t.fg,
+                                      textDecorationLine: done ? 'line-through' : 'none',
+                                    },
+                                  ]}
+                                >
+                                  {tp.title}
+                                </Text>
+                                <LocalInkSlash
+                                  triggerKey={slashKeys[tp.id] ?? 0}
+                                  surface={t.isDark ? 'dark' : 'light'}
+                                />
+                              </Pressable>
+                            );
+                          })}
+                        </View>
                       </View>
-                    )) : null}
-                  </View>
-                  );
-                }) : null}
+                    ))
+                  )}
+                </ScrollView>
               </View>
-              );
-            })
-          : hisData?.subjects.map((sub) => {
-              const isSubjectOpen = viewMode === 'FULL' || Boolean(expandedSubjects[sub.subject]);
-              return (
-              <View key={sub.subject} style={[styles.coursePanel, { borderColor: t.fg }]}>
-                <Pressable
-                  onPress={viewMode === 'BY_SUBJECT' ? () => toggleSubjectExpanded(sub.subject) : undefined}
-                  accessibilityRole={viewMode === 'BY_SUBJECT' ? 'button' : 'header'}
-                  style={[styles.courseHead, { backgroundColor: t.plane, borderBottomColor: isSubjectOpen ? t.fg : 'transparent' }]}
-                >
-                  {viewMode === 'BY_SUBJECT' ? (
-                    isSubjectOpen ? (
-                      <ChevronDown size={18} color={t.fg} strokeWidth={2.2} />
-                    ) : (
-                      <ChevronRight size={18} color={t.fg} strokeWidth={2.2} />
-                    )
-                  ) : null}
-                  <View style={styles.flex}>
-                    <Text style={[styles.courseTitle, { color: t.fg }]}>
-                      {sub.subject.toUpperCase()}
-                    </Text>
-                    <Text style={[styles.courseMeta, { color: t.inkMuted }]}>
-                      {sub.canPlan
-                        ? 'SELF-STUDY · TAP CALENDAR ICON TO PLAN'
-                        : 'TRACKED BY DAILY CLASS LOG'}
-                    </Text>
-                  </View>
-                  <Text style={[styles.courseNum, { color: accentText }]}>
-                    {sub.done}/{sub.total}
-                  </Text>
-                </Pressable>
+            </View>
+          );
+        }}
+      />
 
-                {isSubjectOpen ? sub.modules.map((mod) => {
-                  const mKey = `${sub.subject}_${mod.label}`;
-                  const isFolded = Boolean(collapsedUnits[mKey]);
-                  return (
-                  <View key={mKey}>
+      {/* Her Unit Subtopics Paper Sheet */}
+      {isHer && activeHerUnit ? (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          statusBarTranslucent
+          onRequestClose={() => setSelectedHerUnitKey(null)}
+        >
+          <View style={[styles.backdrop, { backgroundColor: t.scrim }]}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setSelectedHerUnitKey(null)}
+            />
+            <View
+              style={[
+                styles.subtopicSheet,
+                {
+                  backgroundColor: t.bgPaper,
+                  borderTopColor: t.hairline,
+                  paddingBottom: Math.max(insets.bottom, 16),
+                },
+              ]}
+            >
+              <View style={styles.handleRow}>
+                <View style={[styles.handle, { backgroundColor: t.hairline }]} />
+              </View>
+              <View style={[styles.modalHead, { borderBottomColor: t.hairline }]}>
+                <View style={styles.flex}>
+                  <Text style={[styles.modalKicker, { color: accentText }]}>
+                    {activeHerUnit.shortLabel} · Unit {activeHerUnit.unitNumber} · {activeHerUnit.done}/{activeHerUnit.total}
+                  </Text>
+                  <Text style={[styles.modalTitle, { color: t.fg }]}>
+                    {activeHerUnit.title}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setSelectedHerUnitKey(null)}
+                  accessibilityRole="button"
+                  style={[styles.closeBtn, { backgroundColor: t.plane }]}
+                >
+                  <X size={20} color={t.fg} strokeWidth={2} />
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={styles.subtopicBody}>
+                <View style={[styles.subtopicCard, { backgroundColor: t.plane, borderColor: t.hairline }]}>
+                  {activeHerUnit.items.map((it, idx) => (
                     <View
+                      key={it.id}
                       style={[
-                        styles.unitBar,
-                        { backgroundColor: t.wash, borderBottomColor: t.hairline, borderTopColor: t.fg },
+                        styles.subtopicRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                        it.done && { backgroundColor: t.successSoft },
                       ]}
                     >
+                      <MangaHandTick
+                        checked={it.done}
+                        tone="now"
+                        size={24}
+                        accessibilityLabel={`Toggle ${it.text}`}
+                        onPress={() => handleToggle(it.id, it.done)}
+                      />
                       <Pressable
-                        onPress={() => toggleUnitCollapsed(mKey)}
+                        onPress={() => handleToggle(it.id, it.done)}
+                        onLongPress={() => {
+                          if (it.customTarget) {
+                            setSelectedHerUnitKey(null);
+                            setCustomEditTarget(it.customTarget);
+                            setCustomVisible(true);
+                          }
+                        }}
                         accessibilityRole="button"
-                        style={styles.unitFoldTap}
+                        style={styles.flex}
                       >
-                        <Text style={[styles.foldGlyph, { color: t.fg }]}>
-                          {isFolded ? '[+]' : '[−]'}
-                        </Text>
-                        <Text style={[styles.unitTitle, { color: t.fg, flex: 1 }]}>
-                          {mod.label.toUpperCase()}
-                        </Text>
-                      </Pressable>
-                      <Text style={[styles.unitMeta, { color: t.inkMuted }]}>
-                        {mod.done}/{mod.total}
-                      </Text>
-                      {sub.canPlan && mod.leftIds.length > 0 ? (
-                        <Pressable
-                          onPress={() => openPlanFor(mod.leftIds, `${sub.subject} · ${mod.label}`)}
-                          accessibilityRole="button"
-                          style={[styles.planUnitBtn, { borderColor: accentFill }]}
-                        >
-                          <Text style={[styles.planUnitText, { color: accentText }]}>
-                            + PLAN
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-
-                    {!isFolded ? mod.topics.map((tp, idx) => {
-                      const done = Boolean(doneById.get(tp.id));
-                      const blocks = Math.max(1, Math.round(tp.estHours / 0.75));
-                      const is2026 =
-                        tp.beyondSyllabusNote.includes('[2026]') ||
-                        tp.beyondSyllabusNote.includes('2026');
-                      return (
-                        <View
-                          key={tp.id}
+                        <Text
                           style={[
-                            styles.hisTopicRow,
-                            idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
-                            done && { backgroundColor: t.successSoft },
+                            styles.subtopicText,
+                            {
+                              color: it.done ? t.inkMuted : t.fg,
+                              textDecorationLine: it.done ? 'line-through' : 'none',
+                            },
                           ]}
                         >
-                          <View style={styles.hisTickAlign}>
-                            <MangaHandTick
-                              checked={done}
-                              tone="action"
-                              size={26}
-                              accessibilityLabel={`Toggle ${tp.title}`}
-                              onPress={() => handleToggle(tp.id, done)}
-                            />
-                          </View>
-                          <Pressable
-                            onPress={() => {
-                              if (tp.isCustom && tp.ct) {
-                                setCustomEditTarget({
-                                  id: tp.ct.id,
-                                  subject: tp.ct.subject,
-                                  unitOrModuleLabel: tp.moduleLabel,
-                                  title: tp.ct.title,
-                                  note: tp.ct.trap_2026_note ?? undefined,
-                                  mins: Math.round((tp.ct.est_hours || 0.75) * 60),
-                                  courseGuidance: tp.ct.course_guidance,
-                                });
-                                setCustomSheetVisible(true);
-                                return;
-                              }
-                              handleToggle(tp.id, done);
-                            }}
-                            style={styles.hisTopicBody}
-                          >
-                            <Text
-                              style={[
-                                styles.hisTopicTitle,
-                                {
-                                  color: done ? t.inkMuted : t.fg,
-                                  textDecorationLine: done ? 'line-through' : 'none',
-                                },
-                              ]}
-                            >
-                              {tp.title}
-                            </Text>
-                            <View style={styles.tagsRow}>
-                              <Text style={[styles.blockMeta, { color: accentText }]}>
-                                {blocks}×45M
-                              </Text>
-                              {tp.exams.map((ex) => (
-                                <View
-                                  key={ex}
-                                  style={[styles.codeTag, { borderColor: t.hairline }]}
-                                >
-                                  <Text style={[styles.codeTagText, { color: t.inkMuted }]}>
-                                    {EXAM_CODE[ex]}
-                                  </Text>
-                                </View>
-                              ))}
-                              {tp.isCustom ? (
-                                <View style={[styles.codeTag, { borderColor: accentFill }]}>
-                                  <Text style={[styles.codeTagText, { color: accentText }]}>
-                                    CUSTOM
-                                  </Text>
-                                </View>
-                              ) : null}
-                              {tp.mathsHeroStatus === 'COVERED' ? (
-                                <View style={[styles.codeTag, { borderColor: accentFill }]}>
-                                  <Text style={[styles.codeTagText, { color: accentText }]}>
-                                    MH
-                                  </Text>
-                                </View>
-                              ) : tp.mathsHeroStatus === 'BEYOND_MH' ? (
-                                <View style={[styles.codeTag, { borderColor: t.nowFill }]}>
-                                  <Text style={[styles.codeTagText, { color: t.nowText }]}>
-                                    SI ADV
-                                  </Text>
-                                </View>
-                              ) : null}
-                              {is2026 ? (
-                                <View style={[styles.codeTag, { borderColor: t.nowFill }]}>
-                                  <Text style={[styles.codeTagText, { color: t.nowText }]}>
-                                    2026
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </View>
-                            {tp.beyondSyllabusNote ? (
-                              <Text style={[styles.subtopicsLine, { color: t.inkMuted }]}>
-                                {tp.beyondSyllabusNote}
-                              </Text>
-                            ) : null}
-                          </Pressable>
-                          {sub.canPlan || tp.mathsHeroStatus === 'BEYOND_MH' ? (
-                            <Pressable
-                              onPress={() =>
-                                openPlanFor(
-                                  [tp.id],
-                                  done ? `REVISE: ${tp.title}` : `PLAN: ${tp.title}`,
-                                )
-                              }
-                              accessibilityRole="button"
-                              accessibilityLabel={done ? `Revise ${tp.title}` : `Plan ${tp.title}`}
-                              style={styles.rowIconAction}
-                            >
-                              <CalendarPlus size={18} color={accentText} strokeWidth={1.9} />
-                            </Pressable>
-                          ) : null}
-                          <LocalInkSlash
-                            triggerKey={slashKeys[tp.id] ?? 0}
-                            surface={t.isDark ? 'dark' : 'light'}
-                          />
-                        </View>
-                      );
-                    }) : null}
-                  </View>
-                  );
-                }) : null}
+                          {it.text}
+                        </Text>
+                      </Pressable>
+                      <LocalInkSlash
+                        triggerKey={slashKeys[it.id] ?? 0}
+                        surface={t.isDark ? 'dark' : 'light'}
+                      />
+                    </View>
+                  ))}
+                </View>
+              </ScrollView>
+              <View style={[styles.subtopicFooter, { borderTopColor: t.hairline }]}>
+                <Pressable
+                  onPress={() => {
+                    const sub = activeHerUnit.shortLabel;
+                    const uNum = activeHerUnit.unitNumber;
+                    setSelectedHerUnitKey(null);
+                    setCustomEditTarget(null);
+                    setCustomDefaultSubject(sub);
+                    setCustomDefaultUnit(uNum);
+                    setCustomVisible(true);
+                  }}
+                  accessibilityRole="button"
+                  style={[styles.footerOutlineBtn, { borderColor: t.hairline, backgroundColor: t.plane }]}
+                >
+                  <Plus size={15} color={t.fg} strokeWidth={2} />
+                  <Text style={[styles.footerOutlineText, { color: t.fg }]}>Add topic</Text>
+                </Pressable>
+                {activeHerUnit.leftIds.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      const ids = activeHerUnit.leftIds;
+                      const label = `${activeHerUnit.shortLabel} Unit ${activeHerUnit.unitNumber}`;
+                      setSelectedHerUnitKey(null);
+                      openPlanFor(ids, label);
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.footerPrimaryBtn, { backgroundColor: accentFill }]}
+                  >
+                    <Text style={[styles.footerPrimaryText, { color: t.onFill }]}>
+                      Plan this unit
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
-              );
-            })}
-      </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* His Chapter Detail Modal */}
+      {!isHer && detailTopic ? (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          statusBarTranslucent
+          onRequestClose={() => setDetailTopic(null)}
+        >
+          <View style={[styles.backdrop, { backgroundColor: t.scrim }]}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setDetailTopic(null)} />
+            <View
+              style={[
+                styles.detailSheet,
+                {
+                  backgroundColor: t.bgPaper,
+                  borderTopColor: t.hairline,
+                  paddingBottom: Math.max(insets.bottom, 16),
+                },
+              ]}
+            >
+              <View style={styles.handleRow}>
+                <View style={[styles.handle, { backgroundColor: t.hairline }]} />
+              </View>
+              <View style={[styles.modalHead, { borderBottomColor: t.hairline }]}>
+                <View style={styles.flex}>
+                  <Text style={[styles.modalKicker, { color: accentText }]}>
+                    {detailTopic.subject} · {detailTopic.moduleLabel}
+                  </Text>
+                  <Text style={[styles.modalTitle, { color: t.fg }]}>
+                    {detailTopic.title}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setDetailTopic(null)}
+                  accessibilityRole="button"
+                  style={[styles.closeBtn, { backgroundColor: t.plane }]}
+                >
+                  <X size={20} color={t.fg} strokeWidth={2} />
+                </Pressable>
+              </View>
+              <View style={styles.detailBody}>
+                {detailTopic.exams.length > 0 ? (
+                  <View style={styles.examChipsRow}>
+                    {detailTopic.exams.map((ex) => (
+                      <View key={ex} style={[styles.examChip, { backgroundColor: t.accentSoft }]}>
+                        <Text style={[styles.examChipText, { color: accentText }]}>
+                          {EXAM_CODE[ex]}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                {detailTopic.beyondSyllabusNote ? (
+                  <View
+                    style={[
+                      styles.noteBox,
+                      { backgroundColor: t.plane, borderColor: t.hairline },
+                    ]}
+                  >
+                    <Text style={[styles.noteBoxLabel, { color: t.inkMuted }]}>
+                      Focus notes
+                    </Text>
+                    <Text style={[styles.noteBoxText, { color: t.fg }]}>
+                      {detailTopic.beyondSyllabusNote}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={styles.detailActions}>
+                  <TactilePressable
+                    onPress={() => {
+                      const done = Boolean(doneById.get(detailTopic.id));
+                      handleToggle(detailTopic.id, done);
+                      setDetailTopic(null);
+                    }}
+                    style={[styles.footerPrimaryBtn, { backgroundColor: accentFill }]}
+                  >
+                    <Text style={[styles.footerPrimaryText, { color: t.onFill }]}>
+                      {doneById.get(detailTopic.id) ? 'Mark not done' : 'Mark done'}
+                    </Text>
+                  </TactilePressable>
+                  <Pressable
+                    onPress={() => {
+                      const tp = detailTopic;
+                      setDetailTopic(null);
+                      openPlanFor([tp.id], `Plan ${tp.title}`);
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.footerOutlineBtn, { borderColor: t.hairline, backgroundColor: t.plane }]}
+                  >
+                    <Text style={[styles.footerOutlineText, { color: t.fg }]}>
+                      Plan chapter
+                    </Text>
+                  </Pressable>
+                </View>
+                {detailTopic.isCustom && detailTopic.customTarget ? (
+                  <Pressable
+                    onPress={() => {
+                      const target = detailTopic.customTarget!;
+                      setDetailTopic(null);
+                      setCustomEditTarget(target);
+                      setCustomVisible(true);
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.editCustomBtn, { borderColor: t.hairline, backgroundColor: t.plane }]}
+                  >
+                    <Text style={[styles.footerOutlineText, { color: t.fg }]}>
+                      Edit custom topic
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* Instant Search Modal */}
+      <Modal
+        visible={searchVisible}
+        animationType="slide"
+        onRequestClose={() => setSearchVisible(false)}
+      >
+        <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <View style={[styles.searchHeader, { borderBottomColor: t.hairline }]}>
+              <View style={[styles.searchInputWrap, { backgroundColor: t.plane, borderColor: t.hairline }]}>
+                <Search size={17} color={t.inkMuted} strokeWidth={2} />
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  autoFocus
+                  placeholder={isHer ? 'Search units or subtopics...' : 'Search chapters or notes...'}
+                  placeholderTextColor={t.inkMuted}
+                  returnKeyType="search"
+                  style={[styles.searchInput, { color: t.fg }]}
+                />
+                {searchQuery ? (
+                  <Pressable onPress={() => setSearchQuery('')} accessibilityRole="button">
+                    <X size={16} color={t.inkMuted} strokeWidth={2} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={() => setSearchVisible(false)}
+                accessibilityRole="button"
+                style={styles.cancelSearchBtn}
+              >
+                <Text style={[styles.cancelSearchText, { color: accentText }]}>Close</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.searchResultsBody} keyboardShouldPersistTaps="handled">
+              {!searchQuery.trim() ? (
+                <Text style={[styles.searchHint, { color: t.inkMuted }]}>
+                  Type any topic, unit, or keyword to jump straight to its page.
+                </Text>
+              ) : searchResults.length === 0 ? (
+                <Text style={[styles.searchHint, { color: t.inkMuted }]}>
+                  No matches for &ldquo;{searchQuery.trim()}&rdquo;.
+                </Text>
+              ) : (
+                <View style={[styles.searchListCard, { backgroundColor: t.plane, borderColor: t.hairline }]}>
+                  {searchResults.map((res, idx) => (
+                    <Pressable
+                      key={res.id}
+                      onPress={() => {
+                        setSearchVisible(false);
+                        jumpToPage(res.pageIdx);
+                        if (res.herUnit) {
+                          setSelectedHerUnitKey(res.herUnit);
+                        } else if (res.hisTopic) {
+                          setDetailTopic(res.hisTopic);
+                        }
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.searchResultRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.searchResultTitle,
+                          {
+                            color: res.done ? t.inkMuted : t.fg,
+                            textDecorationLine: res.done ? 'line-through' : 'none',
+                          },
+                        ]}
+                      >
+                        {res.title}
+                      </Text>
+                      <Text style={[styles.searchResultMeta, { color: t.inkMuted }]}>
+                        {res.meta}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
 
       <PlanTargetSheet
         visible={planVisible}
@@ -1073,18 +1172,21 @@ export default function SyllabusScreen() {
         preselectedIds={planPreselectedIds}
         titleOverride={planTitle}
         onClose={() => setPlanVisible(false)}
-        onBuilt={({ dayCount, cardCount }) => {
-          showToastWithUndo(`Plan built: ${cardCount} tasks across ${dayCount} days`);
-        }}
       />
 
       <CustomTopicSheet
-        visible={customSheetVisible}
+        visible={customVisible}
         isHer={isHer}
         nursingSemester={nursingSemester}
+        defaultSubject={customDefaultSubject}
+        defaultUnit={
+          typeof customDefaultUnit === 'number'
+            ? `Unit ${customDefaultUnit}`
+            : undefined
+        }
         editTarget={customEditTarget}
         onClose={() => {
-          setCustomSheetVisible(false);
+          setCustomVisible(false);
           setCustomEditTarget(null);
         }}
       />
@@ -1095,197 +1197,262 @@ export default function SyllabusScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  masthead: {
-    paddingHorizontal: GRID.outerMargin,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderBottomWidth: 2,
-  },
-  mastheadTop: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-  },
-  pageTitle: {
-    fontFamily: FONTS.condensed,
-    fontSize: 30,
-    lineHeight: 33,
-    letterSpacing: 0.6,
-  },
-  counterLine: {
-    fontFamily: FONTS.bold,
-    fontSize: 11,
-    letterSpacing: 0.6,
-    fontVariant: ['tabular-nums'],
-    marginTop: 1,
-  },
-  makePlanBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 12,
-  },
-  makePlanText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
-  tabStripWrap: { borderBottomWidth: 1, paddingVertical: 8, gap: 6 },
-  viewModeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     paddingHorizontal: GRID.outerMargin,
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 12,
   },
-  viewSeg: {
-    flex: 1,
+  pageTitle: { fontFamily: FONTS.bold, fontSize: 24, lineHeight: 30, letterSpacing: -0.2 },
+  counterLine: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  headerIcons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBarWrap: { paddingBottom: 10, gap: 8 },
+  tabRow: { paddingHorizontal: GRID.outerMargin, gap: 8 },
+  tabPill: {
     flexDirection: 'row',
-    borderWidth: 1.5,
-    borderRadius: RADIUS.none,
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+  },
+  tabPillText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  tabPillCount: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  filterRow: { paddingHorizontal: GRID.outerMargin, gap: 6 },
+  filterChip: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipText: { fontFamily: FONTS.medium, fontSize: 12 },
+  paperSheet: {
+    flex: 1,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
     overflow: 'hidden',
   },
-  viewSegBtn: {
-    flex: 1,
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  viewSegText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
-  foldDoneBtn: {
-    minHeight: 40,
-    paddingHorizontal: 10,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchIconBtn: {
-    width: 44,
-    minHeight: 40,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  jumpUnitPill: {
-    minWidth: 38,
-    minHeight: 34,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  jumpUnitText: { fontFamily: FONTS.condensed, fontSize: 14, letterSpacing: 0.4 },
-  unitFoldTap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 36,
-  },
-  foldGlyph: { fontFamily: FONTS.condensed, fontSize: 15, width: 22 },
-  rowIconAction: {
-    width: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hisTickAlign: { marginTop: -6 },
-  tabStrip: { paddingHorizontal: GRID.outerMargin, gap: 6 },
-  tabBox: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabBoxText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
-  filterStrip: { paddingHorizontal: GRID.outerMargin, gap: 6 },
-  miniFilter: {
-    minHeight: 36,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniFilterText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: GRID.outerMargin,
-    borderWidth: 1.5,
-    paddingHorizontal: 10,
-    minHeight: 44,
-  },
-  searchInput: { flex: 1, fontFamily: FONTS.medium, fontSize: 14, paddingVertical: 6 },
-  clearSearchBtn: { width: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-  emptyBox: { borderWidth: 1.5, padding: 18, gap: 4 },
-  emptyTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.5 },
-  emptySub: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
-  pageContent: {
-    padding: GRID.outerMargin,
-    gap: 18,
-    paddingBottom: 40,
-  },
-  coursePanel: { borderWidth: 1.5, overflow: 'hidden' },
-  courseHead: {
+  sheetProgressTrack: { height: 3, width: '100%' },
+  sheetProgressFill: { height: 3 },
+  sheetHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1.5,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
     gap: 10,
   },
-  courseTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  courseTitle: { fontFamily: FONTS.condensed, fontSize: 20, lineHeight: 23, letterSpacing: 0.4 },
-  courseMeta: { fontFamily: FONTS.semibold, fontSize: 11, marginTop: 2 },
-  courseNum: {
-    fontFamily: FONTS.condensed,
-    fontSize: 24,
+  sheetTitle: { fontFamily: FONTS.bold, fontSize: 19, lineHeight: 24 },
+  sheetMeta: {
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
-  unitBar: {
+  planSheetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.control,
+  },
+  planSheetText: { fontFamily: FONTS.semibold, fontSize: 13 },
+  sheetBody: { padding: 14, gap: 16, paddingBottom: 24 },
+  sheetEmpty: { paddingVertical: 32, alignItems: 'center' },
+  sheetEmptyText: { fontFamily: FONTS.regular, fontSize: 14 },
+  modBlock: { gap: 8 },
+  modLabel: { fontFamily: FONTS.semibold, fontSize: 12, paddingHorizontal: 2 },
+  gridWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  unitCard: {
+    width: '48.6%',
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  unitCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    gap: 8,
   },
-  unitTitle: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.4 },
-  unitMeta: { fontFamily: FONTS.semibold, fontSize: 10, letterSpacing: 0.4, marginTop: 1, fontVariant: ['tabular-nums'] },
-  planUnitBtn: {
-    minHeight: 36,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  planUnitText: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
-  pointRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingRight: 12,
-    minHeight: 46,
+  unitNumLabel: { fontFamily: FONTS.semibold, fontSize: 12 },
+  unitFrac: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  unitCardTitle: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18, minHeight: 36 },
+  miniBarTrack: { height: 3, borderRadius: 2, overflow: 'hidden' },
+  miniBarFill: { height: 3, borderRadius: 2 },
+  chapterTile: {
+    width: '48.6%',
     position: 'relative',
     overflow: 'hidden',
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
+    padding: 10,
+    gap: 6,
   },
-  pointBody: { flex: 1, paddingVertical: 10 },
-  pointText: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
-  hisTopicRow: {
+  chapterTileTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  chapterTitle: { fontFamily: FONTS.medium, fontSize: 13, lineHeight: 18 },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
+  subtopicSheet: {
+    borderTopLeftRadius: RADIUS.sheet,
+    borderTopRightRadius: RADIUS.sheet,
+    borderTopWidth: 1,
+    maxHeight: '86%',
+  },
+  detailSheet: {
+    borderTopLeftRadius: RADIUS.sheet,
+    borderTopRightRadius: RADIUS.sheet,
+    borderTopWidth: 1,
+  },
+  handleRow: { alignItems: 'center', paddingTop: 10, paddingBottom: 2 },
+  handle: { width: 36, height: 4, borderRadius: RADIUS.pill },
+  modalHead: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingRight: 10,
-    paddingVertical: 8,
-    gap: 2,
-    position: 'relative',
+    justifyContent: 'space-between',
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 8,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    gap: 10,
+  },
+  modalKicker: { fontFamily: FONTS.semibold, fontSize: 12, fontVariant: ['tabular-nums'] },
+  modalTitle: { fontFamily: FONTS.bold, fontSize: 19, lineHeight: 25, marginTop: 2 },
+  closeBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subtopicBody: { padding: GRID.outerMargin, paddingBottom: 12 },
+  subtopicCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
     overflow: 'hidden',
   },
-  hisTopicBody: { flex: 1, gap: 4, paddingTop: 6 },
-  hisTopicTitle: { fontFamily: FONTS.bold, fontSize: 15, lineHeight: 20 },
-  tagsRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5 },
-  blockMeta: { fontFamily: FONTS.bold, fontSize: 10, fontVariant: ['tabular-nums'], marginRight: 2 },
-  codeTag: { borderWidth: 1, paddingHorizontal: 5, paddingVertical: 1 },
-  codeTagText: { fontFamily: FONTS.bold, fontSize: 9, letterSpacing: 0.4 },
-  subtopicsLine: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },
+  subtopicRow: {
+    position: 'relative',
+    overflow: 'hidden',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+    minHeight: 54,
+  },
+  subtopicText: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
+  subtopicFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: GRID.outerMargin,
+    paddingTop: 12,
+    borderTopWidth: 1,
+  },
+  footerOutlineBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  footerOutlineText: { fontFamily: FONTS.medium, fontSize: 14 },
+  footerPrimaryBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADIUS.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footerPrimaryText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  detailBody: { padding: GRID.outerMargin, gap: 12 },
+  examChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  examChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  examChipText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  noteBox: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    padding: 14,
+    gap: 4,
+  },
+  noteBoxLabel: { fontFamily: FONTS.semibold, fontSize: 12 },
+  noteBoxText: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
+  detailActions: { flexDirection: 'row', gap: 10 },
+  editCustomBtn: {
+    minHeight: 44,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: GRID.outerMargin,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  searchInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    minHeight: 44,
+    borderRadius: RADIUS.control,
+    borderWidth: 1,
+  },
+  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 15 },
+  cancelSearchBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  cancelSearchText: { fontFamily: FONTS.semibold, fontSize: 15 },
+  searchResultsBody: { padding: GRID.outerMargin, paddingBottom: 32 },
+  searchHint: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
+  searchListCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  searchResultRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 2,
+  },
+  searchResultTitle: { fontFamily: FONTS.medium, fontSize: 15, lineHeight: 20 },
+  searchResultMeta: { fontFamily: FONTS.regular, fontSize: 12 },
 });

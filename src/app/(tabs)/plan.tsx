@@ -406,17 +406,35 @@ export default function PlanScreen() {
           text: 'Clear day',
           style: 'destructive',
           onPress: () => {
-            const snapshot = [...rawSelectedCards];
+            const snapshot = [...selectedCards];
             const removedTopics = snapshot
               .filter((c) => c.topicId && c.state === 'DONE')
               .map((c) => ({ topicId: c.topicId!, cardId: c.id }));
-            clearDay(selectedDateIso).forEach((blkId) => removeExternalStudyBlock(blkId));
+            if (activeClassTestMode) {
+              const keptRegular = rawSelectedCards.filter(
+                (c) => !isClassTestCard(c, activeClassTestMode.milestoneId),
+              );
+              for (const c of snapshot) {
+                if (c.logBlockId) removeExternalStudyBlock(c.logBlockId);
+              }
+              saveManualWeek({ [selectedDateIso]: keptRegular });
+            } else {
+              clearDay(selectedDateIso).forEach((blkId) => removeExternalStudyBlock(blkId));
+            }
             for (const rt of removedTopics) {
               reconcileTopicMasteryOnUndo(rt.topicId, hasOtherDoneCards(rt.topicId, rt.cardId));
             }
             triggerHaptic('selection');
             showToastWithUndo(`Cleared ${formatDayHeading(selectedDateIso)}`, () => {
-              saveManualWeek({ [selectedDateIso]: snapshot });
+              const restoreList = activeClassTestMode
+                ? [
+                    ...rawSelectedCards.filter(
+                      (c) => !isClassTestCard(c, activeClassTestMode.milestoneId),
+                    ),
+                    ...snapshot,
+                  ]
+                : snapshot;
+              saveManualWeek({ [selectedDateIso]: restoreList });
               for (const c of snapshot) {
                 if ((c.state === 'DONE' || c.state === 'STUDIED') && c.logBlockId) {
                   logExternalStudyBlock({
