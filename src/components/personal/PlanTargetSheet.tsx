@@ -102,6 +102,7 @@ export function PlanTargetSheet({
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [startDateIso, setStartDateIso] = useState<string>(todayIso);
   const [showCal, setShowCal] = useState(false);
+  const [spreadMode, setSpreadMode] = useState<'DAYS' | 'PACE'>('DAYS');
   const [daysInput, setDaysInput] = useState('7');
   const [dailyTasks, setDailyTasks] = useState<number>(2);
   const [pickQuery, setPickQuery] = useState('');
@@ -234,26 +235,36 @@ export function PlanTargetSheet({
 
   const parsedDays = parseInt(daysInput, 10);
   const daysValid = Number.isFinite(parsedDays) && parsedDays >= 1;
-  const totalDays = daysValid ? Math.min(180, parsedDays) : 1;
+  const rawTotalDays = daysValid ? Math.min(180, parsedDays) : 1;
   const expandedBlockCount = useMemo(() => countExpandedSpreadBlocks(chosenItems), [chosenItems]);
 
+  // Honest mutually consistent spread math — NEVER shows contradictory days × pace!
+  const effectiveDays =
+    spreadMode === 'DAYS'
+      ? rawTotalDays
+      : Math.max(1, Math.min(180, Math.ceil(Math.max(1, expandedBlockCount) / Math.max(1, dailyTasks))));
+  const effectiveDailyTasks =
+    spreadMode === 'DAYS'
+      ? Math.max(1, Math.ceil(Math.max(1, expandedBlockCount) / Math.max(1, rawTotalDays)))
+      : Math.max(1, dailyTasks);
+  const finishDateIso = addDays(startDateIso as StudyDate, Math.max(0, effectiveDays - 1));
   const pendingToReplace = useMemo(() => {
     let count = 0;
-    for (let i = 0; i < totalDays; i += 1) {
+    for (let i = 0; i < effectiveDays; i += 1) {
       const iso = addDays(startDateIso as StudyDate, i);
       count += (cardsByDate[iso] ?? []).filter((c) => c.state === 'PENDING' && !c.pinned).length;
     }
     return count;
-  }, [totalDays, startDateIso, cardsByDate]);
+  }, [effectiveDays, startDateIso, cardsByDate]);
 
   const commitBuild = () => {
     const result = buildSpreadDays({
       workspaceId: activeWorkspaceId,
       startDateIso,
-      totalDays,
-      dailyTasks,
+      totalDays: effectiveDays,
+      dailyTasks: effectiveDailyTasks,
       items: chosenItems,
-      includeSundayRevision: totalDays >= 7,
+      includeSundayRevision: effectiveDays >= 7,
       existingCardsByDate: cardsByDate,
     });
     const saved = saveManualWeek(result.days);
@@ -485,70 +496,119 @@ export function PlanTargetSheet({
                     />
                   ) : null}
 
-                  <BoundSectionRule label="Spread across how many days?" style={styles.innerRule} />
-                  <View style={styles.chipRow}>
-                    {DAY_PRESETS.map((d) => {
-                      const sel = totalDays === d && daysValid;
-                      return (
-                        <Pressable
-                          key={d}
-                          onPress={() => setDaysInput(String(d))}
-                          style={[
-                            styles.chip,
-                            {
-                              borderColor: sel ? accentFill : t.hairline,
-                              backgroundColor: sel ? accentFill : 'transparent',
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>
-                            {d}d
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                    <TextInput
-                      value={daysInput}
-                      onChangeText={(txt) => setDaysInput(txt.replace(/[^0-9]/g, ''))}
-                      keyboardType="number-pad"
-                      placeholder="Days"
-                      placeholderTextColor={t.inkMuted}
-                      style={[styles.daysInput, { color: t.fg, borderBottomColor: t.fg }]}
-                    />
+                  <BoundSectionRule label="How should we spread them?" style={styles.innerRule} />
+                  <View style={[styles.modeRow, { borderColor: t.fg }]}>
+                    <Pressable
+                      onPress={() => setSpreadMode('DAYS')}
+                      style={[
+                        styles.modeBtn,
+                        { backgroundColor: spreadMode === 'DAYS' ? t.fg : 'transparent' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modeText,
+                          { color: spreadMode === 'DAYS' ? t.bg : t.fg },
+                        ]}
+                      >
+                        BY DAYS
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setSpreadMode('PACE')}
+                      style={[
+                        styles.modeBtn,
+                        {
+                          borderLeftWidth: 1.5,
+                          borderLeftColor: t.fg,
+                          backgroundColor: spreadMode === 'PACE' ? t.fg : 'transparent',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modeText,
+                          { color: spreadMode === 'PACE' ? t.bg : t.fg },
+                        ]}
+                      >
+                        BY PACE
+                      </Text>
+                    </Pressable>
                   </View>
 
-                  <BoundSectionRule label="Tasks per day" style={styles.innerRule} />
-                  <View style={styles.chipRow}>
-                    {DAILY_PRESETS.map((n) => {
-                      const sel = dailyTasks === n;
-                      return (
-                        <Pressable
-                          key={n}
-                          onPress={() => setDailyTasks(n)}
-                          style={[
-                            styles.chip,
-                            {
-                              flex: 1,
-                              borderColor: sel ? accentFill : t.hairline,
-                              backgroundColor: sel ? accentFill : 'transparent',
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>
-                            {n}/day
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                  {spreadMode === 'DAYS' ? (
+                    <>
+                      <BoundSectionRule label="Finish in how many days?" style={styles.innerRule} />
+                      <View style={styles.chipRow}>
+                        {DAY_PRESETS.map((d) => {
+                          const sel = rawTotalDays === d && daysValid;
+                          return (
+                            <Pressable
+                              key={d}
+                              onPress={() => setDaysInput(String(d))}
+                              style={[
+                                styles.chip,
+                                {
+                                  borderColor: sel ? accentFill : t.hairline,
+                                  backgroundColor: sel ? accentFill : 'transparent',
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>
+                                {d}d
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                        <TextInput
+                          value={daysInput}
+                          onChangeText={(txt) => setDaysInput(txt.replace(/[^0-9]/g, ''))}
+                          keyboardType="number-pad"
+                          placeholder="Days"
+                          placeholderTextColor={t.inkMuted}
+                          style={[styles.daysInput, { color: t.fg, borderBottomColor: t.fg }]}
+                        />
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <BoundSectionRule label="Tasks per day" style={styles.innerRule} />
+                      <View style={styles.chipRow}>
+                        {DAILY_PRESETS.map((n) => {
+                          const sel = dailyTasks === n;
+                          return (
+                            <Pressable
+                              key={n}
+                              onPress={() => setDailyTasks(n)}
+                              style={[
+                                styles.chip,
+                                {
+                                  flex: 1,
+                                  borderColor: sel ? accentFill : t.hairline,
+                                  backgroundColor: sel ? accentFill : 'transparent',
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.chipText, { color: sel ? t.onFill : t.fg }]}>
+                                {n}/day
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </>
+                  )}
 
                   <View style={[styles.summaryStrip, { borderColor: t.fg, backgroundColor: t.accentSoft }]}>
                     <Text style={[styles.summaryLine, { color: t.fg }]}>
-                      {expandedBlockCount} {expandedBlockCount === 1 ? 'session' : 'sessions'} from{' '}
-                      {pickedCount} {pickedCount === 1 ? 'chapter' : 'chapters'}
+                      {expandedBlockCount} {expandedBlockCount === 1 ? 'session' : 'sessions'} ÷{' '}
+                      {spreadMode === 'DAYS'
+                        ? `${effectiveDays} ${effectiveDays === 1 ? 'day' : 'days'} = ${effectiveDailyTasks}/day`
+                        : `${effectiveDailyTasks}/day = ${effectiveDays} ${effectiveDays === 1 ? 'day' : 'days'}`}
                     </Text>
                     <Text style={[styles.summarySub, { color: t.inkMuted }]}>
-                      {daysValid ? `${totalDays} days` : 'Invalid days'} starting {formatFriendlyDate(startDateIso)} · {dailyTasks}/day
+                      {formatFriendlyDate(startDateIso)} → {formatFriendlyDate(finishDateIso)} ({pickedCount}{' '}
+                      {pickedCount === 1 ? 'chapter' : 'chapters'})
                     </Text>
                   </View>
                 </ScrollView>
@@ -624,6 +684,9 @@ const styles = StyleSheet.create({
   pickAllText: { fontFamily: FONTS.bold, fontSize: 12 },
   step2Body: { paddingLeft: 20, paddingRight: GRID.outerMargin, paddingBottom: 24, gap: 12 },
   innerRule: { paddingHorizontal: 0, paddingTop: 10 },
+  modeRow: { flexDirection: 'row', borderWidth: 1.5 },
+  modeBtn: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  modeText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.7 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
   chip: {
     flexDirection: 'row',

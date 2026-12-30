@@ -85,6 +85,7 @@ export function CustomTopicSheet({
   const [mins, setMins] = useState<number>(45);
   const [examTags, setExamTags] = useState<Record<string, boolean>>({});
   const [customUnitOpen, setCustomUnitOpen] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -134,9 +135,10 @@ export function CustomTopicSheet({
   const handleSave = () => {
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      showKuonAlert('Add a title', 'Enter a short topic name before saving.');
+      setInlineError('Enter a short topic name before saving.');
       return;
     }
+    setInlineError(null);
     const selectedExams = Object.entries(examTags)
       .filter(([, on]) => on)
       .map(([id]) => id);
@@ -232,7 +234,10 @@ export function CustomTopicSheet({
               <BoundSectionRule label="01 · TITLE" style={styles.ruleNoPad} />
               <TextInput
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(v) => {
+                  setTitle(v);
+                  if (inlineError) setInlineError(null);
+                }}
                 autoFocus={!editTarget}
                 placeholder="e.g. Extra PYQ Trap or College Lecture"
                 placeholderTextColor={t.inkMuted}
@@ -278,7 +283,11 @@ export function CustomTopicSheet({
                 label={isHer ? '03 · UNIT' : '03 · MODULE'}
                 style={styles.ruleNoPad}
               />
-              <View style={styles.tagWrap}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.unitScrollRow}
+              >
                 {quickUnits.map((u) => {
                   const sel = unitLabel === u;
                   return (
@@ -316,7 +325,7 @@ export function CustomTopicSheet({
                     {customUnitOpen ? 'HIDE CUSTOM' : '+ CUSTOM UNIT'}
                   </Text>
                 </Pressable>
-              </View>
+              </ScrollView>
               {customUnitOpen || (unitLabel && !quickUnits.includes(unitLabel)) ? (
                 <TextInput
                   value={unitLabel}
@@ -431,6 +440,11 @@ export function CustomTopicSheet({
                 },
               ]}
             >
+              {inlineError ? (
+                <Text style={[styles.inlineErr, { color: t.nowText }]}>
+                  {inlineError}
+                </Text>
+              ) : null}
               <Pressable
                 onPress={handleSave}
                 disabled={!title.trim()}
@@ -496,6 +510,8 @@ const styles = StyleSheet.create({
   },
   multiInput: { minHeight: 82 },
   tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  unitScrollRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
+  inlineErr: { fontFamily: FONTS.semibold, fontSize: 12, marginBottom: 6 },
   tabChip: {
     borderWidth: 1,
     borderLeftWidth: 3,

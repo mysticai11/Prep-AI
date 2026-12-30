@@ -154,6 +154,7 @@ export function WeeklyImportSheet({
   const [mapToSelectedWeek, setMapToSelectedWeek] = useState(false);
   const [jsonDrawerOpen, setJsonDrawerOpen] = useState(false);
   const [showSampleBox, setShowSampleBox] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) return null;
@@ -223,14 +224,14 @@ export function WeeklyImportSheet({
 
   const handleSave = () => {
     if (!effectivePayload) {
-      showKuonAlert(
-        'Cannot import yet',
+      setInlineError(
         parsed && !parsed.ok
           ? parsed.error
           : 'Pick a ready-made week or paste a valid schedule first.',
       );
       return;
     }
+    setInlineError(null);
     const overwrittenTopicIds = !keepDone
       ? Object.keys(effectivePayload.days)
           .flatMap((d) => cardsByDate[d] ?? [])
@@ -543,6 +544,11 @@ export function WeeklyImportSheet({
                 },
               ]}
             >
+              {inlineError ? (
+                <Text style={[styles.inlineErr, { color: t.nowText }]}>
+                  {inlineError}
+                </Text>
+              ) : null}
               <Pressable
                 onPress={handleSave}
                 disabled={!parsed?.ok}
@@ -683,7 +689,9 @@ const styles = StyleSheet.create({
     paddingRight: GRID.outerMargin,
     paddingTop: 12,
     borderTopWidth: 1.5,
+    gap: 6,
   },
+  inlineErr: { fontFamily: FONTS.semibold, fontSize: 12 },
   saveBtn: {
     minHeight: 50,
     flexDirection: 'row',

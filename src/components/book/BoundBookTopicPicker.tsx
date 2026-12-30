@@ -8,11 +8,10 @@ import {
   View,
 } from 'react-native';
 import { Search, X } from 'lucide-react-native';
-import { CelInkSlashText } from './BoundBookPrimitives';
 import { MangaHandTick } from '../manga/MangaHandTick';
 import { triggerHaptic } from '../../core/native/haptics';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS } from '../../theme/tokens';
+import { FONTS, GRID } from '../../theme/tokens';
 
 export interface BoundPickerItem {
   id: string;
@@ -31,8 +30,8 @@ export interface BoundPickerTab {
 }
 
 /**
- * Shared right-edge colored physical index-tab chapter picker matching the Syllabus book.
- * Selections are preserved across tab switches and search queries.
+ * Clean horizontal-tab bound-book topic picker (zero wrapped vertical right-edge tabs!).
+ * Selections persist cleanly across tab switches and search queries.
  */
 export function BoundBookTopicPicker({
   items,
@@ -57,6 +56,7 @@ export function BoundBookTopicPicker({
 }) {
   const t = useTokens();
   const [activeTabKey, setActiveTabKey] = useState<string>(tabs[0]?.key ?? '');
+  const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
 
   const safeTabKey = tabs.some((tb) => tb.key === activeTabKey)
@@ -108,137 +108,142 @@ export function BoundBookTopicPicker({
 
       {topExtra}
 
-      <View style={styles.bodyRow}>
-        {/* Left numbered ruled page */}
-        <View style={styles.listCol}>
-          <View style={[styles.subBar, { borderBottomColor: t.fg }]}>
-            <Text style={[styles.subBarTitle, { color: t.inkMuted }]}>
-              {query.trim()
-                ? `SEARCH · ${visibleItems.length}`
-                : `${activeTabLabel} · ${visibleItems.length}`}
-            </Text>
-            {onSelectTabAll && !query.trim() && visibleItems.length > 0 ? (
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('selection');
-                  onSelectTabAll(safeTabKey);
-                }}
-                accessibilityRole="button"
-                hitSlop={6}
-              >
-                <Text style={[styles.selectAllText, { color: accentText }]}>
-                  {allTabSelected ? 'CLEAR TAB' : 'SELECT TAB'}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <ScrollView
-            style={styles.flex}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {visibleItems.length === 0 ? (
-              <Text style={[styles.emptyText, { color: t.inkMuted }]}>
-                No matching chapters.
-              </Text>
-            ) : (
-              visibleItems.map((it, idx) => {
-                const checked = Boolean(selectedIds[it.id]);
-                return (
-                  <View
-                    key={it.id}
-                    style={[
-                      styles.row,
-                      {
-                        borderBottomColor: t.hairline,
-                        backgroundColor: checked
-                          ? t.accentSoft
-                          : it.done
-                            ? t.successSoft
-                            : 'transparent',
-                      },
-                    ]}
-                  >
-                    <MangaHandTick
-                      checked={checked}
-                      tone={isHer ? 'now' : 'action'}
-                      size={22}
-                      accessibilityLabel={`Select ${it.title}`}
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        onToggle(it.id);
-                      }}
-                    />
-                    <Text
-                      style={[
-                        styles.num,
-                        { color: checked ? accentText : t.inkMuted },
-                      ]}
-                    >
-                      {String(idx + 1).padStart(2, '0')}
-                    </Text>
-                    <Pressable
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        onToggle(it.id);
-                      }}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked }}
-                      style={styles.flex}
-                    >
-                      <CelInkSlashText
-                        slashed={Boolean(it.done && !checked)}
-                        color={it.done && !checked ? t.inkMuted : t.fg}
-                        slashColor={accentText}
-                        style={styles.rowTitle}
-                      >
-                        {it.title}
-                      </CelInkSlashText>
-                      {it.meta ? (
-                        <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
-                          {it.meta}
-                        </Text>
-                      ) : null}
-                    </Pressable>
-                  </View>
-                );
-              })
-            )}
-          </ScrollView>
-        </View>
-
-        {/* Right-edge protruding physical colored index tabs */}
-        <View style={styles.tabRail}>
+      {/* Clean horizontal scrollable subject tabs */}
+      {!query.trim() ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.tabStrip,
+            { borderBottomColor: t.fg, backgroundColor: t.bg },
+          ]}
+          style={styles.tabScroll}
+        >
           {tabs.map((tb) => {
-            const active = !query.trim() && safeTabKey === tb.key;
+            const active = safeTabKey === tb.key;
             return (
               <Pressable
                 key={tb.key}
                 onPress={() => {
                   triggerHaptic('selection');
-                  if (query.trim()) onQueryChange('');
                   setActiveTabKey(tb.key);
                 }}
-                accessibilityRole="button"
+                accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
-                accessibilityLabel={`Switch to ${tb.code}`}
                 style={[
-                  styles.indexTab,
-                  {
-                    backgroundColor: tb.color,
-                    opacity: active ? 1 : 0.62,
-                    paddingLeft: active ? 6 : 4,
-                    borderColor: active ? '#111111' : 'rgba(0,0,0,0.22)',
-                  },
+                  styles.topTab,
+                  active && { borderBottomWidth: 3, borderBottomColor: accentFill },
                 ]}
               >
-                <Text style={styles.indexTabText}>{tb.code}</Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.topTabText,
+                    { color: active ? accentText : t.inkMuted },
+                  ]}
+                >
+                  {tb.code}
+                </Text>
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
+      ) : null}
+
+      <View style={[styles.subBar, { borderBottomColor: t.hairline }]}>
+        <Text style={[styles.subBarTitle, { color: t.inkMuted }]}>
+          {query.trim()
+            ? `SEARCH · ${visibleItems.length}`
+            : `${activeTabLabel} · ${visibleItems.length}`}
+        </Text>
+        {onSelectTabAll && !query.trim() && visibleItems.length > 0 ? (
+          <Pressable
+            onPress={() => {
+              triggerHaptic('selection');
+              onSelectTabAll(safeTabKey);
+            }}
+            accessibilityRole="button"
+            hitSlop={6}
+          >
+            <Text style={[styles.selectAllText, { color: accentText }]}>
+              {allTabSelected ? 'CLEAR TAB' : 'SELECT TAB'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      <ScrollView
+        style={styles.flex}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {visibleItems.length === 0 ? (
+          <Text style={[styles.emptyText, { color: t.inkMuted }]}>
+            No matching chapters.
+          </Text>
+        ) : (
+          visibleItems.map((it, idx) => {
+            const checked = Boolean(selectedIds[it.id]);
+            return (
+              <View
+                key={it.id}
+                style={[
+                  styles.row,
+                  {
+                    borderBottomColor: t.hairline,
+                    backgroundColor: checked ? t.accentSoft : 'transparent',
+                  },
+                ]}
+              >
+                <MangaHandTick
+                  checked={checked}
+                  tone={isHer ? 'now' : 'action'}
+                  size={22}
+                  accessibilityLabel={`Select ${it.title}`}
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    onToggle(it.id);
+                  }}
+                />
+                <Text
+                  style={[
+                    styles.num,
+                    { color: checked ? accentText : t.inkMuted },
+                  ]}
+                >
+                  {String(idx + 1).padStart(2, '0')}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('selection');
+                    onToggle(it.id);
+                  }}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked }}
+                  style={styles.flex}
+                >
+                  <Text
+                    style={[
+                      styles.rowTitle,
+                      {
+                        color: it.done && !checked ? t.inkMuted : t.fg,
+                        textDecorationLine: it.done && !checked ? 'line-through' : 'none',
+                      },
+                    ]}
+                  >
+                    {it.title}
+                  </Text>
+                  {it.meta ? (
+                    <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
+                      {it.meta}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -250,7 +255,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingLeft: 20,
+    paddingLeft: 18,
     paddingRight: 10,
     minHeight: 46,
     borderBottomWidth: 1,
@@ -266,21 +271,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bodyRow: {
-    flex: 1,
+  tabScroll: { flexGrow: 0 },
+  tabStrip: {
     flexDirection: 'row',
+    paddingHorizontal: GRID.outerMargin,
+    borderBottomWidth: 1.5,
+    gap: 4,
   },
-  listCol: {
-    flex: 1,
-    paddingLeft: 14,
+  topTab: {
+    minHeight: 42,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: -1.5,
+  },
+  topTabText: {
+    fontFamily: FONTS.condensed,
+    fontSize: 14,
+    letterSpacing: 0.7,
   },
   subBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingLeft: 18,
+    paddingRight: GRID.outerMargin,
     paddingVertical: 7,
-    borderBottomWidth: 1.5,
+    borderBottomWidth: 1,
   },
   subBarTitle: {
     fontFamily: FONTS.bold,
@@ -302,45 +319,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 9,
-    minHeight: 46,
+    paddingLeft: 6,
+    paddingRight: GRID.outerMargin,
+    paddingVertical: 8,
+    minHeight: 48,
     borderBottomWidth: 1,
   },
   num: {
     fontFamily: FONTS.bold,
     fontSize: 10.5,
-    width: 18,
+    width: 20,
     fontVariant: ['tabular-nums'],
   },
   rowTitle: {
     fontFamily: FONTS.medium,
-    fontSize: 13.5,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 19,
   },
   rowMeta: {
     fontFamily: FONTS.regular,
     fontSize: 11,
     marginTop: 1,
-  },
-  tabRail: {
-    width: 32,
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 10,
-  },
-  indexTab: {
-    paddingVertical: 10,
-    paddingRight: 4,
-    borderWidth: 1,
-    borderRightWidth: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  indexTabText: {
-    fontFamily: FONTS.bold,
-    fontSize: 8.5,
-    color: '#1A1A1A',
-    letterSpacing: 0.4,
   },
 });

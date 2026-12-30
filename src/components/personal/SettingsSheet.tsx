@@ -332,9 +332,9 @@ export function SettingsSheet({
           >
             <View style={[styles.header, { borderBottomColor: t.fg }]}>
               <View style={styles.flex}>
-                <Text style={[styles.title, { color: t.fg }]}>COLOPHON</Text>
+                <Text style={[styles.title, { color: t.fg }]}>SETTINGS</Text>
                 <Text style={[styles.subtitle, { color: t.inkMuted }]}>
-                  {isHer ? 'HER NOTEBOOK · SETTINGS' : 'HIS NOTEBOOK · SETTINGS'}
+                  {isHer ? 'HER NOTEBOOK' : 'HIS NOTEBOOK'}
                 </Text>
               </View>
               <Pressable

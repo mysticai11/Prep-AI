@@ -107,6 +107,7 @@ export function ClassTestSheet({
   const [title, setTitle] = useState('');
   const [testDate, setTestDate] = useState<string>(() => addDays(todayIso as StudyDate, 7));
   const [showCal, setShowCal] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [planningItem, setPlanningItem] = useState<{
@@ -243,13 +244,17 @@ export function ClassTestSheet({
   const handleSaveForm = () => {
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      showKuonAlert('Add a title', 'Give this class test a short name before saving.');
+      setInlineError('Enter a short test name before saving.');
       return;
     }
     const ids = Object.entries(selectedIds)
       .filter(([, on]) => on)
       .map(([id]) => id);
-    if (ids.length === 0) return;
+    if (ids.length === 0) {
+      setInlineError('Select at least one chapter or unit.');
+      return;
+    }
+    setInlineError(null);
     triggerHaptic('success');
     if (isEditingExisting && activeMilestone) {
       updateExamMilestone({
@@ -584,7 +589,10 @@ export function ClassTestSheet({
                 <View style={[styles.formTop, { borderBottomColor: t.hairline }]}>
                   <TextInput
                     value={title}
-                    onChangeText={setTitle}
+                    onChangeText={(v) => {
+                      setTitle(v);
+                      if (inlineError) setInlineError(null);
+                    }}
                     placeholder="Test name (e.g. Micro Unit 3)"
                     placeholderTextColor={t.inkMuted}
                     returnKeyType="done"
@@ -617,9 +625,10 @@ export function ClassTestSheet({
                   items={pickerItems}
                   tabs={pickerTabs}
                   selectedIds={selectedIds}
-                  onToggle={(id) =>
-                    setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }))
-                  }
+                  onToggle={(id) => {
+                    if (inlineError) setInlineError(null);
+                    setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+                  }}
                   onSelectTabAll={(tabKey) => {
                     const ids = pickerItems
                       .filter((it) => it.tabKey === tabKey && !it.done)
@@ -645,6 +654,11 @@ export function ClassTestSheet({
                     },
                   ]}
                 >
+                  {inlineError ? (
+                    <Text style={[styles.inlineErr, { color: t.nowText }]}>
+                      {inlineError}
+                    </Text>
+                  ) : null}
                   <Pressable
                     onPress={handleSaveForm}
                     disabled={selectedCount === 0}
@@ -740,5 +754,6 @@ const styles = StyleSheet.create({
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 42, borderBottomWidth: 1 },
   dateLabel: { flex: 1, fontFamily: FONTS.medium, fontSize: 13 },
   dateValue: { fontFamily: FONTS.semibold, fontSize: 13, fontVariant: ['tabular-nums'] },
-  footer: { paddingLeft: 20, paddingRight: GRID.outerMargin, paddingTop: 10, borderTopWidth: 1.5 },
+  footer: { paddingLeft: 20, paddingRight: GRID.outerMargin, paddingTop: 10, borderTopWidth: 1.5, gap: 6 },
+  inlineErr: { fontFamily: FONTS.semibold, fontSize: 12 },
 });
