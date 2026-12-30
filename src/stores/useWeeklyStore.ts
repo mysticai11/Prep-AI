@@ -62,6 +62,10 @@ interface WeeklyStoreState {
     days: Record<string, WeeklyCard[]>,
   ) => { dayCount: number; cardCount: number; removedBlockIds: string[] };
 
+  replaceWorkspaceCardsAfterResume: (
+    nextCardsByDate: Record<string, WeeklyCard[]>,
+  ) => void;
+
   addCardToDay: (
     dateIso: string,
     input: {
@@ -257,6 +261,28 @@ export const useWeeklyStore = create<WeeklyStoreState>((set, get) => ({
       cardsByDate: { ...s.cardsByDate, ...normalized },
     }));
     return { dayCount: Object.keys(normalized).length, cardCount: totalCards, removedBlockIds };
+  },
+
+  replaceWorkspaceCardsAfterResume: (nextCardsByDate) => {
+    const wsId = get().workspaceId;
+    if (!wsId) return;
+    const prevByDate = get().cardsByDate;
+    const allDates = new Set<string>([
+      ...Object.keys(prevByDate),
+      ...Object.keys(nextCardsByDate),
+    ]);
+    const normalized: Record<string, WeeklyCard[]> = {};
+    for (const dateIso of allDates) {
+      normalized[dateIso] = (nextCardsByDate[dateIso] ?? []).map((c, idx) => ({
+        ...c,
+        workspaceId: wsId,
+        dateIso,
+        position: idx,
+      }));
+    }
+    const db = getDatabase();
+    replaceMultipleWeeklyDays(db, wsId, normalized);
+    set({ cardsByDate: normalized });
   },
 
   addCardToDay: (dateIso, input) => {

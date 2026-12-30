@@ -528,6 +528,7 @@ interface ExamStoreState {
     nursingSemester?: NursingSemesterNumber;
     nursingSubjectExamDates?: Record<string, string | null>;
   }) => void;
+  setActiveClassTestMode: (mode: ActiveClassTestMode | null) => void;
   logTopicSessionKeepGoing: (payload: {
     topicId: string;
     mins: number;
@@ -2460,6 +2461,25 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     set({
       workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
       toastMessage: onlyNameChanged ? 'Name saved.' : 'Schedule saved.',
+    });
+  },
+
+  setActiveClassTestMode: (mode) => {
+    const fresh = get();
+    const ws = fresh.workspaces.find((w) => w.id === fresh.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      activeClassTestMode: mode,
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify(nextProfile),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
     });
   },
 
