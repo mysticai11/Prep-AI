@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
+  Easing,
+  useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -13,16 +15,19 @@ import { triggerHaptic } from '../../core/native/haptics';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+const CHECK_LEN = 26;
+
 /**
- * 60/120fps pure-SVG hand-drawn ink check circle (ZERO Skia GPU canvases per row!).
- * Animates a crisp Reanimated micro-pop on toggle so even 100+ syllabus items feel instantaneous.
- * Touch target is strictly 48x48dp (or 52x52dp via hitSlop).
+ * 60/120fps pure-SVG hand-brushed ink square checkbox (ZERO rounded SaaS checkbox, ZERO Skia GPU canvas).
+ * Animates a tactile brush-stroke checkmark draw + crisp spring pop on toggle.
+ * Touch target is strictly 48x48dp (or larger via hitSlop).
  */
 export const MangaHandTick = React.memo(function MangaHandTick({
   checked,
   partial = false,
   tone = 'action',
-  size = 26,
+  size = 24,
   accessibilityLabel,
   onPress,
 }: {
@@ -40,48 +45,71 @@ export const MangaHandTick = React.memo(function MangaHandTick({
   const reduced = Boolean(sysReduced || reducedPref || !sakugaEnabled);
 
   const scale = useSharedValue(1);
+  const drawProgress = useSharedValue(checked ? 1 : 0);
   const prevCheckedRef = useRef(checked);
 
   useEffect(() => {
-    if (prevCheckedRef.current === checked) return;
+    if (prevCheckedRef.current === checked) {
+      drawProgress.value = checked ? 1 : 0;
+      return;
+    }
     prevCheckedRef.current = checked;
     if (reduced) {
       scale.value = 1;
+      drawProgress.value = checked ? 1 : 0;
       return;
     }
     if (checked) {
       scale.value = withSequence(
-        withTiming(0.84, { duration: 55 }),
-        withSpring(1, { damping: 14, stiffness: 360, mass: 0.55 }),
+        withTiming(0.8, { duration: 55 }),
+        withSpring(1, { damping: 12, stiffness: 390, mass: 0.55 }),
       );
+      drawProgress.value = 0;
+      drawProgress.value = withTiming(1, {
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+      });
     } else {
       scale.value = withSequence(
-        withTiming(0.92, { duration: 45 }),
+        withTiming(0.9, { duration: 45 }),
         withSpring(1, { damping: 18, stiffness: 320, mass: 0.5 }),
       );
+      drawProgress.value = withTiming(0, { duration: 90 });
     }
-  }, [checked, reduced, scale]);
+  }, [checked, reduced, scale, drawProgress]);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
+  const checkAnimatedProps = useAnimatedProps(() => ({
+    strokeDashoffset: CHECK_LEN * (1 - drawProgress.value),
+  }));
+
   const accentFill = tone === 'now' ? t.nowFill : t.actionFill;
   const accentText = tone === 'now' ? t.nowText : t.actionText;
   const isPartial = partial && !checked;
-  const ringColor = checked ? accentFill : isPartial ? accentText : t.controlOutline;
+  const strokeColor = checked ? accentFill : isPartial ? accentText : t.controlOutline;
   const svgSize = size + 6;
 
-  const { circlePath, checkPath, partialSlashPath } = useMemo(() => {
-    const cx = svgSize / 2;
-    const cy = svgSize / 2;
-    const r = size / 2 - 2;
-    const circle = `M ${(cx - r * 0.94).toFixed(1)} ${(cy + r * 0.06).toFixed(1)} C ${(cx - r * 1.02).toFixed(1)} ${(cy - r * 0.76).toFixed(1)}, ${(cx - r * 0.24).toFixed(1)} ${(cy - r * 1.02).toFixed(1)}, ${(cx + r * 0.22).toFixed(1)} ${(cy - r * 0.95).toFixed(1)} C ${(cx + r * 0.86).toFixed(1)} ${(cy - r * 0.82).toFixed(1)}, ${(cx + r * 1.03).toFixed(1)} ${(cy - r * 0.06).toFixed(1)}, ${(cx + r * 0.93).toFixed(1)} ${(cy + r * 0.30).toFixed(1)} C ${(cx + r * 0.79).toFixed(1)} ${(cy + r * 0.95).toFixed(1)}, ${(cx + r * 0.02).toFixed(1)} ${(cy + r * 1.02).toFixed(1)}, ${(cx - r * 0.35).toFixed(1)} ${(cy + r * 0.92).toFixed(1)} C ${(cx - r * 0.85).toFixed(1)} ${(cy + r * 0.75).toFixed(1)}, ${(cx - r * 0.91).toFixed(1)} ${(cy + r * 0.33).toFixed(1)}, ${(cx - r * 0.94).toFixed(1)} ${(cy + r * 0.06).toFixed(1)} Z`;
+  const { framePath, checkPath, partialSlashPath } = useMemo(() => {
+    const pad = 4;
+    const w = svgSize - pad * 2;
+    const h = svgSize - pad * 2;
+    // Authentic hand-inked square brush box (tiny natural wobble, zero SaaS rounding!)
+    const fp = [
+      `M ${(pad + 0.4).toFixed(1)} ${(pad + 0.7).toFixed(1)}`,
+      `C ${(pad + w * 0.35).toFixed(1)} ${(pad - 0.5).toFixed(1)}, ${(pad + w * 0.7).toFixed(1)} ${(pad + 0.2).toFixed(1)}, ${(pad + w - 0.3).toFixed(1)} ${(pad + 0.6).toFixed(1)}`,
+      `C ${(pad + w + 0.6).toFixed(1)} ${(pad + h * 0.35).toFixed(1)}, ${(pad + w - 0.2).toFixed(1)} ${(pad + h * 0.72).toFixed(1)}, ${(pad + w - 0.6).toFixed(1)} ${(pad + h - 0.3).toFixed(1)}`,
+      `C ${(pad + w * 0.68).toFixed(1)} ${(pad + h + 0.4).toFixed(1)}, ${(pad + w * 0.3).toFixed(1)} ${(pad + h - 0.2).toFixed(1)}, ${(pad + 0.6).toFixed(1)} ${(pad + h - 0.6).toFixed(1)}`,
+      `C ${(pad - 0.4).toFixed(1)} ${(pad + h * 0.66).toFixed(1)}, ${(pad + 0.1).toFixed(1)} ${(pad + h * 0.3).toFixed(1)}, ${(pad + 0.4).toFixed(1)} ${(pad + 0.7).toFixed(1)}`,
+      'Z',
+    ].join(' ');
 
-    const check = `M ${(cx - r * 0.42).toFixed(1)} ${(cy + r * 0.04).toFixed(1)} L ${(cx - r * 0.12).toFixed(1)} ${(cy + r * 0.38).toFixed(1)} L ${(cx + r * 0.52).toFixed(1)} ${(cy - r * 0.38).toFixed(1)}`;
-    const ps = `M ${(cx - r * 0.44).toFixed(1)} ${(cy + r * 0.42).toFixed(1)} L ${(cx + r * 0.44).toFixed(1)} ${(cy - r * 0.42).toFixed(1)}`;
-    return { circlePath: circle, checkPath: check, partialSlashPath: ps };
-  }, [svgSize, size]);
+    const cp = `M ${(pad + w * 0.14).toFixed(1)} ${(pad + h * 0.52).toFixed(1)} L ${(pad + w * 0.41).toFixed(1)} ${(pad + h * 0.80).toFixed(1)} L ${(pad + w * 1.06).toFixed(1)} ${(pad + h * 0.04).toFixed(1)}`;
+    const ps = `M ${(pad + w * 0.20).toFixed(1)} ${(pad + h * 0.80).toFixed(1)} L ${(pad + w * 0.80).toFixed(1)} ${(pad + h * 0.20).toFixed(1)}`;
+    return { framePath: fp, checkPath: cp, partialSlashPath: ps };
+  }, [svgSize]);
 
   return (
     <Pressable
@@ -93,17 +121,18 @@ export const MangaHandTick = React.memo(function MangaHandTick({
       accessibilityState={{ checked: checked ? true : isPartial ? 'mixed' : false }}
       accessibilityLabel={accessibilityLabel}
       hitSlop={6}
-      style={({ pressed }) => [styles.hit, { opacity: pressed ? 0.78 : 1 }]}
+      style={({ pressed }) => [styles.hit, { opacity: pressed ? 0.75 : 1 }]}
     >
       <Animated.View style={[styles.center, { width: svgSize, height: svgSize }, animStyle]}>
         <Svg width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`}>
-          {checked ? <Path d={circlePath} fill={accentFill} /> : null}
-          {isPartial ? <Path d={circlePath} fill={t.accentSoft} /> : null}
+          {isPartial ? <Path d={framePath} fill={t.accentSoft} /> : null}
           <Path
-            d={circlePath}
+            d={framePath}
             fill="none"
-            stroke={ringColor}
-            strokeWidth={checked ? 1.8 : isPartial ? 1.9 : 1.7}
+            stroke={strokeColor}
+            strokeWidth={checked ? 1.8 : isPartial ? 1.9 : 1.55}
+            strokeLinejoin="round"
+            opacity={checked ? 0.82 : 0.85}
           />
           {isPartial ? (
             <Path
@@ -115,13 +144,15 @@ export const MangaHandTick = React.memo(function MangaHandTick({
             />
           ) : null}
           {checked ? (
-            <Path
+            <AnimatedPath
               d={checkPath}
               fill="none"
-              stroke={t.onFill}
-              strokeWidth={2.6}
+              stroke={accentFill}
+              strokeWidth={2.9}
               strokeLinecap="round"
               strokeLinejoin="round"
+              strokeDasharray={CHECK_LEN}
+              animatedProps={checkAnimatedProps}
             />
           ) : null}
         </Svg>
