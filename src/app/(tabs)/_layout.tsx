@@ -1,7 +1,13 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { ClassTestSheet } from '../../components/personal/ClassTestSheet';
 import { NotesModal } from '../../components/personal/NotesModal';
@@ -14,10 +20,21 @@ import {
 } from '../../core/onboarding/onboardingGuard';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
+import { useSakugaStore } from '../../stores/useSakugaStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS } from '../../theme/tokens';
 
-const TAB_ORDER = ['index', 'plan', 'subjects'] as const;
+const HIS_TABS = [
+  { name: 'index', label: 'Today', href: '/' },
+  { name: 'subjects', label: 'Syllabus', href: '/subjects' },
+  { name: 'progress', label: 'Progress', href: '/progress' },
+] as const;
+
+const HER_TABS = [
+  { name: 'index', label: 'Today', href: '/' },
+  { name: 'plan', label: 'Plan', href: '/plan' },
+  { name: 'subjects', label: 'Syllabus', href: '/subjects' },
+] as const;
 
 type KuonTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
@@ -30,21 +47,40 @@ function BoundBookTabBar({
   const navRouter = useRouter();
   const t = useTokens();
   const insets = useSafeAreaInsets();
+  const sysReduced = useReducedMotion();
+  const sakugaEnabled = useSakugaStore((s) => s.sakugaEnabled);
+  const reduced = Boolean(sysReduced || !sakugaEnabled);
 
-  const visibleRoutes = useMemo(
-    () =>
-      TAB_ORDER.map((name) => state.routes.find((r) => r.name === name)).filter(
-        (r): r is NonNullable<typeof r> => Boolean(r),
-      ),
-    [state.routes],
-  );
-
+  const tabDefs = isHer ? HER_TABS : HIS_TABS;
   const activeRouteName = state.routes[state.index]?.name ?? 'index';
+  const activeSlot = Math.max(
+    0,
+    tabDefs.findIndex((td) => td.name === activeRouteName),
+  );
   const accentText = isHer ? t.nowText : t.actionText;
   const accentFill = isHer ? t.nowFill : t.actionFill;
 
+  const [barWidth, setBarWidth] = useState(0);
+  const slotWidth = barWidth > 0 ? barWidth / tabDefs.length : 0;
+  const indicatorX = useSharedValue(0);
+
+  useEffect(() => {
+    if (slotWidth <= 0) return;
+    const target = activeSlot * slotWidth + 18;
+    if (reduced) {
+      indicatorX.value = target;
+    } else {
+      indicatorX.value = withSpring(target, { damping: 18, stiffness: 320, mass: 0.65 });
+    }
+  }, [activeSlot, slotWidth, reduced, indicatorX]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+  }));
+
   return (
     <View
+      onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
       style={[
         styles.tabBarRoot,
         {
@@ -54,51 +90,48 @@ function BoundBookTabBar({
         },
       ]}
     >
-      {visibleRoutes.map((route) => {
-        const focused = route.name === activeRouteName;
-        const color = focused ? accentText : t.inkMuted;
-        const label =
-          route.name === 'index'
-            ? 'Today'
-            : route.name === 'plan'
-              ? 'Plan'
-              : 'Syllabus';
-        const href =
-          route.name === 'index'
-            ? '/'
-            : route.name === 'plan'
-              ? '/plan'
-              : '/subjects';
+      {slotWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingIndicator,
+            {
+              width: Math.max(24, slotWidth - 36),
+              backgroundColor: accentFill,
+            },
+            indicatorStyle,
+          ]}
+        />
+      ) : null}
 
+      {tabDefs.map((td) => {
+        const focused = td.name === activeRouteName;
+        const color = focused ? accentText : t.inkMuted;
         return (
           <Pressable
-            key={route.key}
+            key={td.name}
             onPress={() => {
               if (!focused) {
                 triggerHaptic('selection');
-                navRouter.navigate(href as never);
+                navRouter.navigate(td.href as never);
               }
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
-            accessibilityLabel={label}
-            style={[
-              styles.tabItem,
-              {
-                borderTopColor: focused ? accentFill : 'transparent',
-              },
-            ]}
+            accessibilityLabel={td.label}
+            style={styles.tabItem}
           >
             <Text
               style={[
                 styles.tabLabel,
                 {
                   color,
-                  fontFamily: focused ? FONTS.bold : FONTS.medium,
+                  fontFamily: focused ? FONTS.condensed : FONTS.bold,
+                  fontSize: focused ? 14 : 12,
                 },
               ]}
             >
-              {label.toUpperCase()}
+              {td.label.toUpperCase()}
             </Text>
           </Pressable>
         );
@@ -142,8 +175,12 @@ export default function TabsLayout() {
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'Today' }} />
-        <Tabs.Screen name="plan" options={{ title: 'Plan' }} />
+        <Tabs.Screen name="plan" options={{ title: 'Plan', href: isHer ? '/plan' : null }} />
         <Tabs.Screen name="subjects" options={{ title: 'Syllabus' }} />
+        <Tabs.Screen
+          name="progress"
+          options={{ title: 'Progress', href: isHer ? null : '/progress' }}
+        />
         <Tabs.Screen name="notes" options={{ href: null }} />
         <Tabs.Screen name="drills" options={{ href: null }} />
       </Tabs>
@@ -162,19 +199,24 @@ const styles = StyleSheet.create({
   tabBarRoot: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    borderTopWidth: 1.5,
+    borderTopWidth: 2,
+    position: 'relative',
+  },
+  slidingIndicator: {
+    position: 'absolute',
+    top: -2,
+    left: 0,
+    height: 3.5,
+    zIndex: 5,
   },
   tabItem: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    borderTopWidth: 2.5,
-    marginTop: -1.5,
-    paddingTop: 4,
+    paddingTop: 2,
   },
   tabLabel: {
-    fontSize: 12,
-    letterSpacing: 1.0,
+    letterSpacing: 1.1,
   },
 });

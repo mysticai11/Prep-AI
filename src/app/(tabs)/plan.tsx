@@ -234,6 +234,7 @@ export default function PlanScreen() {
           done: prog.done,
           total: prog.total,
           leftIds: prog.leftIds,
+          allIds: ids,
         };
       });
   }, [isHer, examMilestones, activeWorkspaceId, nursingSemester, canonicalTopics, todayIso]);
@@ -248,8 +249,10 @@ export default function PlanScreen() {
     title: string;
     examDate: string;
     leftIds: string[];
+    allIds: string[];
   }) => {
-    const atomicIds = expandCleanOrAtomicIdsToAtomic(ms.leftIds);
+    const targetIds = ms.leftIds.length > 0 ? ms.leftIds : ms.allIds;
+    const atomicIds = expandCleanOrAtomicIdsToAtomic(targetIds);
     const topicById = new Map(canonicalTopics.map((ct) => [ct.id, ct]));
     const items = atomicIds.map((id) => {
       const ct = topicById.get(id);
@@ -633,11 +636,7 @@ export default function PlanScreen() {
                     styles.ruledRow,
                     {
                       borderBottomColor: t.hairline,
-                      backgroundColor: isDone
-                        ? t.successSoft
-                        : isStudied
-                          ? t.accentSoft
-                          : 'transparent',
+                      backgroundColor: isStudied ? t.accentSoft : 'transparent',
                       opacity: isSkipped ? 0.55 : 1,
                     },
                   ]}
@@ -662,14 +661,17 @@ export default function PlanScreen() {
                     accessibilityRole="button"
                     style={styles.rowBody}
                   >
-                    <CelInkSlashText
-                      slashed={isDone}
-                      color={isDone || isSkipped ? t.inkMuted : t.fg}
-                      slashColor={accentText}
-                      style={styles.rowTitle}
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        {
+                          color: isDone || isSkipped ? t.inkMuted : t.fg,
+                          textDecorationLine: isDone ? 'line-through' : 'none',
+                        },
+                      ]}
                     >
                       {card.title}
-                    </CelInkSlashText>
+                    </Text>
                     <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
                       {card.subject}
                       {isStudied ? ' · Part done' : isSkipped ? ' · Skipped' : ''}
@@ -763,7 +765,7 @@ export default function PlanScreen() {
                             Finish
                           </Text>
                         </Pressable>
-                      ) : ms.leftIds.length > 0 ? (
+                      ) : ms.total > 0 ? (
                         <Pressable
                           onPress={() => handleStartClassTestFocus(ms)}
                           accessibilityRole="button"

@@ -13,10 +13,14 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, Search, X } from 'lucide-react-native';
-import { BoundBookShell, CelInkSlashText } from '../../components/book/BoundBookPrimitives';
+import {
+  BoundBookShell,
+  VerticalKuonSeal,
+} from '../../components/book/BoundBookPrimitives';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
 import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
+import { MangaHalftoneBand } from '../../components/manga/MangaPrimitives';
 import {
   CustomTopicSheet,
   type CustomTopicEditTarget,
@@ -44,50 +48,50 @@ import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
 import { FONTS, GRID } from '../../theme/tokens';
 
-const HIS_PAGE_SIZE = 15;
-
 const HIS_SUBJECT_META: ReadonlyArray<{
   subject: TriExamSubject;
-  code: string;
-  tabColor: string;
+  tabLabel: string;
   officialHeader: string;
 }> = [
-  { subject: 'Computers', code: 'CMP', tabColor: '#7B94EB', officialHeader: 'COMPUTER PROFICIENCY' },
-  { subject: 'English', code: 'ENG', tabColor: '#8FC2DE', officialHeader: 'GENERAL ENGLISH' },
-  { subject: 'GA & J&K UT', code: 'GA', tabColor: '#ECD074', officialHeader: 'J&K UT & GENERAL AWARENESS' },
-  { subject: 'Reasoning', code: 'RSN', tabColor: '#EB97B2', officialHeader: 'GENERAL REASONING' },
-  { subject: 'Quant & Maths', code: 'MTH', tabColor: '#A3CFA9', officialHeader: 'QUANTITATIVE APTITUDE' },
+  { subject: 'Computers', tabLabel: 'Computers', officialHeader: 'COMPUTER PROFICIENCY' },
+  { subject: 'English', tabLabel: 'English', officialHeader: 'GENERAL ENGLISH' },
+  { subject: 'GA & J&K UT', tabLabel: 'GA & J&K', officialHeader: 'J&K UT & GENERAL AWARENESS' },
+  { subject: 'Reasoning', tabLabel: 'Reasoning', officialHeader: 'GENERAL REASONING' },
+  { subject: 'Quant & Maths', tabLabel: 'Maths', officialHeader: 'QUANTITATIVE APTITUDE' },
 ];
 
-const HER_TAB_COLORS = ['#ECD074', '#EB97B2', '#8FC2DE', '#A3CFA9', '#C7B0E5'] as const;
-
-interface SyllabusPageItem {
+interface SheetItem {
   id: string;
   title: string;
-  sectionLabel: string;
+  subject: string;
+  mins: number;
   isCustom: boolean;
   customTarget?: CustomTopicEditTarget;
 }
 
-interface SyllabusPage {
+interface SheetSection {
   key: string;
-  tabKey: string;
   title: string;
-  officialTitle: string;
-  subtitle: string;
-  pageNumInGroup: number;
-  pageCountInGroup: number;
-  items: SyllabusPageItem[];
-  subjectName: string;
+  items: SheetItem[];
 }
 
-interface IndexTab {
+interface SubjectSheet {
   key: string;
-  code: string;
-  color: string;
-  firstPageIdx: number;
+  tabLabel: string;
+  officialHeader: string;
+  sections: SheetSection[];
+  done: number;
+  total: number;
 }
 
+/**
+ * Printed Manga-Index Syllabus Sheet:
+ * - Clean horizontal scrollable top subject tabs (ZERO wrapped vertical side tabs!)
+ * - Sharp 0dp subject masthead with whisper Ben-Day halftone strip
+ * - Continuous single-sheet open paper (ZERO Page 1/15 pagination, ZERO card boxes!)
+ * - Strict `!seedIds.has(...)` deduplication so Nursing topics NEVER render 2×
+ * - Physical `済`/`花` Hanko stamp slam on every completed Module / Unit header
+ */
 export default function SyllabusScreen() {
   const t = useTokens();
   const insets = useSafeAreaInsets();
@@ -95,15 +99,17 @@ export default function SyllabusScreen() {
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
   const toggleTopicLearned = useExamStore((s) => s.toggleTopicLearned);
+  const logExternalStudyBlock = useExamStore((s) => s.logExternalStudyBlock);
+  const removeExternalStudyBlock = useExamStore((s) => s.removeExternalStudyBlock);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
   const syncCardsForTopicMastery = useWeeklyStore((s) => s.syncCardsForTopicMastery);
   const { todayIso } = useLiveCalendarDate();
 
-  const [viewStyle, setViewStyle] = useState<'BOOKLET' | 'OFFICIAL'>('BOOKLET');
-  const [pageIdx, setPageIdx] = useState(0);
+  const [activeTabKey, setActiveTabKey] = useState<string>('');
   const [searchVisible, setSearchVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [slashKeys, setSlashKeys] = useState<Record<string, number>>({});
+  const [stampKeys, setStampKeys] = useState<Record<string, number>>({});
   const [customVisible, setCustomVisible] = useState(false);
   const [customEditTarget, setCustomEditTarget] = useState<CustomTopicEditTarget | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -126,11 +132,6 @@ export default function SyllabusScreen() {
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
 
-  useEffect(() => {
-    setPageIdx(0);
-    setSearchQuery('');
-  }, [activeWorkspaceId, nursingSemester]);
-
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
     for (const ct of canonicalTopics) {
@@ -139,571 +140,569 @@ export default function SyllabusScreen() {
     return map;
   }, [canonicalTopics]);
 
-  const { pages, tabs, totalDone, totalItems } = useMemo(() => {
-    const builtPages: SyllabusPage[] = [];
-    const builtTabs: IndexTab[] = [];
+  const { sheets, totalDone, totalItems } = useMemo(() => {
+    const built: SubjectSheet[] = [];
     let allDone = 0;
     let allTotal = 0;
 
     if (isHer) {
       const semSeed = getNursingSemesterSeed(nursingSemester);
-      semSeed.courses.forEach((course, cIdx) => {
-        const firstIdx = builtPages.length;
-        builtTabs.push({
-          key: course.courseCode,
-          code: course.shortLabel.slice(0, 4).toUpperCase(),
-          color: HER_TAB_COLORS[cIdx % HER_TAB_COLORS.length],
-          firstPageIdx: firstIdx,
-        });
-        const unitCount = course.units.length;
-        course.units.forEach((unit, uIdx) => {
+      const seedIds = new Set<string>();
+      const preCustom = canonicalTopics.filter((ct) => (ct.is_custom ?? 0) === 1);
+
+      for (const course of semSeed.courses) {
+        const sections: SheetSection[] = [];
+        let sDone = 0;
+        let sTotal = 0;
+
+        for (const unit of course.units) {
           const rawTopics = unit.topics.length > 0 ? unit.topics : [unit.title];
-          const items: SyllabusPageItem[] = rawTopics.map((txt, idx) => ({
-            id: buildNursingAtomicTopicId(
+          const items: SheetItem[] = rawTopics.map((txt, idx) => {
+            const id = buildNursingAtomicTopicId(
               nursingSemester,
               course.courseCode,
               unit.unitNumber,
               idx + 1,
-            ),
-            title: cleanNursingTopicTitle(txt.trim()),
-            sectionLabel: `UNIT ${unit.unitNumber}`,
-            isCustom: false,
-          }));
-          // Include custom topics attached to this course & unit
-          const customRows = canonicalTopics.filter((ct) => {
-            if ((ct.is_custom ?? 0) !== 1) return false;
-            const matchesCourse =
-              ct.subject === course.shortLabel ||
-              (ct.course_guidance && ct.course_guidance.includes(course.courseCode));
-            if (!matchesCourse) return false;
-            const mUnit = /Unit\s+(\d+)/i.exec(ct.pyq_frequency_label ?? '');
-            return mUnit ? Number(mUnit[1]) === unit.unitNumber : false;
+            );
+            seedIds.add(id);
+            return {
+              id,
+              title: cleanNursingTopicTitle(txt.trim()),
+              subject: course.shortLabel,
+              mins: 35,
+              isCustom: false,
+            };
           });
-          for (const ct of customRows) {
-            items.push({
-              id: ct.id,
-              title: ct.title,
-              sectionLabel: `UNIT ${unit.unitNumber}`,
-              isCustom: true,
-              customTarget: {
-                id: ct.id,
-                title: ct.title,
-                subject: ct.subject,
-                unitOrModuleLabel: ct.pyq_frequency_label?.trim() || `Unit ${unit.unitNumber}`,
-                mins: Math.round((ct.est_hours || 0.5) * 60),
-                note: ct.trap_2026_note ?? undefined,
-                courseGuidance: ct.course_guidance,
-              },
-            });
-          }
-          allTotal += items.length;
-          allDone += items.filter((it) => doneById.get(it.id)).length;
-          const cleanUTitle = cleanNursingUnitTitle(unit.title);
-          builtPages.push({
+          sTotal += items.length;
+          sDone += items.filter((it) => doneById.get(it.id)).length;
+          sections.push({
             key: `${course.courseCode}_u${unit.unitNumber}`,
-            tabKey: course.courseCode,
-            title: `${course.shortLabel} · Unit ${unit.unitNumber}`,
-            officialTitle: `${course.courseCode} · ${course.subjectName.toUpperCase()}`,
-            subtitle: `${cleanUTitle} (${unit.hours} hrs)`,
-            pageNumInGroup: uIdx + 1,
-            pageCountInGroup: unitCount,
+            title: `UNIT ${unit.unitNumber} · ${cleanNursingUnitTitle(unit.title).toUpperCase()}`,
             items,
-            subjectName: course.shortLabel,
           });
-        });
-      });
-    } else {
-      const hisCustom = canonicalTopics.filter(
-        (ct) => (ct.is_custom ?? 0) === 1 && !ct.id.startsWith('cust_her_'),
-      );
-      HIS_SUBJECT_META.forEach((meta) => {
-        const firstIdx = builtPages.length;
-        builtTabs.push({
-          key: meta.subject,
-          code: meta.code,
-          color: meta.tabColor,
-          firstPageIdx: firstIdx,
-        });
-        const seedRows: SyllabusPageItem[] = TRI_EXAM_TOPICS.filter(
-          (tp) => tp.subject === meta.subject,
-        ).map((tp) => ({
-          id: tp.id,
-          title: tp.title,
-          sectionLabel: tp.moduleLabel,
-          isCustom: false,
-        }));
-        const customRows: SyllabusPageItem[] = hisCustom
-          .filter((ct) => ct.subject === meta.subject)
-          .map((ct) => ({
+        }
+
+        // Strict !seedIds.has(...) guard so legacy poisoned rows NEVER duplicate!
+        const courseCustom = preCustom.filter(
+          (ct) =>
+            !seedIds.has(ct.id) &&
+            (ct.subject === course.shortLabel ||
+              (ct.course_guidance && ct.course_guidance.includes(course.courseCode))),
+        );
+        for (const ct of courseCustom) {
+          const mUnit = /Unit\s+(\d+)/i.exec(ct.pyq_frequency_label ?? '');
+          const targetKey = mUnit ? `${course.courseCode}_u${Number(mUnit[1])}` : null;
+          const customItem: SheetItem = {
             id: ct.id,
             title: ct.title,
-            sectionLabel: ct.pyq_frequency_label?.trim() || 'Custom',
+            subject: ct.subject,
+            mins: Math.round((ct.est_hours || 0.5) * 60),
             isCustom: true,
             customTarget: {
               id: ct.id,
               title: ct.title,
               subject: ct.subject,
               unitOrModuleLabel: ct.pyq_frequency_label?.trim() || 'Custom',
+              mins: Math.round((ct.est_hours || 0.5) * 60),
+              note: ct.trap_2026_note ?? undefined,
+              courseGuidance: ct.course_guidance,
+            },
+          };
+          const sec = targetKey ? sections.find((s) => s.key === targetKey) : null;
+          if (sec) {
+            sec.items.push(customItem);
+          } else {
+            let customSec = sections.find((s) => s.key === `${course.courseCode}_custom`);
+            if (!customSec) {
+              customSec = {
+                key: `${course.courseCode}_custom`,
+                title: 'CUSTOM TOPICS',
+                items: [],
+              };
+              sections.push(customSec);
+            }
+            customSec.items.push(customItem);
+          }
+          sTotal += 1;
+          if (doneById.get(ct.id)) sDone += 1;
+        }
+
+        allDone += sDone;
+        allTotal += sTotal;
+        built.push({
+          key: course.courseCode,
+          tabLabel: course.shortLabel,
+          officialHeader: `${course.courseCode} · ${course.subjectName.toUpperCase()}`,
+          sections,
+          done: sDone,
+          total: sTotal,
+        });
+      }
+    } else {
+      const seedIds = new Set(TRI_EXAM_TOPICS.map((tp) => tp.id));
+      const customRows = canonicalTopics.filter(
+        (ct) =>
+          (ct.is_custom ?? 0) === 1 &&
+          !ct.id.startsWith('cust_her_') &&
+          !seedIds.has(ct.id),
+      );
+
+      for (const meta of HIS_SUBJECT_META) {
+        const sectionMap = new Map<string, SheetItem[]>();
+        const seedItems = TRI_EXAM_TOPICS.filter((tp) => tp.subject === meta.subject);
+        for (const tp of seedItems) {
+          const list = sectionMap.get(tp.moduleLabel) ?? [];
+          list.push({
+            id: tp.id,
+            title: tp.title,
+            subject: tp.subject,
+            mins: tp.recommendedMins,
+            isCustom: false,
+          });
+          sectionMap.set(tp.moduleLabel, list);
+        }
+        for (const ct of customRows.filter((c) => c.subject === meta.subject)) {
+          const mod = ct.pyq_frequency_label?.trim() || 'Custom';
+          const list = sectionMap.get(mod) ?? [];
+          list.push({
+            id: ct.id,
+            title: ct.title,
+            subject: ct.subject,
+            mins: Math.round((ct.est_hours || 0.75) * 60),
+            isCustom: true,
+            customTarget: {
+              id: ct.id,
+              title: ct.title,
+              subject: ct.subject,
+              unitOrModuleLabel: mod,
               mins: Math.round((ct.est_hours || 0.75) * 60),
               note: ct.trap_2026_note ?? undefined,
               courseGuidance: ct.course_guidance,
             },
-          }));
-        const allSubItems = [...seedRows, ...customRows];
-        allTotal += allSubItems.length;
-        allDone += allSubItems.filter((it) => doneById.get(it.id)).length;
-
-        const chunks: SyllabusPageItem[][] = [];
-        for (let i = 0; i < allSubItems.length; i += HIS_PAGE_SIZE) {
-          chunks.push(allSubItems.slice(i, i + HIS_PAGE_SIZE));
-        }
-        chunks.forEach((chunk, cIdx) => {
-          builtPages.push({
-            key: `${meta.subject}_p${cIdx + 1}`,
-            tabKey: meta.subject,
-            title: meta.subject,
-            officialTitle: meta.officialHeader,
-            subtitle:
-              chunks.length > 1
-                ? `Official Syllabus · Part ${cIdx + 1} of ${chunks.length}`
-                : `Official Syllabus · ${allSubItems.length} chapters`,
-            pageNumInGroup: cIdx + 1,
-            pageCountInGroup: chunks.length,
-            items: chunk,
-            subjectName: meta.subject,
           });
+          sectionMap.set(mod, list);
+        }
+
+        const sections: SheetSection[] = [...sectionMap.entries()].map(([mod, items], idx) => ({
+          key: `${meta.subject}_${idx}`,
+          title: mod.toUpperCase(),
+          items,
+        }));
+        const sTotal = sections.reduce((sum, s) => sum + s.items.length, 0);
+        const sDone = sections.reduce(
+          (sum, s) => sum + s.items.filter((it) => doneById.get(it.id)).length,
+          0,
+        );
+        allDone += sDone;
+        allTotal += sTotal;
+
+        built.push({
+          key: meta.subject,
+          tabLabel: meta.tabLabel,
+          officialHeader: `${meta.officialHeader} · ${sTotal} SUBTOPICS`,
+          sections,
+          done: sDone,
+          total: sTotal,
         });
-      });
+      }
     }
 
-    return { pages: builtPages, tabs: builtTabs, totalDone: allDone, totalItems: allTotal };
+    return { sheets: built, totalDone: allDone, totalItems: allTotal };
   }, [isHer, nursingSemester, canonicalTopics, doneById]);
 
-  const safeIdx = Math.min(pageIdx, Math.max(0, pages.length - 1));
-  const activePage = pages[safeIdx];
-  const pageDoneCount = activePage
-    ? activePage.items.filter((it) => doneById.get(it.id)).length
-    : 0;
-  const pageAllDone =
-    Boolean(activePage && activePage.items.length > 0 && pageDoneCount === activePage.items.length);
+  useEffect(() => {
+    if (!activeTabKey || !sheets.some((s) => s.key === activeTabKey)) {
+      setActiveTabKey(sheets[0]?.key ?? '');
+    }
+  }, [sheets, activeTabKey, activeWorkspaceId, nursingSemester]);
+
+  const activeSheet = sheets.find((s) => s.key === activeTabKey) ?? sheets[0];
 
   const handleToggle = useCallback(
-    (id: string, currentlyDone: boolean) => {
-      toggleTopicLearned(id);
-      syncCardsForTopicMastery(id, todayIso, !currentlyDone);
-      if (!currentlyDone) {
+    (item: SheetItem, section: SheetSection, currentlyDone: boolean) => {
+      const nextDone = !currentlyDone;
+      toggleTopicLearned(item.id);
+      syncCardsForTopicMastery(item.id, todayIso, nextDone);
+
+      // Track deterministic daily syllabus block so His Today ("Logged in Syllabus today") stays live!
+      const blockId = `syl_${item.id}_${todayIso}`;
+      if (nextDone) {
+        logExternalStudyBlock({
+          id: blockId,
+          subject: item.subject,
+          title: item.title,
+          mins: item.mins || 30,
+          topicId: item.id,
+          completedAtDateIso: todayIso,
+        });
         triggerHaptic('success');
         const nonce = Date.now();
-        setSlashKeys((prev) => ({ ...prev, [id]: nonce }));
-        triggerSakuga({ kind: 'BLOCK_DONE', nonce });
+        setSlashKeys((prev) => ({ ...prev, [item.id]: nonce }));
+        // Check if this tick just completed the entire section/unit!
+        const secDoneAfter = section.items.every((it) =>
+          it.id === item.id ? true : Boolean(doneById.get(it.id)),
+        );
+        if (secDoneAfter) {
+          setStampKeys((prev) => ({ ...prev, [section.key]: nonce }));
+          triggerSakuga({
+            kind: 'BLOCK_DONE',
+            nonce,
+          });
+        }
       } else {
+        removeExternalStudyBlock(blockId);
         triggerHaptic('selection');
       }
     },
-    [toggleTopicLearned, syncCardsForTopicMastery, todayIso, triggerSakuga],
+    [
+      toggleTopicLearned,
+      syncCardsForTopicMastery,
+      logExternalStudyBlock,
+      removeExternalStudyBlock,
+      todayIso,
+      doneById,
+      triggerSakuga,
+      isHer,
+    ],
   );
-
-  const goToPage = (idx: number) => {
-    const clamped = Math.max(0, Math.min(pages.length - 1, idx));
-    if (clamped !== safeIdx) {
-      triggerHaptic('selection');
-      setPageIdx(clamped);
-      scrollRef.current?.scrollTo({ y: 0, animated: false });
-    }
-  };
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    const hits: Array<{
-      id: string;
-      title: string;
-      meta: string;
-      done: boolean;
-      targetPageIdx: number;
-    }> = [];
-    pages.forEach((pg, idx) => {
-      for (const it of pg.items) {
-        if (
-          it.title.toLowerCase().includes(q) ||
-          it.sectionLabel.toLowerCase().includes(q) ||
-          pg.title.toLowerCase().includes(q)
-        ) {
-          hits.push({
-            id: it.id,
-            title: it.title,
-            meta: `${pg.title} · p.${pg.pageNumInGroup}/${pg.pageCountInGroup}`,
-            done: Boolean(doneById.get(it.id)),
-            targetPageIdx: idx,
-          });
+    const hits: Array<{ item: SheetItem; section: SheetSection; sheet: SubjectSheet }> = [];
+    for (const sh of sheets) {
+      for (const sec of sh.sections) {
+        for (const it of sec.items) {
+          if (
+            it.title.toLowerCase().includes(q) ||
+            sec.title.toLowerCase().includes(q) ||
+            sh.tabLabel.toLowerCase().includes(q)
+          ) {
+            hits.push({ item: it, section: sec, sheet: sh });
+          }
         }
       }
-    });
-    return hits.slice(0, 40);
-  }, [searchQuery, pages, doneById]);
-
-  // Group items by sectionLabel when rendering Official Paper view
-  const officialSections = useMemo(() => {
-    if (!activePage) return [];
-    const groups: Array<{ label: string; items: Array<SyllabusPageItem & { num: number }> }> = [];
-    const byLabel = new Map<string, Array<SyllabusPageItem & { num: number }>>();
-    activePage.items.forEach((it, idx) => {
-      const entry = { ...it, num: (activePage.pageNumInGroup - 1) * HIS_PAGE_SIZE + idx + 1 };
-      const existing = byLabel.get(it.sectionLabel);
-      if (existing) {
-        existing.push(entry);
-      } else {
-        const list = [entry];
-        byLabel.set(it.sectionLabel, list);
-        groups.push({ label: it.sectionLabel, items: list });
-      }
-    });
-    return groups;
-  }, [activePage]);
-
-  const toRoman = (n: number): string => {
-    const pairs: Array<[number, string]> = [
-      [10, 'X'],
-      [9, 'IX'],
-      [5, 'V'],
-      [4, 'IV'],
-      [1, 'I'],
-    ];
-    let val = n;
-    let out = '';
-    for (const [num, sym] of pairs) {
-      while (val >= num) {
-        out += sym;
-        val -= num;
-      }
     }
-    return out || String(n);
-  };
+    return hits.slice(0, 60);
+  }, [searchQuery, sheets]);
+
+  let runningNum = 1;
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
       <BoundBookShell>
-        {/* Top bar: Title + Booklet/Official toggle + Search + Add */}
-        <View style={[styles.topBar, { borderBottomColor: t.fg }]}>
+        {/* Header */}
+        <View style={[styles.header, { borderBottomColor: t.fg }]}>
           <View style={styles.flex}>
-            <Text style={[styles.pageHeading, { color: t.fg }]}>Syllabus</Text>
-            <Text style={[styles.counterSub, { color: t.inkMuted }]}>
-              {totalDone}/{totalItems} crossed off
+            <Text style={[styles.title, { color: t.fg }]}>SYLLABUS</Text>
+            <Text style={[styles.sub, { color: t.inkMuted }]}>
+              {totalDone} / {totalItems} DONE · {isHer ? `SEM ${nursingSemester}` : 'ATOMIC 2026'}
             </Text>
           </View>
-          <View style={[styles.viewToggle, { borderColor: t.fg }]}>
-            {(['BOOKLET', 'OFFICIAL'] as const).map((mode) => {
-              const sel = viewStyle === mode;
-              return (
-                <Pressable
-                  key={mode}
-                  onPress={() => {
-                    triggerHaptic('selection');
-                    setViewStyle(mode);
-                  }}
-                  accessibilityRole="button"
-                  style={[
-                    styles.toggleCell,
-                    { backgroundColor: sel ? accentFill : 'transparent' },
-                  ]}
-                >
-                  <Text style={[styles.toggleText, { color: sel ? t.onFill : t.fg }]}>
-                    {mode === 'BOOKLET' ? 'Book' : 'Paper'}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <View style={styles.headerActions}>
+            <VerticalKuonSeal />
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setSearchVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Search syllabus"
+              style={styles.iconBtn}
+            >
+              <Search size={19} color={t.fg} strokeWidth={2} />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                triggerHaptic('selection');
+                setCustomEditTarget(null);
+                setCustomVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Add custom topic"
+              style={styles.iconBtn}
+            >
+              <Plus size={21} color={t.fg} strokeWidth={2.2} />
+            </Pressable>
           </View>
-          <Pressable
-            onPress={() => setSearchVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Search syllabus"
-            style={styles.iconBtn}
-          >
-            <Search size={18} color={t.fg} strokeWidth={1.9} />
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setCustomEditTarget(null);
-              setCustomVisible(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Add custom topic"
-            style={styles.iconBtn}
-          >
-            <Plus size={19} color={t.fg} strokeWidth={2.1} />
-          </Pressable>
         </View>
 
-        {/* Main Flip-Book Area + Right-Edge Physical Index Tabs */}
-        <View style={styles.bookArea}>
-          <View style={styles.pageColumn}>
-            {activePage ? (
-              <>
-                {/* Page Header (Booklet vs Official Authority Circular) */}
-                {viewStyle === 'OFFICIAL' ? (
-                  <View style={[styles.officialHeadBox, { borderColor: t.fg }]}>
-                    <Text style={[styles.officialKicker, { color: accentText }]}>
-                      {isHer ? `INC / UNIVERSITY · SEM ${nursingSemester}` : 'OFFICIAL SYLLABUS'}
-                    </Text>
-                    <Text style={[styles.officialTitle, { color: t.fg }]}>
-                      {activePage.officialTitle}
-                    </Text>
-                    <Text style={[styles.officialSub, { color: t.inkMuted }]}>
-                      {activePage.subtitle}
-                    </Text>
-                  </View>
-                ) : (
-                  <View style={[styles.bookletHead, { borderBottomColor: t.fg }]}>
-                    <View style={styles.flex}>
-                      <Text style={[styles.bookletTitle, { color: t.fg }]}>
-                        {activePage.title}
-                      </Text>
-                      <Text style={[styles.bookletSub, { color: t.inkMuted }]}>
-                        {activePage.subtitle}
-                      </Text>
-                    </View>
-                    {pageAllDone && isHer ? (
-                      <MangaHankoStamp size={24} color={t.isDark ? t.nowText : t.nowFill} />
-                    ) : (
-                      <Text style={[styles.pageFrac, { color: accentText }]}>
-                        {pageDoneCount}/{activePage.items.length}
-                      </Text>
-                    )}
-                  </View>
-                )}
-
-                {/* Zero-Scroll Printed Topic List (overflow ScrollView only as safety for tiny phones) */}
-                <ScrollView
-                  ref={scrollRef}
-                  style={styles.flex}
-                  contentContainerStyle={styles.listBody}
-                  showsVerticalScrollIndicator={false}
+        {/* Clean Horizontal Scrollable Top Subject Tabs (ZERO wrapped side tabs!) */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.tabsStrip,
+            { borderBottomColor: t.fg, backgroundColor: t.bg },
+          ]}
+          style={styles.tabsScroll}
+        >
+          {sheets.map((sh) => {
+            const act = sh.key === activeSheet?.key;
+            return (
+              <Pressable
+                key={sh.key}
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setActiveTabKey(sh.key);
+                  scrollRef.current?.scrollTo({ y: 0, animated: false });
+                }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: act }}
+                style={[
+                  styles.tabPill,
+                  act && { borderBottomWidth: 3.5, borderBottomColor: accentFill },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: act ? accentText : t.inkMuted },
+                  ]}
+                  numberOfLines={1}
                 >
-                  {viewStyle === 'BOOKLET'
-                    ? activePage.items.map((it, idx) => {
-                        const done = Boolean(doneById.get(it.id));
-                        const displayNum = isHer
-                          ? idx + 1
-                          : (activePage.pageNumInGroup - 1) * HIS_PAGE_SIZE + idx + 1;
-                        return (
-                          <View
-                            key={it.id}
+                  {sh.tabLabel.toUpperCase()}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* Continuous Single-Sheet Printed Manga-Index Paper */}
+        <ScrollView
+          ref={scrollRef}
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.sheetContent,
+            { paddingBottom: Math.max(insets.bottom, 28) + 20 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {activeSheet ? (
+            <>
+              {/* Sharp 0dp Subject Masthead Panel */}
+              <View style={[styles.masthead, { borderColor: t.fg, backgroundColor: t.bgSubtle }]}>
+                <MangaHalftoneBand color={accentFill} height={8} rows={2} opacity={0.16} />
+                <View style={styles.mastheadBody}>
+                  <Text style={[styles.mastheadTitle, { color: t.fg }]}>
+                    {activeSheet.officialHeader}
+                  </Text>
+                  <Text style={[styles.mastheadFrac, { color: accentText }]}>
+                    {activeSheet.done}/{activeSheet.total}
+                  </Text>
+                </View>
+              </View>
+
+              {activeSheet.sections.map((sec) => {
+                const secDone = sec.items.filter((it) => doneById.get(it.id)).length;
+                const secAllDone = sec.items.length > 0 && secDone === sec.items.length;
+                return (
+                  <View key={sec.key} style={styles.sectionWrap}>
+                    <View style={[styles.sectionHead, { borderBottomColor: t.fg }]}>
+                      <View style={styles.flex}>
+                        <Text style={[styles.sectionTitle, { color: accentText }]}>
+                          {sec.title}
+                        </Text>
+                      </View>
+                      {secAllDone ? (
+                        <MangaHankoStamp
+                          variant={isHer ? 'her' : 'his'}
+                          color={accentFill}
+                          size={24}
+                          animateSlam={Boolean(stampKeys[sec.key])}
+                          slamKey={stampKeys[sec.key]}
+                        />
+                      ) : (
+                        <Text style={[styles.secCount, { color: t.inkMuted }]}>
+                          {secDone}/{sec.items.length}
+                        </Text>
+                      )}
+                    </View>
+
+                    {sec.items.map((item) => {
+                      const done = Boolean(doneById.get(item.id));
+                      const numLabel = String(runningNum++).padStart(2, '0');
+                      return (
+                        <View
+                          key={item.id}
+                          style={[
+                            styles.itemRow,
+                            { borderBottomColor: t.hairline },
+                          ]}
+                        >
+                          {slashKeys[item.id] ? (
+                            <LocalInkSlash triggerKey={slashKeys[item.id]} surface={t.isDark ? 'dark' : 'light'} />
+                          ) : null}
+                          <Text
                             style={[
-                              styles.topicLine,
+                              styles.itemNum,
+                              { color: done ? accentText : t.inkMuted },
+                            ]}
+                          >
+                            {numLabel}
+                          </Text>
+                          <Pressable
+                            onPress={() => {
+                              if (item.isCustom && item.customTarget) {
+                                setCustomEditTarget(item.customTarget);
+                                setCustomVisible(true);
+                              } else {
+                                handleToggle(item, sec, done);
+                              }
+                            }}
+                            onLongPress={() => {
+                              if (item.isCustom && item.customTarget) {
+                                setCustomEditTarget(item.customTarget);
+                                setCustomVisible(true);
+                              }
+                            }}
+                            style={styles.itemBody}
+                          >
+                            <Text
+                              style={[
+                                styles.itemTitle,
+                                {
+                                  color: done ? t.inkMuted : t.fg,
+                                  textDecorationLine: done ? 'line-through' : 'none',
+                                },
+                              ]}
+                            >
+                              {item.title}
+                            </Text>
+                            {item.isCustom ? (
+                              <Text style={[styles.customTag, { color: accentText }]}>
+                                CUSTOM · TAP TO EDIT
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                          <MangaHandTick
+                            checked={done}
+                            tone={isHer ? 'now' : 'action'}
+                            size={22}
+                            accessibilityLabel={`Toggle ${item.title}`}
+                            onPress={() => handleToggle(item, sec, done)}
+                          />
+                        </View>
+                      );
+                    })}
+                  </View>
+                );
+              })}
+
+              <Text style={[styles.sheetFoot, { color: t.inkMuted }]}>
+                Continuous printed sheet · scroll straight through
+              </Text>
+            </>
+          ) : null}
+        </ScrollView>
+
+        {/* Search Modal */}
+        <Modal
+          visible={searchVisible}
+          animationType="slide"
+          onRequestClose={() => setSearchVisible(false)}
+        >
+          <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
+            <BoundBookShell>
+              <KeyboardAvoidingView
+                style={styles.flex}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              >
+                <View style={[styles.header, { borderBottomColor: t.fg }]}>
+                  <Text style={[styles.title, { color: t.fg }]}>SEARCH SYLLABUS</Text>
+                  <Pressable
+                    onPress={() => setSearchVisible(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close search"
+                    style={styles.iconBtn}
+                  >
+                    <X size={22} color={t.fg} strokeWidth={2.2} />
+                  </Pressable>
+                </View>
+
+                <View style={[styles.searchRow, { borderBottomColor: t.fg, backgroundColor: t.plane }]}>
+                  <Search size={16} color={t.inkMuted} strokeWidth={2} />
+                  <TextInput
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    autoFocus
+                    placeholder="Find any chapter or subtopic..."
+                    placeholderTextColor={t.inkMuted}
+                    style={[styles.searchInput, { color: t.fg }]}
+                  />
+                  {searchQuery ? (
+                    <Pressable onPress={() => setSearchQuery('')} hitSlop={10}>
+                      <X size={16} color={t.fg} strokeWidth={2} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <ScrollView
+                  contentContainerStyle={[
+                    styles.searchList,
+                    { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+                  ]}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {searchQuery.trim() && searchResults.length === 0 ? (
+                    <Text style={[styles.emptySearch, { color: t.inkMuted }]}>
+                      No matching subtopics found.
+                    </Text>
+                  ) : null}
+                  {searchResults.map(({ item, section, sheet }) => {
+                    const done = Boolean(doneById.get(item.id));
+                    return (
+                      <View
+                        key={item.id}
+                        style={[styles.itemRow, { borderBottomColor: t.hairline }]}
+                      >
+                        <Pressable
+                          onPress={() => handleToggle(item, section, done)}
+                          style={styles.itemBody}
+                        >
+                          <Text
+                            style={[
+                              styles.itemTitle,
                               {
-                                borderBottomColor: t.hairline,
-                                backgroundColor: done ? t.successSoft : 'transparent',
+                                color: done ? t.inkMuted : t.fg,
+                                textDecorationLine: done ? 'line-through' : 'none',
                               },
                             ]}
                           >
-                            <MangaHandTick
-                              checked={done}
-                              tone={isHer ? 'now' : 'action'}
-                              size={20}
-                              accessibilityLabel={`Toggle ${it.title}`}
-                              onPress={() => handleToggle(it.id, done)}
-                            />
-                            <Text style={[styles.numLabel, { color: done ? accentText : t.inkMuted }]}>
-                              {String(displayNum).padStart(2, '0')}
-                            </Text>
-                            <Pressable
-                              onPress={() => handleToggle(it.id, done)}
-                              onLongPress={() => {
-                                if (it.customTarget) {
-                                  setCustomEditTarget(it.customTarget);
-                                  setCustomVisible(true);
-                                }
-                              }}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: done }}
-                              style={styles.flex}
-                            >
-                              <CelInkSlashText
-                                slashed={done}
-                                color={done ? t.inkMuted : t.fg}
-                                slashColor={accentText}
-                                style={styles.topicText}
-                              >
-                                {it.title}
-                              </CelInkSlashText>
-                            </Pressable>
-                            <LocalInkSlash
-                              triggerKey={slashKeys[it.id] ?? 0}
-                              surface={t.isDark ? 'dark' : 'light'}
-                            />
-                          </View>
-                        );
-                      })
-                    : officialSections.map((sec, sIdx) => (
-                        <View key={sec.label} style={styles.officialSec}>
-                          <Text style={[styles.officialSecLabel, { color: t.fg, borderBottomColor: t.fg }]}>
-                            {toRoman(sIdx + 1)}. {sec.label.toUpperCase()}
+                            {item.title}
                           </Text>
-                          {sec.items.map((it) => {
-                            const done = Boolean(doneById.get(it.id));
-                            return (
-                              <Pressable
-                                key={it.id}
-                                onPress={() => handleToggle(it.id, done)}
-                                accessibilityRole="checkbox"
-                                accessibilityState={{ checked: done }}
-                                style={[
-                                  styles.officialLine,
-                                  { borderBottomColor: t.hairline },
-                                ]}
-                              >
-                                <Text style={[styles.officialNum, { color: done ? accentText : t.inkMuted }]}>
-                                  {String(it.num).padStart(2, '0')}.
-                                </Text>
-                                <View style={styles.flex}>
-                                  <CelInkSlashText
-                                    slashed={done}
-                                    color={done ? t.inkMuted : t.fg}
-                                    slashColor={accentText}
-                                    style={styles.officialTopicText}
-                                  >
-                                    {it.title}
-                                  </CelInkSlashText>
-                                </View>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ))}
+                          <Text style={[styles.searchMeta, { color: t.inkMuted }]}>
+                            {sheet.tabLabel.toUpperCase()} · {section.title}
+                          </Text>
+                        </Pressable>
+                        <MangaHandTick
+                          checked={done}
+                          tone={isHer ? 'now' : 'action'}
+                          size={22}
+                          accessibilityLabel={`Toggle ${item.title}`}
+                          onPress={() => handleToggle(item, section, done)}
+                        />
+                      </View>
+                    );
+                  })}
                 </ScrollView>
+              </KeyboardAvoidingView>
+            </BoundBookShell>
+          </SafeAreaView>
+        </Modal>
 
-                {/* Crisp Flip-Book Folio Footer */}
-                <View style={[styles.folioBar, { borderTopColor: t.fg }]}>
-                  <Pressable
-                    onPress={() => goToPage(safeIdx - 1)}
-                    disabled={safeIdx <= 0}
-                    accessibilityRole="button"
-                    style={[styles.folioBtn, { opacity: safeIdx <= 0 ? 0.3 : 1 }]}
-                  >
-                    <Text style={[styles.folioBtnText, { color: t.fg }]}>← Prev</Text>
-                  </Pressable>
-                  <Text style={[styles.folioCenter, { color: t.inkMuted }]}>
-                    Page {activePage.pageNumInGroup} / {activePage.pageCountInGroup}
-                  </Text>
-                  <Pressable
-                    onPress={() => goToPage(safeIdx + 1)}
-                    disabled={safeIdx >= pages.length - 1}
-                    accessibilityRole="button"
-                    style={[
-                      styles.folioBtn,
-                      { opacity: safeIdx >= pages.length - 1 ? 0.3 : 1 },
-                    ]}
-                  >
-                    <Text style={[styles.folioBtnText, { color: t.fg }]}>Next →</Text>
-                  </Pressable>
-                </View>
-              </>
-            ) : null}
-          </View>
-
-          {/* Right-Edge Colored Physical Index Tabs */}
-          <View style={styles.tabsStrip}>
-            {tabs.map((tb) => {
-              const active = activePage?.tabKey === tb.key;
-              return (
-                <Pressable
-                  key={tb.key}
-                  onPress={() => goToPage(tb.firstPageIdx)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  accessibilityLabel={`Jump to ${tb.code}`}
-                  style={[
-                    styles.indexTab,
-                    {
-                      backgroundColor: tb.color,
-                      opacity: active ? 1 : 0.62,
-                      paddingLeft: active ? 6 : 4,
-                      borderColor: active ? '#111111' : 'rgba(0,0,0,0.22)',
-                    },
-                  ]}
-                >
-                  <Text style={styles.indexTabText}>{tb.code}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+        <CustomTopicSheet
+          visible={customVisible}
+          isHer={isHer}
+          nursingSemester={nursingSemester}
+          editTarget={customEditTarget}
+          defaultSubject={isHer ? activeSheet?.tabLabel : activeSheet?.key}
+          onClose={() => {
+            setCustomVisible(false);
+            setCustomEditTarget(null);
+          }}
+        />
       </BoundBookShell>
-
-      {/* Instant Search Modal */}
-      <Modal
-        visible={searchVisible}
-        animationType="slide"
-        onRequestClose={() => setSearchVisible(false)}
-      >
-        <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
-          <KeyboardAvoidingView
-            style={styles.flex}
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          >
-            <View style={[styles.searchHead, { borderBottomColor: t.fg }]}>
-              <Search size={17} color={t.inkMuted} strokeWidth={1.9} />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                autoFocus
-                placeholder="Search any chapter or topic..."
-                placeholderTextColor={t.inkMuted}
-                returnKeyType="search"
-                style={[styles.searchInput, { color: t.fg }]}
-              />
-              <Pressable onPress={() => setSearchVisible(false)} style={styles.iconBtn}>
-                <X size={20} color={t.fg} strokeWidth={2} />
-              </Pressable>
-            </View>
-            <ScrollView
-              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {searchQuery.trim() && searchResults.length === 0 ? (
-                <Text style={[styles.searchEmpty, { color: t.inkMuted }]}>
-                  No matches for &ldquo;{searchQuery.trim()}&rdquo;.
-                </Text>
-              ) : (
-                searchResults.map((res) => (
-                  <Pressable
-                    key={res.id}
-                    onPress={() => {
-                      setSearchVisible(false);
-                      goToPage(res.targetPageIdx);
-                    }}
-                    accessibilityRole="button"
-                    style={[styles.searchRow, { borderBottomColor: t.hairline }]}
-                  >
-                    <Text
-                      style={[
-                        styles.searchTitle,
-                        { color: res.done ? t.inkMuted : t.fg },
-                      ]}
-                    >
-                      {res.title}
-                    </Text>
-                    <Text style={[styles.searchMeta, { color: t.inkMuted }]}>{res.meta}</Text>
-                  </Pressable>
-                ))
-              )}
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      </Modal>
-
-      <CustomTopicSheet
-        visible={customVisible}
-        isHer={isHer}
-        nursingSemester={nursingSemester}
-        defaultSubject={activePage?.subjectName}
-        editTarget={customEditTarget}
-        onClose={() => {
-          setCustomVisible(false);
-          setCustomEditTarget(null);
-        }}
-      />
     </SafeAreaView>
   );
 }
@@ -711,119 +710,135 @@ export default function SyllabusScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingLeft: 20,
-    paddingRight: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 2,
-    gap: 6,
-  },
-  pageHeading: { fontFamily: FONTS.bold, fontSize: 20 },
-  counterSub: { fontFamily: FONTS.medium, fontSize: 11, fontVariant: ['tabular-nums'] },
-  viewToggle: { flexDirection: 'row', borderWidth: 1.2 },
-  toggleCell: { paddingHorizontal: 9, minHeight: 32, justifyContent: 'center' },
-  toggleText: { fontFamily: FONTS.bold, fontSize: 11 },
-  iconBtn: { width: 38, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-  bookArea: { flex: 1, flexDirection: 'row' },
-  pageColumn: { flex: 1, paddingLeft: 14 },
-  bookletHead: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderBottomWidth: 1.5,
+    paddingLeft: GRID.outerMargin + 4,
+    paddingRight: GRID.outerMargin - 4,
+    minHeight: 62,
+    paddingVertical: 10,
+    borderBottomWidth: 2,
     gap: 8,
   },
-  bookletTitle: { fontFamily: FONTS.bold, fontSize: 17 },
-  bookletSub: { fontFamily: FONTS.regular, fontSize: 11 },
-  pageFrac: { fontFamily: FONTS.bold, fontSize: 13, fontVariant: ['tabular-nums'] },
-  officialHeadBox: {
-    margin: 10,
-    marginBottom: 4,
-    borderWidth: 1.5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 1,
-  },
-  officialKicker: { fontFamily: FONTS.bold, fontSize: 9.5, letterSpacing: 0.9 },
-  officialTitle: { fontFamily: FONTS.bold, fontSize: 14, lineHeight: 18 },
-  officialSub: { fontFamily: FONTS.medium, fontSize: 11 },
-  listBody: { paddingBottom: 10 },
-  topicLine: {
-    position: 'relative',
-    overflow: 'hidden',
+  title: { fontFamily: FONTS.condensed, fontSize: 30, lineHeight: 33, letterSpacing: 0.7 },
+  sub: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6, fontVariant: ['tabular-nums'], marginTop: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  iconBtn: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  tabsScroll: { flexGrow: 0 },
+  tabsStrip: {
     flexDirection: 'row',
+    paddingHorizontal: GRID.outerMargin,
+    borderBottomWidth: 1.5,
+    gap: 4,
+  },
+  tabPill: {
+    minHeight: 44,
+    paddingHorizontal: 12,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 7,
-    minHeight: 38,
-    borderBottomWidth: 1,
+    justifyContent: 'center',
+    marginBottom: -1.5,
   },
-  numLabel: { fontFamily: FONTS.bold, fontSize: 10.5, width: 18, fontVariant: ['tabular-nums'] },
-  topicText: { fontFamily: FONTS.medium, fontSize: 12.5, lineHeight: 16.5 },
-  officialSec: { paddingHorizontal: 10, paddingTop: 8 },
-  officialSecLabel: {
-    fontFamily: FONTS.bold,
-    fontSize: 10.5,
-    letterSpacing: 0.7,
-    paddingBottom: 3,
-    borderBottomWidth: 1.2,
+  tabText: {
+    fontFamily: FONTS.condensed,
+    fontSize: 15,
+    letterSpacing: 0.8,
   },
-  officialLine: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
+  sheetContent: {
+    paddingTop: 12,
   },
-  officialNum: { fontFamily: FONTS.bold, fontSize: 11, width: 22, fontVariant: ['tabular-nums'] },
-  officialTopicText: { fontFamily: FONTS.regular, fontSize: 12.5, lineHeight: 16.5 },
-  folioBar: {
+  masthead: {
+    marginHorizontal: GRID.outerMargin,
+    borderWidth: 2,
+    marginBottom: 6,
+  },
+  mastheadBody: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    minHeight: 40,
-    borderTopWidth: 1.5,
-  },
-  folioBtn: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 6 },
-  folioBtnText: { fontFamily: FONTS.bold, fontSize: 12 },
-  folioCenter: { fontFamily: FONTS.medium, fontSize: 11.5, fontVariant: ['tabular-nums'] },
-  tabsStrip: {
-    width: 30,
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 12,
-  },
-  indexTab: {
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    paddingRight: 4,
-    borderWidth: 1,
-    borderRightWidth: 0,
+    gap: 8,
+  },
+  mastheadTitle: {
+    flex: 1,
+    fontFamily: FONTS.condensed,
+    fontSize: 17,
+    letterSpacing: 0.6,
+  },
+  mastheadFrac: {
+    fontFamily: FONTS.condensed,
+    fontSize: 18,
+    fontVariant: ['tabular-nums'],
+  },
+  sectionWrap: { marginTop: 14 },
+  sectionHead: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: GRID.outerMargin,
+    paddingBottom: 6,
+    borderBottomWidth: 2,
+    gap: 8,
   },
-  indexTabText: {
+  sectionTitle: {
+    fontFamily: FONTS.condensed,
+    fontSize: 15,
+    letterSpacing: 0.8,
+  },
+  secCount: {
+    fontFamily: FONTS.condensed,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: GRID.outerMargin + 2,
+    paddingRight: GRID.outerMargin - 8,
+    minHeight: 50,
+    borderBottomWidth: 1,
+    position: 'relative',
+    overflow: 'hidden',
+    gap: 10,
+  },
+  itemNum: {
+    width: 24,
     fontFamily: FONTS.bold,
-    fontSize: 8.5,
-    color: '#1A1A1A',
-    letterSpacing: 0.4,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
   },
-  searchHead: {
+  itemBody: {
+    flex: 1,
+    paddingVertical: 10,
+    gap: 2,
+  },
+  itemTitle: {
+    fontFamily: FONTS.medium,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  customTag: {
+    fontFamily: FONTS.bold,
+    fontSize: 9,
+    letterSpacing: 0.6,
+  },
+  sheetFoot: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    textAlign: 'center',
+    paddingVertical: 20,
+  },
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: GRID.outerMargin,
-    minHeight: 54,
+    minHeight: 48,
     borderBottomWidth: 1.5,
   },
-  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 15 },
-  searchEmpty: { padding: 20, fontFamily: FONTS.regular, fontSize: 14 },
-  searchRow: { paddingHorizontal: GRID.outerMargin, paddingVertical: 12, borderBottomWidth: 1 },
-  searchTitle: { fontFamily: FONTS.medium, fontSize: 14 },
-  searchMeta: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 1 },
+  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 15, minHeight: 44 },
+  searchList: { paddingTop: 4 },
+  searchMeta: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5 },
+  emptySearch: { fontFamily: FONTS.regular, fontSize: 14, padding: 20, textAlign: 'center' },
 });

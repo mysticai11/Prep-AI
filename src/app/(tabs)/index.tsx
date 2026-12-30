@@ -12,18 +12,22 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import {
+  BarChart2,
   BookOpen,
-  FileText,
+  ChevronRight,
   Home,
   Mail,
   Settings,
   X,
 } from 'lucide-react-native';
 import {
+  AnimeInkPressable,
   BoundBookShell,
   BoundSectionRule,
-  CelInkSlashText,
+  SteppingCounter,
+  VerticalKuonSeal,
 } from '../../components/book/BoundBookPrimitives';
 import { LivingDeskHero, type LivingDeskStage } from '../../components/book/LivingDeskHero';
 import { LocalInkSlash } from '../../components/LocalInkSlash';
@@ -31,10 +35,10 @@ import { MangaHandTick } from '../../components/manga/MangaHandTick';
 import { MangaHankoStamp } from '../../components/manga/MangaHankoStamp';
 import { CardActionSheet } from '../../components/personal/CardActionSheet';
 import { ManualDayBuilderSheet } from '../../components/personal/ManualDayBuilderSheet';
+import { MathsHeroTopicSheet } from '../../components/personal/MathsHeroTopicSheet';
 import { PersonalNoteSlipSheet } from '../../components/personal/PersonalNoteSlipSheet';
 import { PlanTargetSheet } from '../../components/personal/PlanTargetSheet';
 import { ReasoningTopicPickerSheet } from '../../components/personal/ReasoningTopicPickerSheet';
-import { MathsHeroTopicSheet } from '../../components/personal/MathsHeroTopicSheet';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import {
   getCachedLivePack,
@@ -54,30 +58,36 @@ import {
   resumeMainPlanAfterClassTest,
   shouldPromptClassTestResume,
 } from '../../core/weekly/classTestWeeklyEngine';
-import { resolveMilestoneProgress } from '../../seeds/nursing/nursingIdBridge';
 import { formatCalendarDayLabel } from '../../core/planner/personalPlanner';
 import { addDays, diffDays } from '../../core/time/studyDate';
 import { getGreetingForHour, useLiveCalendarDate } from '../../core/native/useLiveCalendarDate';
 import { triggerHaptic } from '../../core/native/haptics';
 import type { WeeklyCard, WeeklyCardState } from '../../core/weekly/types';
 import type { StudyDate } from '../../types/schema';
-import { showKuonAlert } from '../../stores/useDialogStore';
 import { getPref, setPref } from '../../db/repository';
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useSakugaStore } from '../../stores/useSakugaStore';
 import { EMPTY_WEEKLY_CARDS, useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+import { FONTS, GRID } from '../../theme/tokens';
 
+/**
+ * Kuon B×C Fusion Today Screen:
+ * - Real Eastward-style 240×96 pixel-art desk (QUIET → ACTIVE → CLEARED) inside sharp 0dp sumi-ink frame
+ * - HIS MODE: Maths Hero & Reasoning classes ONLY + automatic "LOGGED IN SYLLABUS TODAY" recap!
+ * - HER MODE: Calm Nursing daily sheet + working Class Test Focus mode + Mail envelope + 花 Hanko slam!
+ * - Zero floating SaaS cards, zero swamp-green done rows, zero misaligned multi-line SVG slashes!
+ */
 export default function TodayScreen() {
   const t = useTokens();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   const workspaces = useExamStore((s) => s.workspaces);
   const activeWorkspaceId = useExamStore((s) => s.activeWorkspaceId);
   const canonicalTopics = useExamStore((s) => s.canonicalTopics);
-  const examMilestones = useExamStore((s) => s.examMilestones);
+  const studyBlocks = useExamStore((s) => s.studyBlocks);
   const setHerVacationPaused = useExamStore((s) => s.setHerVacationPaused);
   const setActiveClassTestMode = useExamStore((s) => s.setActiveClassTestMode);
   const logExternalStudyBlock = useExamStore((s) => s.logExternalStudyBlock);
@@ -89,7 +99,6 @@ export default function TodayScreen() {
   const openSettings = useModalHostStore((s) => s.openSettings);
   const openNotes = useModalHostStore((s) => s.openNotes);
   const openProgress = useModalHostStore((s) => s.openProgress);
-  const openClassTest = useModalHostStore((s) => s.openClassTest);
   const triggerSakuga = useSakugaStore((s) => s.trigger);
 
   const { todayIso, hour } = useLiveCalendarDate();
@@ -104,7 +113,6 @@ export default function TodayScreen() {
   const logReasoningClass = useWeeklyStore((s) => s.logReasoningClass);
   const finishReasoningTopic = useWeeklyStore((s) => s.finishReasoningTopic);
   const undoTodayClassLog = useWeeklyStore((s) => s.undoTodayClassLog);
-  const undoLastClassLog = useWeeklyStore((s) => s.undoLastClassLog);
   const setCardState = useWeeklyStore((s) => s.setCardState);
   const undoLastCardState = useWeeklyStore((s) => s.undoLastCardState);
   const updateCard = useWeeklyStore((s) => s.updateCard);
@@ -122,8 +130,6 @@ export default function TodayScreen() {
   const [actionCard, setActionCard] = useState<WeeklyCard | null>(null);
   const [mathsEditVisible, setMathsEditVisible] = useState(false);
   const [mathsTopicsVisible, setMathsTopicsVisible] = useState(false);
-  const [mathsSheetVisible, setMathsSheetVisible] = useState(false);
-  const [reasoningSheetVisible, setReasoningSheetVisible] = useState(false);
   const [mathsClassDraft, setMathsClassDraft] = useState('');
   const [finishTestVisible, setFinishTestVisible] = useState(false);
   const [convertDoneToReview, setConvertDoneToReview] = useState(false);
@@ -146,7 +152,7 @@ export default function TodayScreen() {
   const accentFill = isHer ? t.nowFill : t.actionFill;
   const accentText = isHer ? t.nowText : t.actionText;
   const activeClassTestMode = isHer ? (profile?.activeClassTestMode ?? null) : null;
-  const classesOnlyToday = !isHer && Boolean(profile?.classesOnlyToday);
+  const nursingSemester = (profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
   const todayCards = useMemo(() => {
     if (activeClassTestMode) {
@@ -154,6 +160,19 @@ export default function TodayScreen() {
     }
     return rawTodayCards;
   }, [rawTodayCards, activeClassTestMode]);
+
+  // His Mode: automatic recap of subtopics ticked straight inside Syllabus today!
+  const hisSyllabusLoggedToday = useMemo(() => {
+    if (isHer) return [];
+    const suffix = `_${todayIso}`;
+    return studyBlocks.filter(
+      (b) =>
+        b.workspace_id === activeWorkspaceId &&
+        b.status === 'DONE' &&
+        b.id.startsWith('syl_') &&
+        b.id.endsWith(suffix),
+    );
+  }, [isHer, studyBlocks, activeWorkspaceId, todayIso]);
 
   const showMorningAfterResumePrompt = useMemo(
     () =>
@@ -177,18 +196,6 @@ export default function TodayScreen() {
       diffDays(activeClassTestMode.startedAtDate as StudyDate, todayIso as StudyDate),
     );
   }, [activeClassTestMode, todayIso]);
-
-  const dayClearedFiredForDateRef = useRef<string | null>(null);
-  const prevWorkspaceRef = useRef<string>(activeWorkspaceId);
-  const prevCompleteRef = useRef<boolean | null>(null);
-
-  useEffect(() => {
-    if (prevWorkspaceRef.current !== activeWorkspaceId) {
-      prevWorkspaceRef.current = activeWorkspaceId;
-      prevCompleteRef.current = null;
-      setFinishTestVisible(false);
-    }
-  }, [activeWorkspaceId]);
 
   const pausedForTravel = Boolean(isHer && profile?.vacationPaused && !activeClassTestMode);
   const rawName = profile?.displayName?.trim() ?? '';
@@ -227,19 +234,19 @@ export default function TodayScreen() {
     (c) => c.state === 'DONE' || c.state === 'STUDIED',
   ).length;
   const pendingCardsCount = todayCards.filter((c) => c.state === 'PENDING').length;
-  const hasAnyActivityToday =
-    doneCardsCount > 0 || mathsLoggedTodayCount > 0 || reasoningLoggedTodayCount > 0;
-  const isDayComplete = classesOnlyToday
-    ? mathsLoggedTodayCount > 0 && reasoningLoggedTodayCount > 0
-    : todayCards.length > 0 && doneCardsCount > 0 && pendingCardsCount === 0;
+
+  const hasAnyActivityToday = isHer
+    ? doneCardsCount > 0
+    : mathsLoggedTodayCount > 0 || reasoningLoggedTodayCount > 0 || hisSyllabusLoggedToday.length > 0;
+  const isDayComplete = isHer
+    ? todayCards.length > 0 && doneCardsCount > 0 && pendingCardsCount === 0
+    : mathsLoggedTodayCount > 0 && reasoningLoggedTodayCount > 0;
 
   const deskStage: LivingDeskStage = isDayComplete
     ? 'CLEARED'
     : hasAnyActivityToday
       ? 'ACTIVE'
       : 'QUIET';
-
-  const nursingSemester = (profile?.nursingSemester ?? 3) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
   const mathsCoveredProgress = useMemo(() => {
     if (isHer) return { done: 0, total: 0 };
@@ -255,49 +262,19 @@ export default function TodayScreen() {
     };
   }, [isHer, canonicalTopics]);
 
-  const nextMilestone = useMemo(() => {
-    if (!isHer || activeClassTestMode) return null;
-    const upcoming = examMilestones
-      .filter(
-        (m) =>
-          m.workspace_id === activeWorkspaceId &&
-          m.status === 'ACTIVE' &&
-          (m.semester ?? 3) === nursingSemester &&
-          m.exam_date >= todayIso,
-      )
-      .sort((a, b) => a.exam_date.localeCompare(b.exam_date));
-    const ms = upcoming[0];
-    if (!ms) return null;
-    let topicIds: string[] = [];
-    try {
-      const parsed = JSON.parse(ms.unit_topic_ids_json);
-      if (Array.isArray(parsed)) topicIds = parsed;
-    } catch {
-      topicIds = [];
-    }
-    const doneIds = new Set(
-      canonicalTopics.filter((ct) => ct.mastery_status === 'SOLID').map((ct) => ct.id),
-    );
-    const prog = resolveMilestoneProgress(topicIds, doneIds);
-    const daysLeft = diffDays(todayIso as StudyDate, ms.exam_date as StudyDate);
-    return {
-      id: ms.id,
-      title: ms.title,
-      daysLeft,
-      done: prog.done,
-      total: prog.total,
-    };
-  }, [
-    isHer,
-    activeClassTestMode,
-    examMilestones,
-    activeWorkspaceId,
-    nursingSemester,
-    canonicalTopics,
-    todayIso,
-  ]);
+  // Single-fire DAY_CLEARED Sakuga burst once per workspace+date
+  const dayClearedFiredForDateRef = useRef<string | null>(null);
+  const prevWorkspaceRef = useRef<string>(activeWorkspaceId);
+  const prevCompleteRef = useRef<boolean | null>(null);
 
-  // Single-fire DAY_CLEARED once per workspace+date
+  useEffect(() => {
+    if (prevWorkspaceRef.current !== activeWorkspaceId) {
+      prevWorkspaceRef.current = activeWorkspaceId;
+      prevCompleteRef.current = null;
+      setFinishTestVisible(false);
+    }
+  }, [activeWorkspaceId]);
+
   useEffect(() => {
     const firedKey = `day_cleared_fired_${activeWorkspaceId}`;
     const alreadyFiredToday =
@@ -322,21 +299,104 @@ export default function TodayScreen() {
       });
     }
     prevCompleteRef.current = isDayComplete;
-  }, [
-    isDayComplete,
-    hasAnyActivityToday,
-    activeWorkspaceId,
-    todayIso,
-    isHer,
-    activeClassTestMode,
-    triggerSakuga,
-  ]);
+  }, [isDayComplete, hasAnyActivityToday, activeWorkspaceId, todayIso, triggerSakuga, activeClassTestMode, isHer]);
 
-  const fireDoneEffects = (key: string) => {
+  const handleToggleCard = (card: WeeklyCard) => {
+    const nextState: WeeklyCardState =
+      card.state === 'DONE' || card.state === 'STUDIED' ? 'PENDING' : 'DONE';
+    const prevBlockId = card.logBlockId;
+    const prevState = card.state;
+    const newBlockId = nextState === 'DONE' ? prevBlockId ?? `blk_wk_${card.id}_${todayIso}` : null;
+    if (nextState === 'DONE' && newBlockId) {
+      logExternalStudyBlock({
+        id: newBlockId,
+        subject: card.subject,
+        title: card.title,
+        mins: card.mins,
+        topicId: card.topicId,
+        completedAtDateIso: todayIso,
+      });
+    } else if (nextState === 'PENDING' && prevBlockId) {
+      removeExternalStudyBlock(prevBlockId);
+    }
+    const undoEntry = setCardState(todayIso, card.id, nextState, {
+      logBlockId: newBlockId,
+    });
+    if (nextState === 'DONE') {
+      if (card.topicId) {
+        markTopicDoneByIdOrTitle(card.topicId, card.title);
+      }
+      triggerHaptic('success');
+      const nonce = Date.now();
+      setSlashKeys((prev) => ({ ...prev, [card.id]: nonce }));
+      triggerSakuga({ kind: 'BLOCK_DONE', nonce });
+    } else if (card.topicId) {
+      const stillDone = Object.values(useWeeklyStore.getState().cardsByDate)
+        .flat()
+        .some((c) => c.topicId === card.topicId && c.state === 'DONE');
+      reconcileTopicMasteryOnUndo(card.topicId, stillDone);
+      triggerHaptic('selection');
+    }
+    if (nextState === 'DONE') {
+      showToastWithUndo(`Done: ${card.title}`, () => {
+        if (newBlockId) removeExternalStudyBlock(newBlockId);
+        if (undoEntry) undoLastCardState();
+        if (card.topicId && prevState !== 'DONE') {
+          const stillDone = Object.values(useWeeklyStore.getState().cardsByDate)
+            .flat()
+            .some((c) => c.topicId === card.topicId && c.state === 'DONE');
+          reconcileTopicMasteryOnUndo(card.topicId, stillDone);
+        }
+      });
+    }
+  };
+
+  const handleLogMaths = () => {
+    const nextClass = mathsHero.classesDone + 1;
+    const blockId = `mh_${todayIso}_${Date.now().toString(36)}`;
+    logExternalStudyBlock({
+      id: blockId,
+      subject: 'Maths Hero',
+      title: `Maths Hero · Class ${nextClass}`,
+      mins: 120,
+      completedAtDateIso: todayIso,
+    });
+    const res = logMathsHeroClass(todayIso, blockId);
+    const loggedNum = res?.classesDone ?? nextClass;
+    const nonce = Date.now();
+    setSlashKeys((prev) => ({ ...prev, maths_row: nonce }));
     triggerHaptic('success');
-    const nextNonce = Date.now();
-    setSlashKeys((prev) => ({ ...prev, [key]: nextNonce }));
-    triggerSakuga({ kind: 'BLOCK_DONE', nonce: nextNonce });
+    triggerSakuga({ kind: 'BLOCK_DONE', nonce });
+    showToastWithUndo(`Logged Maths Hero · Class ${loggedNum}`, () => {
+      removeExternalStudyBlock(blockId);
+      undoTodayClassLog('MATHS_HERO', todayIso);
+    });
+  };
+
+  const handleLogReasoning = () => {
+    if (!reasoning.activeTopicTitle || !reasoning.activeTopicId) {
+      setPickerVisible(true);
+      return;
+    }
+    const blockId = `rs_${todayIso}_${Date.now().toString(36)}`;
+    logExternalStudyBlock({
+      id: blockId,
+      subject: 'Reasoning',
+      title: `Reasoning · ${reasoning.activeTopicTitle}`,
+      mins: 45,
+      topicId: reasoning.activeTopicId,
+      completedAtDateIso: todayIso,
+    });
+    const res = logReasoningClass(todayIso, blockId);
+    if (!res) return;
+    const nonce = Date.now();
+    setSlashKeys((prev) => ({ ...prev, reas_row: nonce }));
+    triggerHaptic('success');
+    triggerSakuga({ kind: 'BLOCK_DONE', nonce });
+    showToastWithUndo(`Logged Reasoning · ${reasoning.activeTopicTitle}`, () => {
+      removeExternalStudyBlock(blockId);
+      undoTodayClassLog('REASONING_YT', todayIso, reasoning.activeTopicId);
+    });
   };
 
   const handleConfirmFinishClassTest = () => {
@@ -363,258 +423,60 @@ export default function TodayScreen() {
     );
   };
 
-  const handleLogMathsHero = () => {
-    const nextNum = mathsHero.classesDone + 1;
-    const blockId = `mh_${todayIso}_${nextNum}_${Date.now().toString(36)}`;
-    const updated = logMathsHeroClass(todayIso, blockId);
-    if (!updated) return;
-    logExternalStudyBlock({
-      id: blockId,
-      title: `Maths Hero — Class ${updated.classesDone}`,
-      subject: 'Maths Hero',
-      mins: 120,
-    });
-    fireDoneEffects('maths_hero');
-    showToastWithUndo(`Maths Hero Class ${updated.classesDone} logged`, () => {
-      const undone = undoLastClassLog();
-      if (undone) removeExternalStudyBlock(undone.blockId);
-    });
-  };
-
-  const handleToggleMathsHeroToday = () => {
-    if (mathsLoggedTodayCount > 0) {
-      const { removed, removedBlockId } = undoTodayClassLog('MATHS_HERO', todayIso);
-      if (removedBlockId) removeExternalStudyBlock(removedBlockId);
-      if (removed) {
-        triggerHaptic('selection');
-        showToastWithUndo('Removed last Maths Hero log for today');
-      }
-      return;
-    }
-    handleLogMathsHero();
-  };
-
-  const handleLogReasoningClass = () => {
-    if (!reasoning.activeTopicId || !reasoning.activeTopicTitle) {
-      setPickerVisible(true);
-      return;
-    }
-    const nextNum = reasoning.activeClassesDone + 1;
-    const blockId = `rs_${todayIso}_${reasoning.activeTopicId}_${nextNum}_${Date.now().toString(36)}`;
-    const updated = logReasoningClass(todayIso, blockId);
-    if (!updated) return;
-    logExternalStudyBlock({
-      id: blockId,
-      title: `Reasoning — ${updated.activeTopicTitle} Class ${updated.activeClassesDone}`,
-      subject: 'Reasoning',
-      mins: 45,
-    });
-    fireDoneEffects('reasoning_yt');
-    showToastWithUndo(
-      `${updated.activeTopicTitle} Class ${updated.activeClassesDone} logged`,
-      () => {
-        const undone = undoLastClassLog();
-        if (undone) removeExternalStudyBlock(undone.blockId);
-      },
-    );
-  };
-
-  const handleToggleReasoningToday = () => {
-    if (!reasoning.activeTopicId) {
-      setPickerVisible(true);
-      return;
-    }
-    if (reasoningLoggedTodayCount > 0) {
-      const { removed, removedBlockId } = undoTodayClassLog(
-        'REASONING_YT',
-        todayIso,
-        reasoning.activeTopicId,
-      );
-      if (removedBlockId) removeExternalStudyBlock(removedBlockId);
-      if (removed) {
-        triggerHaptic('selection');
-        showToastWithUndo('Removed last Reasoning log for today');
-      }
-      return;
-    }
-    handleLogReasoningClass();
-  };
-
-  const handleFinishReasoningTopic = () => {
-    if (!reasoning.activeTopicTitle) return;
-    const topicTitle = reasoning.activeTopicTitle;
-    const count = reasoning.activeClassesDone;
-    showKuonAlert(
-      'Finish topic?',
-      `Mark ${topicTitle} finished after ${count} ${count === 1 ? 'class' : 'classes'}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Finish',
-          onPress: () => {
-            const finished = finishReasoningTopic(todayIso);
-            if (!finished) return;
-            markTopicDoneByIdOrTitle(finished.topicId, finished.topicTitle);
-            triggerHaptic('success');
-            showKuonAlert(
-              `${finished.topicTitle} finished`,
-              'Updated in Syllabus. Pick your next Reasoning topic when ready.',
-              [
-                { text: 'Later', style: 'cancel' },
-                { text: 'Pick topic', onPress: () => setPickerVisible(true) },
-              ],
-              'action',
-            );
-          },
-        },
-      ],
-      'action',
-    );
-  };
-
-  const hasOtherDoneCards = (topicId: string, excludeCardId: string): boolean => {
-    for (const list of Object.values(cardsByDate)) {
-      for (const c of list) {
-        if (c.id !== excludeCardId && c.topicId === topicId && c.state === 'DONE') {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  const hasOtherPendingCards = (topicId: string, excludeCardId: string): boolean => {
-    for (const list of Object.values(cardsByDate)) {
-      for (const c of list) {
-        if (c.id !== excludeCardId && c.topicId === topicId && c.state === 'PENDING') {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  const handleCardSetState = (card: WeeklyCard, nextState: WeeklyCardState) => {
-    const prevState = card.state;
-    const prevLogBlockId = card.logBlockId ?? null;
-    const prevWasLogged = prevState === 'DONE' || prevState === 'STUDIED';
-    const logBlockId =
-      nextState === 'DONE' || nextState === 'STUDIED'
-        ? `snap_${todayIso}_${card.id}_${nextState}_${Date.now().toString(36)}`
-        : null;
-    setCardState(todayIso, card.id, nextState, { logBlockId });
-    if (nextState === 'DONE' || nextState === 'STUDIED') {
-      const shouldMarkTopicDone =
-        nextState === 'DONE' &&
-        (!card.topicId || !hasOtherPendingCards(card.topicId, card.id));
-      logExternalStudyBlock({
-        id: logBlockId!,
-        title: card.title,
-        subject: card.subject,
-        mins: card.mins,
-        topicId: card.topicId,
-        markTopicDone: shouldMarkTopicDone,
-        completedAtDateIso: todayIso,
-      });
-      fireDoneEffects(card.id);
-      showToastWithUndo(
-        `${nextState === 'DONE' ? 'Done' : 'Studied part'}: ${card.title}`,
-        () => {
-          const undone = undoLastCardState();
-          if (undone?.insertedBlockId) {
-            removeExternalStudyBlock(undone.insertedBlockId);
-          }
-          if (prevWasLogged && prevLogBlockId) {
-            logExternalStudyBlock({
-              id: prevLogBlockId,
-              title: card.title,
-              subject: card.subject,
-              mins: card.mins,
-              topicId: card.topicId,
-              markTopicDone:
-                prevState === 'DONE' &&
-                (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
-              completedAtDateIso: todayIso,
-            });
-          } else if (card.topicId) {
-            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
-          }
-        },
-      );
-    } else if (nextState === 'PENDING') {
-      if (prevLogBlockId) removeExternalStudyBlock(prevLogBlockId);
-      if (card.topicId) {
-        reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
-      }
-      triggerHaptic('selection');
-    } else if (nextState === 'SKIPPED') {
-      if (prevLogBlockId) removeExternalStudyBlock(prevLogBlockId);
-      if (card.topicId) {
-        reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
-      }
-      showToastWithUndo(`Skipped: ${card.title}`, () => {
-        undoLastCardState();
-        if (prevWasLogged && prevLogBlockId) {
-          logExternalStudyBlock({
-            id: prevLogBlockId,
-            title: card.title,
-            subject: card.subject,
-            mins: card.mins,
-            topicId: card.topicId,
-            markTopicDone:
-              prevState === 'DONE' &&
-              (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
-            completedAtDateIso: todayIso,
-          });
-        }
-      });
-    }
-  };
-
-  const handleMoveToTomorrow = (card: WeeklyCard) => {
-    const tomorrow = addDays(todayIso as StudyDate, 1);
-    const { moved, removedBlockIds } = moveCardToDate(todayIso, card.id, tomorrow);
-    for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
-    if (card.topicId && removedBlockIds.length > 0) {
-      reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
-    }
-    if (moved) {
-      triggerHaptic('selection');
-      showToastWithUndo(`Moved to ${formatCalendarDayLabel(tomorrow)}`);
-    }
-  };
+  const dayHeadline = isHer
+    ? (greetingName ? greetingName.toUpperCase() : 'TODAY')
+    : formatCalendarDayLabel(todayIso).toUpperCase();
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: t.bg }]}>
       <BoundBookShell>
-        {/* Minimal bound-book header with Progress, Notes, (Her) Mail, Settings */}
+        {/* Editorial Manga Header */}
         <View style={[styles.header, { borderBottomColor: t.fg }]}>
           <View style={styles.flex}>
-            <Text style={[styles.greeting, { color: t.fg }]} numberOfLines={2}>
-              {greetingText}
+            <Text style={[styles.headline, { color: t.fg }]} numberOfLines={1}>
+              {dayHeadline}
             </Text>
-            <Text style={[styles.dateSub, { color: t.inkMuted }]}>
-              {formatCalendarDayLabel(todayIso)}
-              {isHer ? ` · Nursing Sem ${nursingSemester}` : ''}
+            <Text style={[styles.subhead, { color: t.inkMuted }]} numberOfLines={1}>
+              {isHer
+                ? `${formatCalendarDayLabel(todayIso)} · Sem ${nursingSemester}`
+                : greetingText}
             </Text>
           </View>
           <View style={styles.headerIcons}>
+            {isDayComplete ? (
+              <MangaHankoStamp
+                variant={isHer ? 'her' : 'his'}
+                color={accentFill}
+                size={28}
+                animateSlam
+                slamKey={`${activeWorkspaceId}:${todayIso}`}
+              />
+            ) : (
+              <VerticalKuonSeal />
+            )}
             {isHer ? (
               <Pressable
                 onPress={() => {
                   triggerHaptic('selection');
                   const live = getCachedPrivateNotes();
                   if (live.length > 0) {
-                    markLiveNoteIdsSeen(live.map((n) => n.id));
+                    const resolved = resolveHerNotesWithLivePack(
+                      HER_PERSONAL_NOTES,
+                      live,
+                      todayIso,
+                      getSeenLiveNoteIds(),
+                      getDailyNoteIndex(todayIso),
+                    );
+                    if (resolved.unseenIds.length > 0) markLiveNoteIdsSeen(resolved.unseenIds);
                   }
                   setNoteSlipVisible(true);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Open note for today"
+                accessibilityLabel="Open note envelope"
                 style={styles.iconBtn}
               >
-                <Mail size={19} color={t.fg} strokeWidth={1.85} />
-                {isDayComplete || hasUnseenHerNote ? (
+                <Mail size={19} color={t.fg} strokeWidth={1.9} />
+                {hasUnseenHerNote || isDayComplete ? (
                   <View style={[styles.mailDot, { backgroundColor: t.nowFill }]} />
                 ) : null}
               </Pressable>
@@ -622,32 +484,37 @@ export default function TodayScreen() {
             <Pressable
               onPress={() => {
                 triggerHaptic('selection');
-                openProgress();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Open progress"
-              style={styles.iconBtn}
-            >
-              <BookOpen size={19} color={t.fg} strokeWidth={1.85} />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                triggerHaptic('selection');
                 openNotes();
               }}
               accessibilityRole="button"
-              accessibilityLabel="Open notes"
+              accessibilityLabel="Open study notes"
               style={styles.iconBtn}
             >
-              <FileText size={19} color={t.fg} strokeWidth={1.85} />
+              <BookOpen size={19} color={t.fg} strokeWidth={1.9} />
             </Pressable>
+            {isHer ? (
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('selection');
+                  openProgress();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Open progress"
+                style={styles.iconBtn}
+              >
+                <BarChart2 size={19} color={t.fg} strokeWidth={1.9} />
+              </Pressable>
+            ) : null}
             <Pressable
-              onPress={openSettings}
+              onPress={() => {
+                triggerHaptic('selection');
+                openSettings();
+              }}
               accessibilityRole="button"
               accessibilityLabel="Open settings"
               style={styles.iconBtn}
             >
-              <Settings size={19} color={t.fg} strokeWidth={1.85} />
+              <Settings size={19} color={t.fg} strokeWidth={1.9} />
               {hasApkUpdate ? (
                 <View style={[styles.mailDot, { backgroundColor: accentFill }]} />
               ) : null}
@@ -657,759 +524,554 @@ export default function TodayScreen() {
 
         <ScrollView
           style={styles.flex}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, 28) + 20 },
+          ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Living 3-Stage Pixel-Art Study Desk Diorama */}
-          <LivingDeskHero isHer={isHer} stage={deskStage} />
+          {/* Living Eastward Pixel-Art Desk in sharp 0dp sumi-ink frame */}
+          <View style={styles.heroWrap}>
+            <LivingDeskHero
+              isHer={isHer}
+              stage={deskStage}
+              rightMeta={
+                isHer
+                  ? `${doneCardsCount}/${todayCards.length}`
+                  : `${Number(mathsLoggedTodayCount > 0) + Number(reasoningLoggedTodayCount > 0)}/2`
+              }
+            />
+          </View>
 
-          {/* Her Travel Pause state */}
+          {/* Her Mode: Travel Pause Card */}
           {pausedForTravel ? (
-            <View style={styles.pauseWrap}>
-              <Home size={22} color={t.nowText} strokeWidth={1.9} />
-              <Text style={[styles.pauseTitle, { color: t.fg }]}>
-                {rawName ? `Safe travels home, ${rawName}` : 'Safe travels home'}
-              </Text>
-              <Text style={[styles.pauseSub, { color: t.inkMuted }]}>
-                Your semester plan is paused and safe. Resume anytime here or in Settings.
-              </Text>
-              <Pressable
+            <View style={[styles.noticePanel, { borderColor: t.nowFill, backgroundColor: t.accentSoft }]}>
+              <View style={styles.flex}>
+                <View style={styles.travelRow}>
+                  <Home size={16} color={accentText} strokeWidth={2} />
+                  <Text style={[styles.noticeTitle, { color: accentText }]}>
+                    Safe travels home{greetingName ? `, ${greetingName}` : ''}
+                  </Text>
+                </View>
+                <Text style={[styles.noticeSub, { color: t.inkMuted }]}>
+                  Your semester plan is paused and safe.
+                </Text>
+              </View>
+              <AnimeInkPressable
                 onPress={() => {
                   triggerHaptic('success');
                   setHerVacationPaused(false);
                 }}
-                accessibilityRole="button"
-                style={[styles.primaryBtn, { backgroundColor: t.nowFill }]}
+                style={[styles.noticeBtn, { backgroundColor: t.nowFill }]}
               >
-                <Text style={[styles.primaryBtnText, { color: t.onFill }]}>
-                  Resume plan
-                </Text>
-              </Pressable>
+                <Text style={[styles.noticeBtnText, { color: t.onFill }]}>RESUME</Text>
+              </AnimeInkPressable>
             </View>
-          ) : (
+          ) : null}
+
+          {/* Her Mode: Active Class Test Focus Banner */}
+          {activeClassTestMode ? (
+            <View style={[styles.noticePanel, { borderColor: t.nowFill, backgroundColor: t.accentSoft }]}>
+              <View style={styles.flex}>
+                <Text style={[styles.noticeTitle, { color: accentText }]}>
+                  CLASS TEST · {activeClassTestMode.title.toUpperCase()} ·{' '}
+                  {classTestDaysLeft > 0
+                    ? `D-${classTestDaysLeft}`
+                    : classTestDaysLeft === 0
+                      ? 'TODAY'
+                      : 'OVER'}
+                </Text>
+                <Text style={[styles.noticeSub, { color: t.inkMuted }]}>
+                  Regular plan paused ({pausedDaysCount}d) · only test tasks shown
+                </Text>
+              </View>
+              <AnimeInkPressable
+                onPress={() => {
+                  triggerHaptic('selection');
+                  setFinishTestVisible(true);
+                }}
+                style={[styles.noticeBtn, { backgroundColor: t.nowFill }]}
+              >
+                <Text style={[styles.noticeBtnText, { color: t.onFill }]}>FINISH</Text>
+              </AnimeInkPressable>
+            </View>
+          ) : null}
+
+          {showMorningAfterResumePrompt && activeClassTestMode ? (
+            <View style={[styles.noticePanel, { borderColor: t.fg, backgroundColor: t.bgSubtle }]}>
+              <View style={styles.flex}>
+                <Text style={[styles.noticeTitle, { color: t.fg }]}>
+                  {activeClassTestMode.title} is over
+                </Text>
+                <Text style={[styles.noticeSub, { color: t.inkMuted }]}>
+                  Resume your regular plan with 0 overdue?
+                </Text>
+              </View>
+              <Pressable
+                onPress={() =>
+                  setResumePromptDismissedFor(`${activeClassTestMode.milestoneId}:${todayIso}`)
+                }
+                style={styles.keepOpenBtn}
+              >
+                <Text style={[styles.keepOpenText, { color: t.inkMuted }]}>Later</Text>
+              </Pressable>
+              <AnimeInkPressable
+                onPress={() => setFinishTestVisible(true)}
+                style={[styles.noticeBtn, { backgroundColor: t.nowFill }]}
+              >
+                <Text style={[styles.noticeBtnText, { color: t.onFill }]}>RESUME</Text>
+              </AnimeInkPressable>
+            </View>
+          ) : null}
+
+          {/* ── HIS MODE: MATHS & REASONING ONLY + SYLLABUS RECAP ── */}
+          {!isHer ? (
             <>
-              {/* Her Class Test Focus Mode banner */}
-              {activeClassTestMode ? (
-                <View
+              <BoundSectionRule
+                label="CLASSES"
+                right={
+                  <Text style={[styles.secMeta, { color: accentText }]}>
+                    {Number(mathsLoggedTodayCount > 0) + Number(reasoningLoggedTodayCount > 0)} / 2
+                  </Text>
+                }
+              />
+
+              {/* Maths Hero Row */}
+              <View style={[styles.classRow, { borderBottomColor: t.hairline }]}>
+                {slashKeys.maths_row ? (
+                  <LocalInkSlash triggerKey={slashKeys.maths_row} surface={t.isDark ? 'dark' : 'light'} />
+                ) : null}
+                <View style={styles.flex}>
+                  <View style={styles.classTitleRow}>
+                    <Text
+                      style={[
+                        styles.classTitle,
+                        {
+                          color: mathsLoggedTodayCount > 0 ? t.inkMuted : t.fg,
+                          textDecorationLine: mathsLoggedTodayCount > 0 ? 'line-through' : 'none',
+                        },
+                      ]}
+                    >
+                      Maths Hero
+                    </Text>
+                    <Text style={[styles.classDur, { color: t.inkMuted }]}>120M</Text>
+                  </View>
+                  <View style={styles.classMetaRow}>
+                    <Text style={[styles.classSub, { color: t.inkMuted }]}>Class </Text>
+                    <SteppingCounter
+                      value={mathsHero.classesDone + 1}
+                      style={styles.classSubBold}
+                      color={accentText}
+                    />
+                    <Text style={[styles.classSub, { color: t.inkMuted }]}>
+                      {` · ${mathsCoveredProgress.done}/${mathsCoveredProgress.total} chapters`}
+                    </Text>
+                  </View>
+                  <View style={styles.classLinks}>
+                    <Pressable
+                      onPress={() => {
+                        setMathsClassDraft(String(mathsHero.classesDone + 1));
+                        setMathsEditVisible(true);
+                      }}
+                      style={styles.textLinkBtn}
+                    >
+                      <Text style={[styles.textLink, { color: t.inkMuted }]}>Set class #</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setMathsTopicsVisible(true)}
+                      style={styles.textLinkBtn}
+                    >
+                      <Text style={[styles.textLink, { color: accentText }]}>Topics</Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <AnimeInkPressable
+                  onPress={handleLogMaths}
+                  accessibilityRole="button"
+                  accessibilityLabel="Log Maths Hero class"
                   style={[
-                    styles.focusStrip,
+                    styles.classActionBtn,
                     {
-                      backgroundColor: t.accentSoft,
-                      borderBottomColor: t.hairline,
-                      borderLeftColor: t.nowFill,
+                      backgroundColor:
+                        mathsLoggedTodayCount > 0 ? t.bgSubtle : t.actionFill,
+                      borderColor: t.actionFill,
                     },
                   ]}
                 >
-                  <View style={styles.flex}>
-                    <Text style={[styles.focusTitle, { color: t.fg }]}>
-                      {activeClassTestMode.title} ·{' '}
-                      {classTestDaysLeft > 0
-                        ? `${classTestDaysLeft}d left`
-                        : classTestDaysLeft === 0
-                          ? 'Test day'
-                          : 'Passed'}
-                    </Text>
-                    <Text style={[styles.focusSub, { color: t.inkMuted }]}>
-                      Regular plan paused
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('selection');
-                      setConvertDoneToReview(false);
-                      setFinishTestVisible(true);
-                    }}
-                    accessibilityRole="button"
-                    style={[styles.focusFinishBtn, { borderColor: t.nowFill }]}
-                  >
-                    <Text style={[styles.focusFinishText, { color: t.nowText }]}>
-                      Finish
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {/* Gentle morning-after resume prompt */}
-              {showMorningAfterResumePrompt && activeClassTestMode ? (
-                <View
-                  style={[
-                    styles.promptRow,
-                    { borderBottomColor: t.hairline, backgroundColor: t.plane },
-                  ]}
-                >
-                  <Text style={[styles.promptText, { color: t.fg }]}>
-                    {activeClassTestMode.title} is done. Resume regular plan?
-                  </Text>
-                  <View style={styles.promptBtns}>
-                    <Pressable
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        setConvertDoneToReview(false);
-                        setFinishTestVisible(true);
-                      }}
-                      accessibilityRole="button"
-                      style={[styles.promptPrimary, { backgroundColor: t.nowFill }]}
-                    >
-                      <Text style={[styles.promptPrimaryText, { color: t.onFill }]}>
-                        Resume
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() =>
-                        setResumePromptDismissedFor(
-                          `${activeClassTestMode.milestoneId}:${todayIso}`,
-                        )
-                      }
-                      accessibilityRole="button"
-                      style={[styles.promptGhost, { borderColor: t.hairline }]}
-                    >
-                      <Text style={[styles.promptGhostText, { color: t.fg }]}>
-                        Keep open
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
-
-              {/* Her subtle upcoming test countdown line (only when not in focus mode) */}
-              {isHer && nextMilestone ? (
-                <Pressable
-                  onPress={() => {
-                    triggerHaptic('selection');
-                    openClassTest(nextMilestone.id);
-                  }}
-                  accessibilityRole="button"
-                  style={[styles.nextTestLine, { borderBottomColor: t.hairline }]}
-                >
-                  <Text style={[styles.nextTestText, { color: accentText }]}>
-                    {nextMilestone.title} ·{' '}
-                    {nextMilestone.daysLeft > 0
-                      ? `${nextMilestone.daysLeft}d left`
-                      : nextMilestone.daysLeft === 0
-                        ? 'Today'
-                        : 'Passed'}{' '}
-                    · {nextMilestone.done}/{nextMilestone.total} ready
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              {/* His Mode Classes */}
-              {!isHer ? (
-                <>
-                  <BoundSectionRule label="Classes" />
-                  <View
+                  <Text
                     style={[
-                      styles.ruledRow,
+                      styles.classActionText,
                       {
-                        borderBottomColor: t.hairline,
-                        backgroundColor: mathsLoggedTodayCount > 0 ? t.accentSoft : 'transparent',
+                        color:
+                          mathsLoggedTodayCount > 0 ? accentText : t.onFill,
                       },
                     ]}
                   >
-                    <MangaHandTick
-                      checked={mathsLoggedTodayCount > 0}
-                      tone="action"
-                      size={24}
-                      accessibilityLabel="Toggle Maths Hero class logged today"
-                      onPress={handleToggleMathsHeroToday}
-                    />
-                    <Pressable
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        setMathsSheetVisible(true);
-                      }}
-                      accessibilityRole="button"
-                      style={styles.rowBody}
-                    >
-                      <CelInkSlashText
-                        slashed={mathsLoggedTodayCount > 0}
-                        color={mathsLoggedTodayCount > 0 ? t.inkMuted : t.fg}
-                        slashColor={accentText}
-                        style={styles.rowTitleBold}
-                      >
-                        Maths Hero
-                      </CelInkSlashText>
-                      <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
-                        Class {mathsHero.classesDone} · {mathsCoveredProgress.done}/{mathsCoveredProgress.total} chapters
-                      </Text>
-                    </Pressable>
-                    <Text style={[styles.rowDur, { color: t.inkMuted }]}>120m</Text>
-                    <LocalInkSlash
-                      triggerKey={slashKeys.maths_hero ?? 0}
-                      surface={t.isDark ? 'dark' : 'light'}
-                    />
-                  </View>
-
-                  <View
-                    style={[
-                      styles.ruledRow,
-                      {
-                        borderBottomColor: t.hairline,
-                        backgroundColor:
-                          reasoningLoggedTodayCount > 0 ? t.accentSoft : 'transparent',
-                      },
-                    ]}
-                  >
-                    <MangaHandTick
-                      checked={reasoningLoggedTodayCount > 0}
-                      tone="action"
-                      size={24}
-                      accessibilityLabel="Toggle Reasoning class logged today"
-                      onPress={handleToggleReasoningToday}
-                    />
-                    <Pressable
-                      onPress={() => {
-                        triggerHaptic('selection');
-                        if (!reasoning.activeTopicId) setPickerVisible(true);
-                        else setReasoningSheetVisible(true);
-                      }}
-                      accessibilityRole="button"
-                      style={styles.rowBody}
-                    >
-                      <CelInkSlashText
-                        slashed={reasoningLoggedTodayCount > 0}
-                        color={reasoningLoggedTodayCount > 0 ? t.inkMuted : t.fg}
-                        slashColor={accentText}
-                        style={styles.rowTitleBold}
-                      >
-                        Reasoning
-                      </CelInkSlashText>
-                      <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
-                        {reasoning.activeTopicTitle
-                          ? `${reasoning.activeTopicTitle} · Class ${reasoning.activeClassesDone}`
-                          : 'Tap to pick topic'}
-                      </Text>
-                    </Pressable>
-                    <Text style={[styles.rowDur, { color: t.inkMuted }]}>45m</Text>
-                    <LocalInkSlash
-                      triggerKey={slashKeys.reasoning_yt ?? 0}
-                      surface={t.isDark ? 'dark' : 'light'}
-                    />
-                  </View>
-                </>
-              ) : null}
-
-              {/* Classes-only calm note OR Today's ruled self-study list */}
-              {classesOnlyToday ? (
-                <View style={styles.quietNoteWrap}>
-                  <Text style={[styles.quietNoteText, { color: t.inkMuted }]}>
-                    Classes-only mode is on. Other plans are paused on Today — open Syllabus to cross off finished chapters directly.
+                    {mathsLoggedTodayCount > 0 ? `+1 (${mathsLoggedTodayCount})` : '+1 CLASS'}
                   </Text>
-                </View>
-              ) : (
-                <>
-                  <BoundSectionRule
-                    label={activeClassTestMode ? 'Test tasks' : 'Today'}
-                    right={
-                      isDayComplete && isHer ? (
-                        <MangaHankoStamp size={22} color={t.isDark ? t.nowText : t.nowFill} />
-                      ) : todayCards.length > 0 ? (
-                        <Text style={[styles.ruleCount, { color: t.inkMuted }]}>
-                          {doneCardsCount}/{todayCards.length}
-                        </Text>
-                      ) : null
-                    }
-                  />
+                </AnimeInkPressable>
+              </View>
 
-                  {todayCards.length === 0 ? (
-                    <View style={styles.emptyWrap}>
-                      <Text style={[styles.emptyText, { color: t.inkMuted }]}>
-                        Nothing scheduled yet for today.
+              {/* Reasoning Row */}
+              <View style={[styles.classRow, { borderBottomColor: t.fg }]}>
+                {slashKeys.reas_row ? (
+                  <LocalInkSlash triggerKey={slashKeys.reas_row} surface={t.isDark ? 'dark' : 'light'} />
+                ) : null}
+                <View style={styles.flex}>
+                  <View style={styles.classTitleRow}>
+                    <Text
+                      style={[
+                        styles.classTitle,
+                        {
+                          color: reasoningLoggedTodayCount > 0 ? t.inkMuted : t.fg,
+                          textDecorationLine: reasoningLoggedTodayCount > 0 ? 'line-through' : 'none',
+                        },
+                      ]}
+                    >
+                      Reasoning
+                    </Text>
+                    <Text style={[styles.classDur, { color: t.inkMuted }]}>45M</Text>
+                  </View>
+                  <Text style={[styles.classSub, { color: t.inkMuted }]}>
+                    {reasoning.activeTopicTitle
+                      ? `${reasoning.activeTopicTitle} · Class ${reasoning.activeClassesDone + 1}`
+                      : 'Tap to pick your current topic'}
+                  </Text>
+                  <View style={styles.classLinks}>
+                    <Pressable
+                      onPress={() => setPickerVisible(true)}
+                      style={styles.textLinkBtn}
+                    >
+                      <Text style={[styles.textLink, { color: accentText }]}>
+                        {reasoning.activeTopicTitle ? 'Change topic' : 'Pick topic'}
                       </Text>
-                      <View style={styles.emptyActions}>
-                        {!activeClassTestMode ? (
-                          <Pressable
-                            onPress={() => {
-                              triggerHaptic('selection');
-                              setPlanVisible(true);
-                            }}
-                            accessibilityRole="button"
-                            style={[styles.emptyPrimary, { backgroundColor: accentFill }]}
-                          >
-                            <Text style={[styles.emptyPrimaryText, { color: t.onFill }]}>
-                              Plan automatically
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                        <Pressable
-                          onPress={() => {
-                            triggerHaptic('selection');
-                            setAddVisible(true);
-                          }}
-                          accessibilityRole="button"
-                          style={[styles.emptyGhost, { borderColor: t.hairline }]}
-                        >
-                          <Text style={[styles.emptyGhostText, { color: t.fg }]}>
-                            + Add task
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ) : (
-                    <>
-                      {todayCards.map((card) => {
-                        const isDone = card.state === 'DONE';
-                        const isStudied = card.state === 'STUDIED';
-                        const isSkipped = card.state === 'SKIPPED';
-                        return (
-                          <View
-                            key={card.id}
-                            style={[
-                              styles.ruledRow,
-                              {
-                                borderBottomColor: t.hairline,
-                                backgroundColor: isDone
-                                  ? t.successSoft
-                                  : isStudied
-                                    ? t.accentSoft
-                                    : 'transparent',
-                                opacity: isSkipped ? 0.52 : 1,
-                              },
-                            ]}
-                          >
-                            <MangaHandTick
-                              checked={isDone}
-                              partial={isStudied}
-                              tone={isHer ? 'now' : 'action'}
-                              size={24}
-                              accessibilityLabel={`Toggle ${card.title}`}
-                              onPress={() =>
-                                handleCardSetState(card, isDone || isStudied ? 'PENDING' : 'DONE')
-                              }
-                            />
-                            <Pressable
-                              onPress={() => {
-                                triggerHaptic('selection');
-                                setActionCard(card);
-                              }}
-                              accessibilityRole="button"
-                              style={styles.rowBody}
-                            >
-                              <CelInkSlashText
-                                slashed={isDone}
-                                color={isDone || isSkipped ? t.inkMuted : t.fg}
-                                slashColor={accentText}
-                                style={styles.rowTitle}
-                              >
-                                {card.title}
-                              </CelInkSlashText>
-                              <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
-                                {card.subject}
-                                {isStudied ? ' · Part done' : isSkipped ? ' · Skipped' : ''}
-                              </Text>
-                            </Pressable>
-                            <Text style={[styles.rowDur, { color: t.inkMuted }]}>
-                              {card.mins}m
-                            </Text>
-                            <LocalInkSlash
-                              triggerKey={slashKeys[card.id] ?? 0}
-                              surface={t.isDark ? 'dark' : 'light'}
-                            />
-                          </View>
-                        );
-                      })}
+                    </Pressable>
+                    {reasoning.activeTopicTitle ? (
                       <Pressable
                         onPress={() => {
-                          triggerHaptic('selection');
-                          setAddVisible(true);
+                          finishReasoningTopic(todayIso);
+                          triggerHaptic('success');
+                          showToastWithUndo('Finished Reasoning topic');
                         }}
-                        accessibilityRole="button"
-                        style={[styles.quietAddLine, { borderBottomColor: t.hairline }]}
+                        style={styles.textLinkBtn}
                       >
-                        <Text style={[styles.quietAddText, { color: t.inkMuted }]}>
-                          + Add a task
+                        <Text style={[styles.textLink, { color: t.inkMuted }]}>Finish topic</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+
+                <AnimeInkPressable
+                  onPress={handleLogReasoning}
+                  accessibilityRole="button"
+                  accessibilityLabel="Log Reasoning class"
+                  style={[
+                    styles.classActionBtn,
+                    {
+                      backgroundColor:
+                        reasoningLoggedTodayCount > 0 ? t.bgSubtle : t.actionFill,
+                      borderColor: t.actionFill,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.classActionText,
+                      {
+                        color:
+                          reasoningLoggedTodayCount > 0 ? accentText : t.onFill,
+                      },
+                    ]}
+                  >
+                    {reasoningLoggedTodayCount > 0 ? `+1 (${reasoningLoggedTodayCount})` : '+1 CLASS'}
+                  </Text>
+                </AnimeInkPressable>
+              </View>
+
+              {/* Automatic Recap of Subtopics Ticked in Syllabus Today */}
+              <BoundSectionRule
+                label="LOGGED IN SYLLABUS TODAY"
+                right={
+                  <Text style={[styles.secMeta, { color: t.inkMuted }]}>
+                    {hisSyllabusLoggedToday.length}
+                  </Text>
+                }
+              />
+
+              {hisSyllabusLoggedToday.length === 0 ? (
+                <Pressable
+                  onPress={() => router.navigate('/subjects' as never)}
+                  accessibilityRole="button"
+                  style={[styles.emptyLedgerRow, { borderBottomColor: t.hairline }]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[styles.emptyLedgerTitle, { color: t.fg }]}>
+                      Tick Computers, English &amp; GA in Syllabus
+                    </Text>
+                    <Text style={[styles.emptyLedgerSub, { color: t.inkMuted }]}>
+                      Anything you check off today appears right here automatically.
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={accentText} strokeWidth={2} />
+                </Pressable>
+              ) : (
+                hisSyllabusLoggedToday.map((blk) => (
+                  <View
+                    key={blk.id}
+                    style={[styles.recapRow, { borderBottomColor: t.hairline }]}
+                  >
+                    <View style={[styles.recapDot, { backgroundColor: accentFill }]} />
+                    <View style={styles.flex}>
+                      <Text style={[styles.recapTitle, { color: t.fg }]}>{blk.title}</Text>
+                      <Text style={[styles.recapSub, { color: t.inkMuted }]}>{blk.subject}</Text>
+                    </View>
+                    <Text style={[styles.recapMins, { color: t.inkMuted }]}>{blk.mins}M</Text>
+                  </View>
+                ))
+              )}
+            </>
+          ) : (
+            /* ── HER MODE: CALM NURSING TODAY ── */
+            <>
+              <BoundSectionRule
+                label={activeClassTestMode ? 'TEST TASKS TODAY' : 'TODAY’S STUDY'}
+                right={
+                  <Text style={[styles.secMeta, { color: accentText }]}>
+                    {doneCardsCount} / {todayCards.length}
+                  </Text>
+                }
+              />
+
+              {todayCards.length === 0 ? (
+                <View style={[styles.emptyHerBox, { borderBottomColor: t.hairline }]}>
+                  <Text style={[styles.emptyLedgerTitle, { color: t.fg }]}>
+                    Nothing scheduled for today.
+                  </Text>
+                  <View style={styles.emptyHerActions}>
+                    <AnimeInkPressable
+                      onPress={() => setPlanVisible(true)}
+                      style={[styles.noticeBtn, { backgroundColor: t.nowFill }]}
+                    >
+                      <Text style={[styles.noticeBtnText, { color: t.onFill }]}>
+                        PLAN AUTOMATICALLY
+                      </Text>
+                    </AnimeInkPressable>
+                    <Pressable
+                      onPress={() => setAddVisible(true)}
+                      style={[styles.outlineBtn, { borderColor: t.fg }]}
+                    >
+                      <Text style={[styles.outlineBtnText, { color: t.fg }]}>+ ADD TASK</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                todayCards.map((card) => {
+                  const done = card.state === 'DONE' || card.state === 'STUDIED';
+                  return (
+                    <View
+                      key={card.id}
+                      style={[
+                        styles.taskRow,
+                        { borderBottomColor: t.hairline },
+                      ]}
+                    >
+                      {slashKeys[card.id] ? (
+                        <LocalInkSlash triggerKey={slashKeys[card.id]} surface={t.isDark ? 'dark' : 'light'} />
+                      ) : null}
+                      <MangaHandTick
+                        checked={done}
+                        tone="now"
+                        size={22}
+                        accessibilityLabel={`Toggle ${card.title}`}
+                        onPress={() => handleToggleCard(card)}
+                      />
+                      <Pressable
+                        onPress={() => handleToggleCard(card)}
+                        onLongPress={() => setActionCard(card)}
+                        style={styles.taskBody}
+                      >
+                        <Text
+                          style={[
+                            styles.taskTitle,
+                            {
+                              color: done ? t.inkMuted : t.fg,
+                              textDecorationLine: done ? 'line-through' : 'none',
+                            },
+                          ]}
+                        >
+                          {card.title}
+                        </Text>
+                        <Text style={[styles.taskSub, { color: t.inkMuted }]}>
+                          {card.subject}
                         </Text>
                       </Pressable>
-                    </>
-                  )}
-                </>
+                      <Text style={[styles.taskMins, { color: t.inkMuted }]}>
+                        {card.mins}M
+                      </Text>
+                    </View>
+                  );
+                })
               )}
+
+              <Pressable
+                onPress={() => setAddVisible(true)}
+                accessibilityRole="button"
+                style={styles.addLineBtn}
+              >
+                <Text style={[styles.addLineText, { color: accentText }]}>+ Add task</Text>
+              </Pressable>
             </>
           )}
         </ScrollView>
-      </BoundBookShell>
 
-      <CardActionSheet
-        card={actionCard}
-        accent={accentFill}
-        isHer={isHer}
-        nursingSemester={nursingSemester}
-        onSetState={handleCardSetState}
-        onSaveEdit={(card, patch) => {
-          updateCard(todayIso, card.id, patch);
-          if ((card.state === 'DONE' || card.state === 'STUDIED') && card.logBlockId) {
-            logExternalStudyBlock({
-              id: card.logBlockId,
-              title: patch.title ?? card.title,
-              subject: patch.subject ?? card.subject,
-              mins: patch.mins ?? card.mins,
-              topicId: card.topicId,
-              markTopicDone:
-                card.state === 'DONE' &&
-                (!card.topicId || !hasOtherPendingCards(card.topicId, card.id)),
-              completedAtDateIso: todayIso,
-            });
-          }
-        }}
-        onRemove={(card) => {
-          const { removedBlockIds } = removeCard(todayIso, card.id);
-          for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
-          if (card.topicId) {
-            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
-          }
-          showToastWithUndo(`Removed: ${card.title}`);
-        }}
-        onMoveToTomorrow={handleMoveToTomorrow}
-        onMoveToDate={(card, toDateIso) => {
-          const { moved, removedBlockIds } = moveCardToDate(todayIso, card.id, toDateIso);
-          for (const blkId of removedBlockIds) removeExternalStudyBlock(blkId);
-          if (card.topicId && removedBlockIds.length > 0) {
-            reconcileTopicMasteryOnUndo(card.topicId, hasOtherDoneCards(card.topicId, card.id));
-          }
-          if (moved) {
-            triggerHaptic('selection');
-            showToastWithUndo(`Moved to ${formatCalendarDayLabel(toDateIso)}`);
-          }
-        }}
-        onClose={() => setActionCard(null)}
-      />
-
-      <ManualDayBuilderSheet
-        visible={addVisible}
-        dateIso={todayIso}
-        isHer={isHer}
-        nursingSemester={nursingSemester}
-        accent={accentFill}
-        onClose={() => setAddVisible(false)}
-      />
-
-      <PlanTargetSheet
-        visible={planVisible}
-        isHer={isHer}
-        nursingSemester={nursingSemester}
-        onClose={() => setPlanVisible(false)}
-        onBuilt={({ dayCount, cardCount }) => {
-          showToastWithUndo(`Plan ready: ${cardCount} tasks across ${dayCount} days`);
-        }}
-      />
-
-      {isHer ? (
+        {/* Modals & Sheets */}
         <PersonalNoteSlipSheet
           visible={noteSlipVisible}
           todayIso={todayIso}
           onClose={() => setNoteSlipVisible(false)}
         />
-      ) : (
         <ReasoningTopicPickerSheet
           visible={pickerVisible}
           activeTopicId={reasoning.activeTopicId}
           completedTopics={reasoning.completedTopics}
-          onSelect={(topic) => pickReasoningTopic(topic.id, topic.title)}
+          onSelect={(tp) => {
+            pickReasoningTopic(tp.id, tp.title);
+            showToastWithUndo(`Reasoning topic: ${tp.title}`);
+          }}
           onClose={() => setPickerVisible(false)}
         />
-      )}
-
-      {!isHer ? (
         <MathsHeroTopicSheet
           visible={mathsTopicsVisible}
           onClose={() => setMathsTopicsVisible(false)}
         />
-      ) : null}
+        <ManualDayBuilderSheet
+          visible={addVisible}
+          isHer={isHer}
+          nursingSemester={nursingSemester}
+          dateIso={todayIso}
+          accent={accentFill}
+          onClose={() => setAddVisible(false)}
+        />
+        <PlanTargetSheet
+          visible={planVisible}
+          isHer={isHer}
+          nursingSemester={nursingSemester}
+          onClose={() => setPlanVisible(false)}
+        />
+        <CardActionSheet
+          card={actionCard}
+          accent={accentFill}
+          isHer={isHer}
+          nursingSemester={nursingSemester}
+          onClose={() => setActionCard(null)}
+          onSetState={(c, st) => {
+            if (st === 'DONE' || st === 'PENDING') handleToggleCard(c);
+            else setCardState(c.dateIso, c.id, st);
+            setActionCard(null);
+          }}
+          onSaveEdit={(c, patch) => {
+            updateCard(c.dateIso, c.id, patch);
+            setActionCard(null);
+          }}
+          onMoveToTomorrow={(c) => {
+            moveCardToDate(c.dateIso, c.id, addDays(todayIso as StudyDate, 1));
+            setActionCard(null);
+          }}
+          onMoveToDate={(c, targetIso) => {
+            moveCardToDate(c.dateIso, c.id, targetIso);
+            setActionCard(null);
+          }}
+          onRemove={(c) => {
+            if (c.logBlockId) removeExternalStudyBlock(c.logBlockId);
+            removeCard(c.dateIso, c.id);
+            setActionCard(null);
+          }}
+        />
 
-      {/* Her Finish Class Test Sheet */}
-      {isHer && activeClassTestMode ? (
+        {/* Set Maths Class # Modal */}
+        <Modal
+          visible={mathsEditVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setMathsEditVisible(false)}
+        >
+          <KeyboardAvoidingView
+            style={[styles.overlay, { backgroundColor: t.scrim }]}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <View style={[styles.dialogBox, { backgroundColor: t.bg, borderColor: t.fg }]}>
+              <View style={styles.dialogHead}>
+                <Text style={[styles.dialogTitle, { color: t.fg }]}>SET MATHS CLASS #</Text>
+                <Pressable onPress={() => setMathsEditVisible(false)}>
+                  <X size={20} color={t.fg} />
+                </Pressable>
+              </View>
+              <TextInput
+                value={mathsClassDraft}
+                onChangeText={setMathsClassDraft}
+                keyboardType="number-pad"
+                autoFocus
+                style={[styles.dialogInput, { color: t.fg, borderColor: t.fg, backgroundColor: t.plane }]}
+              />
+              <Pressable
+                onPress={() => {
+                  const n = parseInt(mathsClassDraft, 10);
+                  if (Number.isFinite(n) && n >= 1) {
+                    setMathsHeroClassNumber(n);
+                    triggerHaptic('success');
+                  }
+                  setMathsEditVisible(false);
+                }}
+                style={[styles.noticeBtn, { backgroundColor: t.actionFill }]}
+              >
+                <Text style={[styles.noticeBtnText, { color: t.onFill }]}>SAVE</Text>
+              </Pressable>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
+        {/* Finish Class Test Focus Modal */}
         <Modal
           visible={finishTestVisible}
           transparent
-          animationType="slide"
-          statusBarTranslucent
+          animationType="fade"
           onRequestClose={() => setFinishTestVisible(false)}
         >
-          <View style={[styles.sheetBackdrop, { backgroundColor: t.scrim }]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setFinishTestVisible(false)} />
-            <View
-              style={[
-                styles.actionSheet,
-                {
-                  backgroundColor: t.bgPaper,
-                  borderTopColor: t.fg,
-                  paddingBottom: Math.max(insets.bottom, 16),
-                },
-              ]}
-            >
-              <View style={[styles.actionSheetHead, { borderBottomColor: t.hairline }]}>
-                <View style={styles.flex}>
-                  <Text style={[styles.actionSheetTitle, { color: t.fg }]}>
-                    Finish class test
-                  </Text>
-                  <Text style={[styles.actionSheetSub, { color: t.inkMuted }]}>
-                    {activeClassTestMode.title}
-                  </Text>
-                </View>
-                <Pressable onPress={() => setFinishTestVisible(false)} style={styles.sheetCloseBtn}>
-                  <X size={20} color={t.fg} strokeWidth={2} />
+          <View style={[styles.overlay, { backgroundColor: t.scrim }]}>
+            <View style={[styles.dialogBox, { backgroundColor: t.bg, borderColor: t.nowFill }]}>
+              <View style={styles.dialogHead}>
+                <Text style={[styles.dialogTitle, { color: t.fg }]}>FINISH CLASS TEST?</Text>
+                <Pressable onPress={() => setFinishTestVisible(false)}>
+                  <X size={20} color={t.fg} />
                 </Pressable>
               </View>
-              <View style={styles.actionSheetBody}>
-                <Text style={[styles.resumeInfo, { color: t.fg }]}>
-                  {pausedDaysCount > 0
-                    ? `Your regular plan will shift forward by ${pausedDaysCount} ${pausedDaysCount === 1 ? 'day' : 'days'} with zero overdue tasks.`
-                    : 'Your regular plan will resume right where you left off.'}
+              <Text style={[styles.noticeSub, { color: t.inkMuted }]}>
+                Paused regular tasks shift forward by {pausedDaysCount} days (0 overdue).
+              </Text>
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: t.fg }]}>
+                  Keep done test topics as 20m review
                 </Text>
-                <View style={[styles.switchRow, { borderColor: t.hairline }]}>
-                  <Text style={[styles.switchLabel, { color: t.fg }]}>
-                    Keep finished test topics as a 20 min review later
-                  </Text>
-                  <Switch
-                    value={convertDoneToReview}
-                    onValueChange={setConvertDoneToReview}
-                    trackColor={{ false: t.hairline, true: t.nowFill }}
-                    thumbColor={t.onFill}
-                  />
-                </View>
-                <Pressable
-                  onPress={handleConfirmFinishClassTest}
-                  accessibilityRole="button"
-                  style={[styles.sheetPrimaryBtn, { backgroundColor: t.nowFill }]}
-                >
-                  <Text style={[styles.sheetPrimaryText, { color: t.onFill }]}>
-                    Resume regular plan
-                  </Text>
-                </Pressable>
+                <Switch
+                  value={convertDoneToReview}
+                  onValueChange={setConvertDoneToReview}
+                  trackColor={{ false: t.hairline, true: t.nowFill }}
+                  thumbColor={t.onFill}
+                />
               </View>
+              <Pressable
+                onPress={handleConfirmFinishClassTest}
+                style={[styles.noticeBtn, { backgroundColor: t.nowFill }]}
+              >
+                <Text style={[styles.noticeBtnText, { color: t.onFill }]}>
+                  FINISH &amp; RESUME PLAN
+                </Text>
+              </Pressable>
             </View>
           </View>
         </Modal>
-      ) : null}
-
-      {/* His Maths Hero Action Sheet */}
-      {!isHer ? (
-        <Modal
-          visible={mathsSheetVisible}
-          transparent
-          animationType="slide"
-          statusBarTranslucent
-          onRequestClose={() => setMathsSheetVisible(false)}
-        >
-          <View style={[styles.sheetBackdrop, { backgroundColor: t.scrim }]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setMathsSheetVisible(false)} />
-            <View
-              style={[
-                styles.actionSheet,
-                {
-                  backgroundColor: t.bgPaper,
-                  borderTopColor: t.fg,
-                  paddingBottom: Math.max(insets.bottom, 16),
-                },
-              ]}
-            >
-              <View style={[styles.actionSheetHead, { borderBottomColor: t.hairline }]}>
-                <View style={styles.flex}>
-                  <Text style={[styles.actionSheetTitle, { color: t.fg }]}>Maths Hero</Text>
-                  <Text style={[styles.actionSheetSub, { color: accentText }]}>
-                    Class {mathsHero.classesDone} · 120m
-                  </Text>
-                </View>
-                <Pressable onPress={() => setMathsSheetVisible(false)} style={styles.sheetCloseBtn}>
-                  <X size={20} color={t.fg} strokeWidth={2} />
-                </Pressable>
-              </View>
-              <View style={styles.actionSheetBody}>
-                <Pressable
-                  onPress={() => {
-                    handleLogMathsHero();
-                    setMathsSheetVisible(false);
-                  }}
-                  style={[styles.sheetPrimaryBtn, { backgroundColor: accentFill }]}
-                >
-                  <Text style={[styles.sheetPrimaryText, { color: t.onFill }]}>
-                    Log Class {mathsHero.classesDone + 1}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setMathsSheetVisible(false);
-                    setMathsClassDraft(String(mathsHero.classesDone));
-                    setMathsEditVisible(true);
-                  }}
-                  style={[styles.sheetOutlineBtn, { borderColor: t.hairline }]}
-                >
-                  <Text style={[styles.sheetOutlineText, { color: t.fg }]}>
-                    Set class number ({mathsHero.classesDone})
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setMathsSheetVisible(false);
-                    setMathsTopicsVisible(true);
-                  }}
-                  style={[styles.sheetOutlineBtn, { borderColor: t.hairline }]}
-                >
-                  <Text style={[styles.sheetOutlineText, { color: t.fg }]}>
-                    Covered topics ({mathsCoveredProgress.done}/{mathsCoveredProgress.total})
-                  </Text>
-                </Pressable>
-                {mathsLoggedTodayCount > 0 ? (
-                  <Pressable
-                    onPress={() => {
-                      handleToggleMathsHeroToday();
-                      setMathsSheetVisible(false);
-                    }}
-                    style={[styles.sheetOutlineBtn, { borderColor: t.nowFill }]}
-                  >
-                    <Text style={[styles.sheetOutlineText, { color: t.nowText }]}>
-                      Undo today&apos;s log
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
-
-      {/* His Reasoning Action Sheet */}
-      {!isHer ? (
-        <Modal
-          visible={reasoningSheetVisible}
-          transparent
-          animationType="slide"
-          statusBarTranslucent
-          onRequestClose={() => setReasoningSheetVisible(false)}
-        >
-          <View style={[styles.sheetBackdrop, { backgroundColor: t.scrim }]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setReasoningSheetVisible(false)} />
-            <View
-              style={[
-                styles.actionSheet,
-                {
-                  backgroundColor: t.bgPaper,
-                  borderTopColor: t.fg,
-                  paddingBottom: Math.max(insets.bottom, 16),
-                },
-              ]}
-            >
-              <View style={[styles.actionSheetHead, { borderBottomColor: t.hairline }]}>
-                <View style={styles.flex}>
-                  <Text style={[styles.actionSheetTitle, { color: t.fg }]}>
-                    {reasoning.activeTopicTitle ?? 'Reasoning'}
-                  </Text>
-                  <Text style={[styles.actionSheetSub, { color: accentText }]}>
-                    Class {reasoning.activeClassesDone} · 45m
-                  </Text>
-                </View>
-                <Pressable onPress={() => setReasoningSheetVisible(false)} style={styles.sheetCloseBtn}>
-                  <X size={20} color={t.fg} strokeWidth={2} />
-                </Pressable>
-              </View>
-              <View style={styles.actionSheetBody}>
-                <Pressable
-                  onPress={() => {
-                    handleLogReasoningClass();
-                    setReasoningSheetVisible(false);
-                  }}
-                  style={[styles.sheetPrimaryBtn, { backgroundColor: accentFill }]}
-                >
-                  <Text style={[styles.sheetPrimaryText, { color: t.onFill }]}>
-                    Log Class {reasoning.activeClassesDone + 1}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    setReasoningSheetVisible(false);
-                    setPickerVisible(true);
-                  }}
-                  style={[styles.sheetOutlineBtn, { borderColor: t.hairline }]}
-                >
-                  <Text style={[styles.sheetOutlineText, { color: t.fg }]}>
-                    Switch topic
-                  </Text>
-                </Pressable>
-                {reasoning.activeTopicId ? (
-                  <Pressable
-                    onPress={() => {
-                      setReasoningSheetVisible(false);
-                      handleFinishReasoningTopic();
-                    }}
-                    style={[styles.sheetOutlineBtn, { borderColor: accentFill, backgroundColor: t.accentSoft }]}
-                  >
-                    <Text style={[styles.sheetOutlineText, { color: accentText }]}>
-                      Finish topic
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {reasoningLoggedTodayCount > 0 ? (
-                  <Pressable
-                    onPress={() => {
-                      handleToggleReasoningToday();
-                      setReasoningSheetVisible(false);
-                    }}
-                    style={[styles.sheetOutlineBtn, { borderColor: t.nowFill }]}
-                  >
-                    <Text style={[styles.sheetOutlineText, { color: t.nowText }]}>
-                      Undo today&apos;s log
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
-
-      {/* Maths Hero direct class-number setter */}
-      <Modal
-        visible={mathsEditVisible}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setMathsEditVisible(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <View style={[styles.modalBackdrop, { backgroundColor: t.scrim }]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setMathsEditVisible(false)} />
-            <View style={[styles.modalCard, { backgroundColor: t.bgPaper, borderColor: t.fg }]}>
-              <Text style={[styles.modalTitle, { color: t.fg }]}>Set class number</Text>
-              <TextInput
-                value={mathsClassDraft}
-                onChangeText={(txt) => setMathsClassDraft(txt.replace(/[^0-9]/g, ''))}
-                keyboardType="number-pad"
-                placeholder="e.g. 42"
-                placeholderTextColor={t.inkMuted}
-                returnKeyType="done"
-                style={[styles.modalInput, { color: t.fg, borderColor: t.hairline }]}
-              />
-              <View style={styles.modalBtnRow}>
-                <Pressable
-                  onPress={() => setMathsEditVisible(false)}
-                  style={[styles.modalCancelBtn, { borderColor: t.hairline }]}
-                >
-                  <Text style={[styles.modalCancelText, { color: t.fg }]}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    const n = parseInt(mathsClassDraft, 10);
-                    if (Number.isNaN(n)) {
-                      showKuonAlert('Enter a class number', 'Type a number like 18 or 42.');
-                      return;
-                    }
-                    setMathsHeroClassNumber(n);
-                    triggerHaptic('selection');
-                    showToastWithUndo(`Maths Hero set to Class ${n}`);
-                    setMathsEditVisible(false);
-                  }}
-                  style={[styles.modalSaveBtn, { backgroundColor: accentFill }]}
-                >
-                  <Text style={[styles.modalSaveText, { color: t.onFill }]}>Save</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      </BoundBookShell>
     </SafeAreaView>
   );
 }
@@ -1421,17 +1083,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingLeft: 20,
-    paddingRight: 10,
+    paddingLeft: GRID.outerMargin + 4,
+    paddingRight: GRID.outerMargin - 4,
+    minHeight: 62,
     paddingVertical: 10,
     borderBottomWidth: 2,
     gap: 8,
   },
-  greeting: { fontFamily: FONTS.bold, fontSize: 20, lineHeight: 25 },
-  dateSub: { fontFamily: FONTS.medium, fontSize: 12, marginTop: 1, fontVariant: ['tabular-nums'] },
-  headerIcons: { flexDirection: 'row', alignItems: 'center' },
+  headline: {
+    fontFamily: FONTS.condensed,
+    fontSize: 28,
+    lineHeight: 32,
+    letterSpacing: 0.6,
+  },
+  subhead: {
+    fontFamily: FONTS.medium,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  headerIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
   iconBtn: {
-    width: 38,
+    width: 42,
     minHeight: 42,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1439,133 +1115,142 @@ const styles = StyleSheet.create({
   },
   mailDot: {
     position: 'absolute',
-    top: 9,
-    right: 7,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    top: 8,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  scrollContent: { paddingBottom: 32 },
-  pauseWrap: { padding: 24, gap: 10, alignItems: 'flex-start' },
-  pauseTitle: { fontFamily: FONTS.bold, fontSize: 20 },
-  pauseSub: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
-  primaryBtn: {
-    marginTop: 4,
-    minHeight: 46,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
+  content: { paddingTop: 12 },
+  heroWrap: { paddingHorizontal: GRID.outerMargin, paddingBottom: 2 },
+  secMeta: {
+    fontFamily: FONTS.condensed,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
   },
-  primaryBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
-  focusStrip: {
+  noticePanel: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderLeftWidth: 3,
+    marginHorizontal: GRID.outerMargin,
+    marginTop: 12,
+    padding: 12,
+    borderWidth: 1.5,
   },
-  focusTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
-  focusSub: { fontFamily: FONTS.regular, fontSize: 12 },
-  focusFinishBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
+  travelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  noticeTitle: { fontFamily: FONTS.condensed, fontSize: 16, letterSpacing: 0.5 },
+  noticeSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 2, lineHeight: 16 },
+  noticeBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noticeBtnText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.7 },
+  keepOpenBtn: { minHeight: 44, paddingHorizontal: 8, justifyContent: 'center' },
+  keepOpenText: { fontFamily: FONTS.semibold, fontSize: 12 },
+  classRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: GRID.outerMargin + 4,
+    paddingRight: GRID.outerMargin,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    gap: 12,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  classTitleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  classTitle: { fontFamily: FONTS.bold, fontSize: 17, lineHeight: 22 },
+  classDur: { fontFamily: FONTS.condensed, fontSize: 14, fontVariant: ['tabular-nums'] },
+  classMetaRow: { flexDirection: 'row', alignItems: 'baseline', marginTop: 2 },
+  classSub: { fontFamily: FONTS.regular, fontSize: 13 },
+  classSubBold: { fontFamily: FONTS.condensed, fontSize: 16, fontVariant: ['tabular-nums'] },
+  classLinks: { flexDirection: 'row', gap: 14, marginTop: 6 },
+  textLinkBtn: { minHeight: 30, justifyContent: 'center' },
+  textLink: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.4, textTransform: 'uppercase' },
+  classActionBtn: {
+    minHeight: 44,
+    paddingHorizontal: 13,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  focusFinishText: { fontFamily: FONTS.bold, fontSize: 12 },
-  promptRow: { paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, gap: 8 },
-  promptText: { fontFamily: FONTS.medium, fontSize: 14 },
-  promptBtns: { flexDirection: 'row', gap: 8 },
-  promptPrimary: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-  promptPrimaryText: { fontFamily: FONTS.semibold, fontSize: 13 },
-  promptGhost: { flex: 1, minHeight: 40, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  promptGhostText: { fontFamily: FONTS.medium, fontSize: 13 },
-  nextTestLine: { paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1 },
-  nextTestText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  ruleCount: { fontFamily: FONTS.bold, fontSize: 11, fontVariant: ['tabular-nums'] },
-  ruledRow: {
-    position: 'relative',
-    overflow: 'hidden',
+  classActionText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
+  emptyLedgerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 18,
+    paddingLeft: GRID.outerMargin + 4,
+    paddingRight: GRID.outerMargin,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    gap: 10,
+  },
+  emptyLedgerTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
+  emptyLedgerSub: { fontFamily: FONTS.regular, fontSize: 12, marginTop: 2, lineHeight: 17 },
+  recapRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: GRID.outerMargin + 4,
     paddingRight: GRID.outerMargin,
     paddingVertical: 12,
-    minHeight: 60,
     borderBottomWidth: 1,
     gap: 10,
   },
-  rowBody: { flex: 1, gap: 2 },
-  rowTitleBold: { fontFamily: FONTS.bold, fontSize: 15, lineHeight: 20 },
-  rowTitle: { fontFamily: FONTS.medium, fontSize: 15, lineHeight: 20 },
-  rowMeta: { fontFamily: FONTS.regular, fontSize: 12 },
-  rowDur: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
-  quietNoteWrap: { paddingHorizontal: 22, paddingVertical: 20 },
-  quietNoteText: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 20 },
-  emptyWrap: { paddingHorizontal: 22, paddingVertical: 18, gap: 12 },
-  emptyText: { fontFamily: FONTS.regular, fontSize: 14 },
-  emptyActions: { flexDirection: 'row', gap: 10 },
-  emptyPrimary: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  emptyPrimaryText: { fontFamily: FONTS.semibold, fontSize: 13 },
-  emptyGhost: { flex: 1, minHeight: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  emptyGhostText: { fontFamily: FONTS.medium, fontSize: 13 },
-  quietAddLine: {
-    paddingHorizontal: 22,
-    paddingVertical: 14,
+  recapDot: { width: 6, height: 6 },
+  recapTitle: { fontFamily: FONTS.medium, fontSize: 14 },
+  recapSub: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase', marginTop: 1 },
+  recapMins: { fontFamily: FONTS.condensed, fontSize: 14, fontVariant: ['tabular-nums'] },
+  emptyHerBox: {
+    paddingLeft: GRID.outerMargin + 4,
+    paddingRight: GRID.outerMargin,
+    paddingVertical: 20,
     borderBottomWidth: 1,
-  },
-  quietAddText: { fontFamily: FONTS.medium, fontSize: 13 },
-  sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
-  actionSheet: { borderTopWidth: 2 },
-  actionSheetHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: GRID.outerMargin,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    gap: 10,
-  },
-  actionSheetTitle: { fontFamily: FONTS.bold, fontSize: 20 },
-  actionSheetSub: { fontFamily: FONTS.medium, fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] },
-  sheetCloseBtn: { width: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
-  actionSheetBody: { padding: GRID.outerMargin, gap: 10 },
-  resumeInfo: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20 },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
-    padding: 12,
-    borderWidth: 1,
   },
-  switchLabel: { flex: 1, fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
-  sheetPrimaryBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  sheetPrimaryText: { fontFamily: FONTS.semibold, fontSize: 15 },
-  sheetOutlineBtn: { minHeight: 46, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  sheetOutlineText: { fontFamily: FONTS.medium, fontSize: 14 },
-  modalBackdrop: {
-    flex: 1,
+  emptyHerActions: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+  outlineBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
   },
-  modalCard: { width: '100%', maxWidth: 340, borderWidth: 1.5, padding: 18, gap: 12 },
-  modalTitle: { fontFamily: FONTS.bold, fontSize: 19 },
-  modalInput: {
+  outlineBtnText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.7 },
+  taskRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: GRID.outerMargin - 6,
+    paddingRight: GRID.outerMargin,
+    minHeight: 54,
+    borderBottomWidth: 1,
+    position: 'relative',
+    overflow: 'hidden',
+    gap: 2,
+  },
+  taskBody: { flex: 1, paddingVertical: 10, gap: 2 },
+  taskTitle: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 20 },
+  taskSub: { fontFamily: FONTS.regular, fontSize: 12 },
+  taskMins: { fontFamily: FONTS.condensed, fontSize: 14, fontVariant: ['tabular-nums'], paddingLeft: 6 },
+  addLineBtn: {
+    paddingLeft: GRID.outerMargin + 4,
+    paddingVertical: 14,
     minHeight: 46,
-    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  addLineText: { fontFamily: FONTS.bold, fontSize: 12, letterSpacing: 0.5, textTransform: 'uppercase' },
+  overlay: { flex: 1, justifyContent: 'center', padding: 24 },
+  dialogBox: { borderWidth: 2, padding: 18, gap: 12 },
+  dialogHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  dialogTitle: { fontFamily: FONTS.condensed, fontSize: 22, letterSpacing: 0.6 },
+  dialogInput: {
+    borderWidth: 1.5,
+    minHeight: 48,
     paddingHorizontal: 12,
-    fontFamily: FONTS.semibold,
-    fontSize: 18,
+    fontFamily: FONTS.condensed,
+    fontSize: 22,
     fontVariant: ['tabular-nums'],
   },
-  modalBtnRow: { flexDirection: 'row', gap: 10 },
-  modalCancelBtn: { flex: 1, minHeight: 44, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  modalCancelText: { fontFamily: FONTS.medium, fontSize: 14 },
-  modalSaveBtn: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  modalSaveText: { fontFamily: FONTS.semibold, fontSize: 14 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  switchLabel: { flex: 1, fontFamily: FONTS.medium, fontSize: 14 },
 });
