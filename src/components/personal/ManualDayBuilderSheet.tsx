@@ -11,10 +11,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, Plus, Search, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
+import { BoundBookShell, BoundSectionRule } from '../book/BoundBookPrimitives';
+import {
+  BoundBookTopicPicker,
+  type BoundPickerItem,
+  type BoundPickerTab,
+} from '../book/BoundBookTopicPicker';
 import { formatFriendlyDate } from '../primitives/SimpleCalendarPicker';
-import { MangaHalftoneBand } from '../manga/MangaPrimitives';
-import { NursingUnitAccordionPicker } from './NursingUnitAccordionPicker';
 import {
   buildHerSemesterCatalog,
   buildHisSelfStudyCatalog,
@@ -29,18 +33,38 @@ import { showKuonAlert } from '../../stores/useDialogStore';
 import { useExamStore } from '../../stores/useExamStore';
 import { useWeeklyStore } from '../../stores/useWeeklyStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+import { FONTS, GRID } from '../../theme/tokens';
 
-const DURATION_PILLS = [30, 45, 60, 90] as const;
-const HIS_SUBJECTS = ['Computers', 'English', 'GA & J&K UT', 'Quant & Maths', 'Revision', 'General'] as const;
+const DURATION_PRESETS = [30, 45, 60, 90] as const;
+const HIS_SUBJECTS = [
+  'Computers',
+  'English',
+  'GA & J&K UT',
+  'Quant & Maths',
+  'Revision',
+  'General',
+] as const;
+const HIS_TAB_COLORS: Record<string, string> = {
+  Computers: '#7B94EB',
+  English: '#8FC2DE',
+  'GA & J&K UT': '#ECD074',
+  Reasoning: '#EB97B2',
+  'Quant & Maths': '#A3CFA9',
+};
+const HER_TAB_COLORS = ['#ECD074', '#EB97B2', '#8FC2DE', '#A3CFA9', '#C7B0E5'] as const;
+
 const HIS_EXAM_FILTERS: ReadonlyArray<{ id: 'ALL' | TriExamId; label: string }> = [
-  { id: 'ALL', label: 'ALL 4' },
+  { id: 'ALL', label: 'All' },
   { id: 'jkbank_ba', label: 'BA' },
   { id: 'jkssb_ja', label: 'JA' },
   { id: 'jkpsi', label: 'SI' },
-  { id: 'jkp_constable', label: 'CONST' },
+  { id: 'jkp_constable', label: 'Const' },
 ];
 
+/**
+ * From-scratch flipped bound-book page for adding chapters or custom tasks to a day.
+ * Uses right-edge colored physical index tabs via BoundBookTopicPicker.
+ */
 export function ManualDayBuilderSheet({
   visible,
   dateIso,
@@ -84,7 +108,6 @@ export function ManualDayBuilderSheet({
   const [customMins, setCustomMins] = useState<number>(45);
   const [customNote, setCustomNote] = useState('');
 
-  // Keep default custom subject aligned & clear stale drafts when closed/switched.
   useEffect(() => {
     if (!visible) {
       setQuery('');
@@ -96,15 +119,17 @@ export function ManualDayBuilderSheet({
     }
     setCustomSubject((prev) => {
       const allowed: readonly string[] = isHer ? herSubjects : HIS_SUBJECTS;
-      return allowed.includes(prev) ? prev : isHer ? (herSubjects[0] ?? 'General') : 'GA & J&K UT';
+      return allowed.includes(prev)
+        ? prev
+        : isHer
+          ? (herSubjects[0] ?? 'General')
+          : 'GA & J&K UT';
     });
   }, [visible, isHer, herSubjects]);
 
   const doneById = useMemo(() => {
     const map = new Map<string, boolean>();
-    for (const ct of canonicalTopics) {
-      map.set(ct.id, ct.mastery_status === 'SOLID');
-    }
+    for (const ct of canonicalTopics) map.set(ct.id, ct.mastery_status === 'SOLID');
     return map;
   }, [canonicalTopics]);
 
@@ -118,12 +143,8 @@ export function ManualDayBuilderSheet({
     [isHer, canonicalTopics],
   );
 
-  // Full unfiltered catalog map so changing search/exam filter never drops already-checked items.
   const allCatalogMap = useMemo(() => {
-    const map = new Map<
-      string,
-      { id: string; subject: string; title: string; note?: string }
-    >();
+    const map = new Map<string, { id: string; subject: string; title: string; note?: string }>();
     if (isHer) {
       for (const course of herCatalog) {
         for (const unit of course.units) {
@@ -152,37 +173,62 @@ export function ManualDayBuilderSheet({
     return map;
   }, [isHer, herCatalog, hisCatalogFull]);
 
-  const sections = useMemo(() => {
-    if (isHer) return [];
-    const q = query.trim().toLowerCase();
-    const filteredGroups = buildHisSelfStudyCatalog({
+  const { pickerItems, pickerTabs } = useMemo((): {
+    pickerItems: BoundPickerItem[];
+    pickerTabs: BoundPickerTab[];
+  } => {
+    if (isHer) {
+      const tabs: BoundPickerTab[] = herCatalog.map((course, idx) => ({
+        key: course.courseCode,
+        code: course.subjectShort.slice(0, 4).toUpperCase(),
+        color: HER_TAB_COLORS[idx % HER_TAB_COLORS.length],
+      }));
+      const items: BoundPickerItem[] = [];
+      for (const course of herCatalog) {
+        for (const unit of course.units) {
+          for (const it of unit.items) {
+            items.push({
+              id: it.id,
+              title: it.title,
+              subject: it.subject,
+              tabKey: course.courseCode,
+              sectionLabel: `Unit ${unit.unitNumber}`,
+              done: Boolean(doneById.get(it.id)),
+              meta: `Unit ${unit.unitNumber}`,
+            });
+          }
+        }
+      }
+      return { pickerItems: items, pickerTabs: tabs };
+    }
+    const groups = buildHisSelfStudyCatalog({
       examFilter: hisExamFilter,
       canonicalTopics,
     });
-    return filteredGroups
-      .map((grp) => {
-        const items = grp.items
-          .filter((item) => {
-            if (!q) return true;
-            return (
-              item.title.toLowerCase().includes(q) ||
-              item.meta.toLowerCase().includes(q) ||
-              item.subject.toLowerCase().includes(q) ||
-              (item.note ?? '').toLowerCase().includes(q)
-            );
-          })
-          .map((item) => ({
-            id: item.id,
-            subject: item.subject,
-            title: item.title,
-            meta: item.meta,
-            done: Boolean(doneById.get(item.id)),
-            note: item.note,
-          }));
-        return { key: grp.groupKey, title: grp.groupLabel, badge: null as string | null, items };
-      })
-      .filter((sec) => sec.items.length > 0);
-  }, [isHer, hisExamFilter, canonicalTopics, query, doneById]);
+    const tabs: BoundPickerTab[] = groups.map((grp) => ({
+      key: grp.groupKey,
+      code:
+        grp.groupLabel.startsWith('Comp')
+          ? 'CMP'
+          : grp.groupLabel.startsWith('Eng')
+            ? 'ENG'
+            : grp.groupLabel.startsWith('GA')
+              ? 'GA'
+              : grp.groupLabel.slice(0, 3).toUpperCase(),
+      color: HIS_TAB_COLORS[grp.groupLabel] ?? '#B8C1EC',
+    }));
+    const items: BoundPickerItem[] = groups.flatMap((grp) =>
+      grp.items.map((it) => ({
+        id: it.id,
+        title: it.title,
+        subject: it.subject,
+        tabKey: grp.groupKey,
+        sectionLabel: it.meta,
+        done: Boolean(doneById.get(it.id)),
+      })),
+    );
+    return { pickerItems: items, pickerTabs: tabs };
+  }, [isHer, herCatalog, hisExamFilter, canonicalTopics, doneById]);
 
   const selectedCount = useMemo(
     () => Object.values(selectedIds).filter(Boolean).length,
@@ -240,9 +286,8 @@ export function ManualDayBuilderSheet({
     resetAndClose();
   };
 
-  const subjectPills = isHer ? herSubjects : HIS_SUBJECTS;
-
-  const isDirty = selectedCount > 0 || customTitle.trim().length > 0 || customNote.trim().length > 0;
+  const isDirty =
+    selectedCount > 0 || customTitle.trim().length > 0 || customNote.trim().length > 0;
 
   const handleRequestClose = () => {
     if (isDirty) {
@@ -255,368 +300,291 @@ export function ManualDayBuilderSheet({
     resetAndClose();
   };
 
+  const subjectChips = isHer ? herSubjects : HIS_SUBJECTS;
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={handleRequestClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <View style={[styles.header, { borderBottomColor: t.fg }]}>
-            <View>
-              <Text style={[styles.title, { color: t.fg }]}>ADD TO DAY</Text>
-              <Text style={[styles.dateMeta, { color: t.inkMuted }]}>
-                {formatFriendlyDate(dateIso).toUpperCase()}
-              </Text>
+        <BoundBookShell>
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            {/* Header */}
+            <View style={[styles.header, { borderBottomColor: t.fg }]}>
+              <View style={styles.flex}>
+                <Text style={[styles.title, { color: t.fg }]}>Add to day</Text>
+                <Text style={[styles.dateMeta, { color: t.inkMuted }]}>
+                  {formatFriendlyDate(dateIso)}
+                </Text>
+              </View>
+              <Pressable
+                onPress={handleRequestClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close add sheet"
+                style={styles.closeBtn}
+              >
+                <X size={22} color={t.fg} strokeWidth={2} />
+              </Pressable>
             </View>
-            <Pressable onPress={handleRequestClose} accessibilityRole="button" accessibilityLabel="Close add to day" style={styles.closeBtn}>
-              <X size={22} color={t.fg} strokeWidth={2.2} />
-            </Pressable>
-          </View>
-          <MangaHalftoneBand color={accent} height={8} rows={2} opacity={0.18} />
 
-          <View style={[styles.tabBar, { borderBottomColor: t.fg, backgroundColor: t.plane }]}>
-            {(['SYLLABUS', 'CUSTOM'] as const).map((k) => {
-              const active = tab === k;
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() => {
-                    triggerHaptic('selection');
-                    setTab(k);
+            {/* Flat 2-way tab bar */}
+            <View style={[styles.tabBar, { borderBottomColor: t.fg }]}>
+              {(['SYLLABUS', 'CUSTOM'] as const).map((mode) => {
+                const active = tab === mode;
+                return (
+                  <Pressable
+                    key={mode}
+                    onPress={() => {
+                      triggerHaptic('selection');
+                      setTab(mode);
+                    }}
+                    accessibilityRole="button"
+                    style={[
+                      styles.tabBtn,
+                      {
+                        borderBottomColor: active ? accent : 'transparent',
+                        backgroundColor: active ? t.accentSoft : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tabText,
+                        { color: active ? (t.isDark ? (isHer ? t.nowText : t.actionText) : accent) : t.inkMuted },
+                      ]}
+                    >
+                      {mode === 'SYLLABUS' ? 'From syllabus' : 'Custom task'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {tab === 'SYLLABUS' ? (
+              <>
+                <BoundBookTopicPicker
+                  items={pickerItems}
+                  tabs={pickerTabs}
+                  selectedIds={selectedIds}
+                  onToggle={(id) =>
+                    setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }))
+                  }
+                  onSelectTabAll={(tabKey) => {
+                    const ids = pickerItems
+                      .filter((it) => it.tabKey === tabKey && !it.done)
+                      .map((it) => it.id);
+                    const allOn = ids.length > 0 && ids.every((id) => selectedIds[id]);
+                    setSelectedIds((prev) => {
+                      const next = { ...prev };
+                      for (const id of ids) next[id] = !allOn;
+                      return next;
+                    });
                   }}
-                  accessibilityRole="button"
+                  isHer={isHer}
+                  query={query}
+                  onQueryChange={setQuery}
+                  topExtra={
+                    !isHer ? (
+                      <View style={[styles.examFilterRow, { borderBottomColor: t.hairline }]}>
+                        {HIS_EXAM_FILTERS.map((f) => {
+                          const sel = hisExamFilter === f.id;
+                          return (
+                            <Pressable
+                              key={f.id}
+                              onPress={() => {
+                                triggerHaptic('selection');
+                                setHisExamFilter(f.id);
+                              }}
+                              accessibilityRole="button"
+                              style={[
+                                styles.filterChip,
+                                {
+                                  borderColor: sel ? accent : t.hairline,
+                                  backgroundColor: sel ? accent : 'transparent',
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.filterText, { color: sel ? t.onFill : t.fg }]}>
+                                {f.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : null
+                  }
+                />
+
+                <View
                   style={[
-                    styles.tabBtn,
-                    active && { borderBottomWidth: 3, borderBottomColor: accent },
+                    styles.footer,
+                    {
+                      borderTopColor: t.fg,
+                      paddingBottom: Math.max(insets.bottom, 12),
+                    },
                   ]}
                 >
-                  <Text style={[styles.tabText, { color: active ? t.fg : t.inkMuted }]}>
-                    {k === 'SYLLABUS' ? 'FROM SYLLABUS' : 'CUSTOM TASK'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {tab === 'SYLLABUS' ? (
-            <>
-              <View style={styles.controlsWrap}>
-                <View style={[styles.searchBox, { backgroundColor: t.plane, borderColor: t.fg }]}>
-                  <Search size={16} color={t.inkMuted} strokeWidth={2} />
-                  <TextInput
-                    value={query}
-                    onChangeText={setQuery}
-                    placeholder="Search chapter..."
-                    placeholderTextColor={t.inkMuted}
-                    returnKeyType="search"
-                    style={[styles.searchInput, { color: t.fg }]}
-                  />
-                  {query ? (
-                    <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
-                      <X size={16} color={t.fg} strokeWidth={2} />
-                    </Pressable>
-                  ) : null}
-                </View>
-
-                {!isHer ? (
-                  <View style={styles.pillRow}>
-                    {HIS_EXAM_FILTERS.map((f) => {
-                      const sel = hisExamFilter === f.id;
+                  <View style={styles.minsRow}>
+                    <Text style={[styles.minsLabel, { color: t.inkMuted }]}>EACH:</Text>
+                    {DURATION_PRESETS.map((m) => {
+                      const sel = sylMins === m;
                       return (
                         <Pressable
-                          key={f.id}
-                          onPress={() => {
-                            triggerHaptic('selection');
-                            setHisExamFilter(f.id);
-                          }}
+                          key={m}
+                          onPress={() => setSylMins(m)}
                           accessibilityRole="button"
                           style={[
-                            styles.pill,
+                            styles.minsChip,
                             {
-                              borderColor: sel ? accent : t.fg,
-                              backgroundColor: sel ? accent : t.plane,
+                              borderColor: sel ? accent : t.hairline,
+                              backgroundColor: sel ? accent : 'transparent',
                             },
                           ]}
                         >
-                          <Text style={[styles.pillText, { color: sel ? t.onFill : t.fg }]}>
-                            {f.label}
+                          <Text style={[styles.minsText, { color: sel ? t.onFill : t.fg }]}>
+                            {m}m
                           </Text>
                         </Pressable>
                       );
                     })}
                   </View>
-                ) : null}
-              </View>
-
-              <ScrollView style={styles.flex} contentContainerStyle={styles.listContent}>
-                {isHer ? (
-                  <NursingUnitAccordionPicker
-                    catalog={herCatalog}
-                    doneById={doneById}
-                    selectedIds={selectedIds}
-                    searchQuery={query}
-                    accentFill={accent}
-                    accentText={t.isDark ? t.nowText : accent}
-                    onToggleTopic={(id) =>
-                      setSelectedIds((p) => ({ ...p, [id]: !p[id] }))
-                    }
-                    onToggleUnit={(ids, selectAll) =>
-                      setSelectedIds((p) => {
-                        const next = { ...p };
-                        for (const id of ids) next[id] = selectAll;
-                        return next;
-                      })
-                    }
+                  <Pressable
+                    onPress={handleAddSelected}
+                    disabled={selectedCount === 0}
+                    accessibilityRole="button"
+                    style={[
+                      styles.primaryBtn,
+                      {
+                        backgroundColor: selectedCount > 0 ? accent : t.bgSubtle,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.primaryBtnText,
+                        { color: selectedCount > 0 ? t.onFill : t.inkMuted },
+                      ]}
+                    >
+                      {selectedCount > 0
+                        ? `Add ${selectedCount} to ${formatFriendlyDate(dateIso)}`
+                        : 'Select chapters above'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                <ScrollView
+                  contentContainerStyle={styles.customBody}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <BoundSectionRule label="Task title" style={styles.innerRule} />
+                  <TextInput
+                    value={customTitle}
+                    onChangeText={setCustomTitle}
+                    placeholder="e.g. Revise notes or practice set"
+                    placeholderTextColor={t.inkMuted}
+                    returnKeyType="done"
+                    style={[styles.lineInput, { color: t.fg, borderBottomColor: t.fg }]}
                   />
-                ) : sections.map((sec) => (
-                  <View key={sec.key} style={styles.sectionBlock}>
-                    <View style={styles.secHeader}>
-                      <Text style={[styles.secTitle, { color: t.fg }]}>{sec.title.toUpperCase()}</Text>
-                      {sec.badge ? (
-                        <View style={[styles.badge, { backgroundColor: t.accentSoft }]}>
-                          <Text style={[styles.badgeText, { color: t.nowText }]}>{sec.badge}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <View style={[styles.paperCard, { backgroundColor: t.plane, borderColor: t.fg }]}>
-                      {sec.items.map((item, idx) => {
-                        const checked = Boolean(selectedIds[item.id]);
-                        return (
-                          <Pressable
-                            key={item.id}
-                            onPress={() => {
-                              triggerHaptic('selection');
-                              setSelectedIds((p) => ({ ...p, [item.id]: !p[item.id] }));
-                            }}
-                            accessibilityRole="checkbox"
-                            accessibilityState={{ checked }}
-                            style={[
-                              styles.itemRow,
-                              idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
-                              checked && { backgroundColor: t.accentSoft },
-                            ]}
-                          >
-                            <View
-                              style={[
-                                styles.checkbox,
-                                {
-                                  borderColor: checked ? accent : t.controlOutline,
-                                  backgroundColor: checked ? accent : 'transparent',
-                                },
-                              ]}
-                            >
-                              {checked ? <Check size={13} color={t.onFill} strokeWidth={2.8} /> : null}
-                            </View>
-                            <View style={styles.itemText}>
-                              <Text style={[styles.itemTitle, { color: t.fg }]}>
-                                {item.title}
-                              </Text>
-                              <Text style={[styles.itemMeta, { color: t.inkMuted }]}>
-                                {item.meta}
-                              </Text>
-                            </View>
-                            {item.done ? (
-                              <Check size={14} color={t.success} strokeWidth={2.4} />
-                            ) : null}
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+
+                  <BoundSectionRule label="Subject" style={styles.innerRule} />
+                  <View style={styles.chipWrap}>
+                    {subjectChips.map((sub) => {
+                      const sel = customSubject === sub;
+                      return (
+                        <Pressable
+                          key={sub}
+                          onPress={() => setCustomSubject(sub)}
+                          accessibilityRole="button"
+                          style={[
+                            styles.minsChip,
+                            {
+                              borderColor: sel ? accent : t.hairline,
+                              backgroundColor: sel ? accent : 'transparent',
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.minsText, { color: sel ? t.onFill : t.fg }]}>
+                            {sub}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
-                ))}
-              </ScrollView>
 
-              <View
-                style={[
-                  styles.footer,
-                  {
-                    backgroundColor: t.bg,
-                    borderTopColor: t.fg,
-                    paddingBottom: Math.max(insets.bottom, 12),
-                  },
-                ]}
-              >
-                <View style={styles.footerMinsRow}>
-                  <Text style={[styles.footerMinsLabel, { color: t.inkMuted }]}>MINS EACH:</Text>
-                  {DURATION_PILLS.map((m) => {
-                    const sel = sylMins === m;
-                    return (
-                      <Pressable
-                        key={m}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setSylMins(m);
-                        }}
-                        accessibilityRole="button"
-                        style={[
-                          styles.minsChip,
-                          {
-                            borderColor: sel ? accent : t.fg,
-                            backgroundColor: sel ? accent : t.plane,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.pillText, { color: sel ? t.onFill : t.fg }]}>
-                          {m}M
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Pressable
-                  onPress={handleAddSelected}
-                  disabled={selectedCount === 0}
-                  accessibilityRole="button"
+                  <BoundSectionRule label="Minutes" style={styles.innerRule} />
+                  <View style={styles.minsRow}>
+                    {DURATION_PRESETS.map((m) => {
+                      const sel = customMins === m;
+                      return (
+                        <Pressable
+                          key={m}
+                          onPress={() => setCustomMins(m)}
+                          accessibilityRole="button"
+                          style={[
+                            styles.minsChip,
+                            {
+                              borderColor: sel ? accent : t.hairline,
+                              backgroundColor: sel ? accent : 'transparent',
+                              flex: 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.minsText, { color: sel ? t.onFill : t.fg }]}>
+                            {m}m
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <BoundSectionRule label="Note (optional)" style={styles.innerRule} />
+                  <TextInput
+                    value={customNote}
+                    onChangeText={setCustomNote}
+                    placeholder="Pages, question numbers, or reminder"
+                    placeholderTextColor={t.inkMuted}
+                    multiline
+                    style={[styles.textarea, { color: t.fg, borderColor: t.hairline }]}
+                  />
+                </ScrollView>
+
+                <View
                   style={[
-                    styles.primaryBtn,
-                    { backgroundColor: selectedCount > 0 ? accent : t.bgSubtle },
+                    styles.footer,
+                    {
+                      borderTopColor: t.fg,
+                      paddingBottom: Math.max(insets.bottom, 12),
+                    },
                   ]}
                 >
-                  <Plus
-                    size={17}
-                    color={selectedCount > 0 ? t.onFill : t.inkMuted}
-                    strokeWidth={2.4}
-                  />
-                  <Text
+                  <Pressable
+                    onPress={handleAddCustom}
+                    disabled={!customTitle.trim()}
+                    accessibilityRole="button"
                     style={[
-                      styles.primaryBtnText,
-                      { color: selectedCount > 0 ? t.onFill : t.inkMuted },
+                      styles.primaryBtn,
+                      {
+                        backgroundColor: customTitle.trim() ? accent : t.bgSubtle,
+                      },
                     ]}
                   >
-                    {selectedCount > 0
-                      ? `ADD ${selectedCount} SELECTED`
-                      : 'SELECT CHAPTERS'}
-                  </Text>
-                </Pressable>
-              </View>
-            </>
-          ) : (
-            <>
-              <ScrollView
-                style={styles.flex}
-                contentContainerStyle={styles.customContent}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Text style={[styles.label, { color: t.inkMuted }]}>TASK TITLE</Text>
-                <TextInput
-                  value={customTitle}
-                  onChangeText={setCustomTitle}
-                  placeholder={isHer ? 'College care plan, viva revision' : 'Weekly CA digest, PYQ review'}
-                  placeholderTextColor={t.inkMuted}
-                  returnKeyType="done"
-                  style={[
-                    styles.input,
-                    { color: t.fg, backgroundColor: t.plane, borderColor: t.fg },
-                  ]}
-                />
-
-                <Text style={[styles.label, { color: t.inkMuted, marginTop: 8 }]}>SUBJECT</Text>
-                <View style={styles.pillRow}>
-                  {subjectPills.map((sub) => {
-                    const sel = customSubject === sub;
-                    return (
-                      <Pressable
-                        key={sub}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setCustomSubject(sub);
-                        }}
-                        accessibilityRole="button"
-                        style={[
-                          styles.pill,
-                          {
-                            borderColor: sel ? accent : t.fg,
-                            backgroundColor: sel ? accent : t.plane,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.pillText, { color: sel ? t.onFill : t.fg }]}>
-                          {sub.toUpperCase()}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                    <Text
+                      style={[
+                        styles.primaryBtnText,
+                        { color: customTitle.trim() ? t.onFill : t.inkMuted },
+                      ]}
+                    >
+                      Add task to {formatFriendlyDate(dateIso)}
+                    </Text>
+                  </Pressable>
                 </View>
-
-                <Text style={[styles.label, { color: t.inkMuted, marginTop: 8 }]}>DURATION</Text>
-                <View style={styles.pillRow}>
-                  {DURATION_PILLS.map((m) => {
-                    const sel = customMins === m;
-                    return (
-                      <Pressable
-                        key={m}
-                        onPress={() => {
-                          triggerHaptic('selection');
-                          setCustomMins(m);
-                        }}
-                        accessibilityRole="button"
-                        style={[
-                          styles.pill,
-                          {
-                            borderColor: sel ? accent : t.fg,
-                            backgroundColor: sel ? accent : t.plane,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.pillText, { color: sel ? t.onFill : t.fg }]}>
-                          {m}M
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <Text style={[styles.label, { color: t.inkMuted, marginTop: 8 }]}>NOTE (OPTIONAL)</Text>
-                <TextInput
-                  value={customNote}
-                  onChangeText={setCustomNote}
-                  multiline
-                  placeholder="Focus note or page numbers"
-                  placeholderTextColor={t.inkMuted}
-                  style={[
-                    styles.textarea,
-                    { color: t.fg, backgroundColor: t.plane, borderColor: t.fg },
-                  ]}
-                />
-              </ScrollView>
-              <View
-                style={[
-                  styles.footer,
-                  {
-                    backgroundColor: t.bg,
-                    borderTopColor: t.fg,
-                    paddingBottom: Math.max(insets.bottom, 12),
-                  },
-                ]}
-              >
-                <Pressable
-                  onPress={handleAddCustom}
-                  disabled={!customTitle.trim()}
-                  accessibilityRole="button"
-                  style={[
-                    styles.primaryBtn,
-                    { backgroundColor: customTitle.trim() ? accent : t.bgSubtle },
-                  ]}
-                >
-                  <Plus
-                    size={17}
-                    color={customTitle.trim() ? t.onFill : t.inkMuted}
-                    strokeWidth={2.4}
-                  />
-                  <Text
-                    style={[
-                      styles.primaryBtnText,
-                      { color: customTitle.trim() ? t.onFill : t.inkMuted },
-                    ]}
-                  >
-                    ADD TO DAY
-                  </Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-        </KeyboardAvoidingView>
+              </>
+            )}
+          </KeyboardAvoidingView>
+        </BoundBookShell>
       </SafeAreaView>
     </Modal>
   );
@@ -629,101 +597,71 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: GRID.outerMargin,
+    paddingLeft: 20,
+    paddingRight: 10,
     minHeight: 58,
+    borderBottomWidth: 2,
+  },
+  title: { fontFamily: FONTS.bold, fontSize: 21 },
+  dateMeta: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  closeBtn: { width: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  tabBar: { flexDirection: 'row', paddingLeft: 12, borderBottomWidth: 1.5 },
+  tabBtn: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 2.5,
+    marginBottom: -1.5,
+  },
+  tabText: { fontFamily: FONTS.bold, fontSize: 13 },
+  examFilterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingLeft: 20,
+    paddingRight: 10,
+    paddingVertical: 8,
     borderBottomWidth: 1,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22 },
-  dateMeta: { fontFamily: FONTS.regular, fontSize: 12, fontVariant: ['tabular-nums'] },
-  closeBtn: { width: 42, minHeight: 42, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  tabBar: { flexDirection: 'row', borderBottomWidth: 1 },
-  tabBtn: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
-  tabText: { fontFamily: FONTS.semibold, fontSize: 14 },
-  controlsWrap: { padding: GRID.outerMargin, paddingBottom: 10, gap: 10 },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    minHeight: 46,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
-  },
-  searchInput: { flex: 1, fontFamily: FONTS.regular, fontSize: 15 },
-  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  pill: {
-    minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS.pill,
+  filterChip: {
+    minHeight: 32,
+    paddingHorizontal: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pillText: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
-  listContent: { paddingHorizontal: GRID.outerMargin, paddingBottom: 24, gap: 14 },
-  sectionBlock: { gap: 6 },
-  secHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  secTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
-  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.pill },
-  badgeText: { fontFamily: FONTS.semibold, fontSize: 11 },
-  paperCard: { borderRadius: RADIUS.card, borderWidth: 1, overflow: 'hidden' },
-  itemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    minHeight: 48,
-    gap: 10,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemText: { flex: 1, gap: 1 },
-  itemTitle: { fontFamily: FONTS.medium, fontSize: 14, lineHeight: 20 },
-  itemMeta: { fontFamily: FONTS.regular, fontSize: 12 },
+  filterText: { fontFamily: FONTS.semibold, fontSize: 11 },
   footer: {
-    paddingHorizontal: GRID.outerMargin,
+    paddingLeft: 20,
+    paddingRight: GRID.outerMargin,
     paddingTop: 10,
-    borderTopWidth: 1,
+    borderTopWidth: 1.5,
     gap: 8,
   },
-  footerMinsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  footerMinsLabel: { fontFamily: FONTS.medium, fontSize: 12, marginRight: 2 },
+  minsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  minsLabel: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6 },
   minsChip: {
-    flex: 1,
     minHeight: 36,
-    borderWidth: 1,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtn: {
-    minHeight: 50,
-    borderRadius: RADIUS.control,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  primaryBtnText: { fontFamily: FONTS.semibold, fontSize: 15 },
-  customContent: { padding: GRID.outerMargin, gap: 8, paddingBottom: 32 },
-  label: { fontFamily: FONTS.semibold, fontSize: 12 },
-  input: {
-    minHeight: 48,
-    borderRadius: RADIUS.control,
-    borderWidth: 1,
     paddingHorizontal: 12,
-    fontFamily: FONTS.regular,
-    fontSize: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  minsText: { fontFamily: FONTS.semibold, fontSize: 12, fontVariant: ['tabular-nums'] },
+  primaryBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  primaryBtnText: { fontFamily: FONTS.bold, fontSize: 14 },
+  customBody: { paddingLeft: 20, paddingRight: GRID.outerMargin, paddingBottom: 24, gap: 10 },
+  innerRule: { paddingHorizontal: 0, paddingTop: 12 },
+  lineInput: {
+    minHeight: 46,
+    borderBottomWidth: 1.5,
+    fontFamily: FONTS.medium,
+    fontSize: 16,
+  },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   textarea: {
     minHeight: 84,
-    borderRadius: RADIUS.control,
     borderWidth: 1,
     padding: 12,
     fontFamily: FONTS.regular,
