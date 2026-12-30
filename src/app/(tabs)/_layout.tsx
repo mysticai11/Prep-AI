@@ -1,15 +1,11 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
-import {
-  BarChart2,
-  BookOpen,
-  CalendarDays,
-  CheckCircle2,
-} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TypingLabModal } from '../../components/engines/TypingLabModal';
 import { ClassTestSheet } from '../../components/personal/ClassTestSheet';
+import { NotesModal } from '../../components/personal/NotesModal';
+import { ProgressModal } from '../../components/personal/ProgressModal';
 import { SettingsSheet } from '../../components/personal/SettingsSheet';
 import { triggerHaptic } from '../../core/native/haptics';
 import {
@@ -19,15 +15,15 @@ import {
 import { useExamStore } from '../../stores/useExamStore';
 import { useModalHostStore } from '../../stores/useModalHostStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, RADIUS } from '../../theme/tokens';
+import { FONTS } from '../../theme/tokens';
 
-const TAB_ORDER = ['index', 'plan', 'subjects', 'notes'] as const;
+const TAB_ORDER = ['index', 'plan', 'subjects'] as const;
 
 type KuonTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
 >[0];
 
-function StationeryTabBar({
+function BoundBookTabBar({
   state,
   isHer,
 }: KuonTabBarProps & { isHer: boolean }) {
@@ -45,45 +41,34 @@ function StationeryTabBar({
 
   const activeRouteName = state.routes[state.index]?.name ?? 'index';
   const accentText = isHer ? t.nowText : t.actionText;
+  const accentFill = isHer ? t.nowFill : t.actionFill;
 
   return (
     <View
       style={[
         styles.tabBarRoot,
         {
-          backgroundColor: t.plane,
-          borderTopColor: t.hairline,
+          backgroundColor: t.bg,
+          borderTopColor: t.fg,
           paddingBottom: Math.max(8, insets.bottom),
         },
       ]}
     >
       {visibleRoutes.map((route) => {
         const focused = route.name === activeRouteName;
-        const iconColor = focused ? accentText : t.inkMuted;
+        const color = focused ? accentText : t.inkMuted;
         const label =
           route.name === 'index'
             ? 'Today'
             : route.name === 'plan'
               ? 'Plan'
-              : route.name === 'subjects'
-                ? 'Syllabus'
-                : 'Log';
+              : 'Syllabus';
         const href =
           route.name === 'index'
             ? '/'
             : route.name === 'plan'
               ? '/plan'
-              : route.name === 'subjects'
-                ? '/subjects'
-                : '/notes';
-        const Icon =
-          route.name === 'index'
-            ? CheckCircle2
-            : route.name === 'plan'
-              ? CalendarDays
-              : route.name === 'subjects'
-                ? BookOpen
-                : BarChart2;
+              : '/subjects';
 
         return (
           <Pressable
@@ -97,26 +82,23 @@ function StationeryTabBar({
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
             accessibilityLabel={label}
-            style={styles.tabItem}
+            style={[
+              styles.tabItem,
+              {
+                borderTopColor: focused ? accentFill : 'transparent',
+              },
+            ]}
           >
-            <View
-              style={[
-                styles.iconPill,
-                focused ? { backgroundColor: t.accentSoft } : null,
-              ]}
-            >
-              <Icon size={20} color={iconColor} strokeWidth={focused ? 2.2 : 1.7} />
-            </View>
             <Text
               style={[
                 styles.tabLabel,
                 {
-                  color: iconColor,
-                  fontFamily: focused ? FONTS.semibold : FONTS.medium,
+                  color,
+                  fontFamily: focused ? FONTS.bold : FONTS.medium,
                 },
               ]}
             >
-              {label}
+              {label.toUpperCase()}
             </Text>
           </Pressable>
         );
@@ -133,6 +115,10 @@ export default function TabsLayout() {
   const closeTypingLog = useModalHostStore((s) => s.closeTypingLog);
   const settingsVisible = useModalHostStore((s) => s.settingsVisible);
   const closeSettings = useModalHostStore((s) => s.closeSettings);
+  const notesOpen = useModalHostStore((s) => s.notesOpen);
+  const closeNotes = useModalHostStore((s) => s.closeNotes);
+  const progressOpen = useModalHostStore((s) => s.progressOpen);
+  const closeProgress = useModalHostStore((s) => s.closeProgress);
   const classTestVisible = useModalHostStore((s) => s.classTestVisible);
   const closeClassTest = useModalHostStore((s) => s.closeClassTest);
 
@@ -148,7 +134,7 @@ export default function TabsLayout() {
   return (
     <View style={styles.root}>
       <Tabs
-        tabBar={(props) => <StationeryTabBar {...props} isHer={isHer} />}
+        tabBar={(props) => <BoundBookTabBar {...props} isHer={isHer} />}
         screenOptions={{
           lazy: true,
           headerShown: false,
@@ -158,10 +144,12 @@ export default function TabsLayout() {
         <Tabs.Screen name="index" options={{ title: 'Today' }} />
         <Tabs.Screen name="plan" options={{ title: 'Plan' }} />
         <Tabs.Screen name="subjects" options={{ title: 'Syllabus' }} />
-        <Tabs.Screen name="notes" options={{ title: 'Log' }} />
+        <Tabs.Screen name="notes" options={{ href: null }} />
         <Tabs.Screen name="drills" options={{ href: null }} />
       </Tabs>
 
+      <ProgressModal visible={progressOpen} onClose={closeProgress} />
+      <NotesModal visible={notesOpen} onClose={closeNotes} />
       <SettingsSheet visible={settingsVisible} onClose={closeSettings} />
       <ClassTestSheet visible={classTestVisible} onClose={closeClassTest} />
       <TypingLabModal visible={typingLogVisible} onClose={closeTypingLog} />
@@ -173,24 +161,20 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   tabBarRoot: {
     flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    paddingTop: 6,
+    alignItems: 'stretch',
+    borderTopWidth: 1.5,
   },
   tabItem: {
     flex: 1,
-    minHeight: 50,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-  },
-  iconPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
+    borderTopWidth: 2.5,
+    marginTop: -1.5,
+    paddingTop: 4,
   },
   tabLabel: {
-    fontSize: 11,
-    letterSpacing: 0.1,
+    fontSize: 12,
+    letterSpacing: 1.0,
   },
 });

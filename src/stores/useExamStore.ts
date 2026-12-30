@@ -529,6 +529,7 @@ interface ExamStoreState {
     nursingSubjectExamDates?: Record<string, string | null>;
   }) => void;
   setActiveClassTestMode: (mode: ActiveClassTestMode | null) => void;
+  setClassesOnlyToday: (enabled: boolean) => void;
   logTopicSessionKeepGoing: (payload: {
     topicId: string;
     mins: number;
@@ -2472,6 +2473,25 @@ export const useExamStore = create<ExamStoreState>((set, get) => ({
     const nextProfile: WorkspaceProfileConfig = {
       ...prev,
       activeClassTestMode: mode,
+    };
+    const nextWs: DbWorkspaceRow = {
+      ...ws,
+      profile_json: JSON.stringify(nextProfile),
+    };
+    insertWorkspaceRow(nextWs);
+    set({
+      workspaces: fresh.workspaces.map((w) => (w.id === ws.id ? nextWs : w)),
+    });
+  },
+
+  setClassesOnlyToday: (enabled) => {
+    const fresh = get();
+    const ws = fresh.workspaces.find((w) => w.id === fresh.activeWorkspaceId);
+    if (!ws) return;
+    const prev = parseWorkspaceProfile(ws.profile_json, ws.typing_benchmark_wpm);
+    const nextProfile: WorkspaceProfileConfig = {
+      ...prev,
+      classesOnlyToday: enabled,
     };
     const nextWs: DbWorkspaceRow = {
       ...ws,

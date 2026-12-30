@@ -45,6 +45,7 @@ export interface PersonalProfileExtras {
   activeBatchTopicIds?: string[] | null;
   activeBatchTargetDays?: number | null;
   activeBatchStartedAt?: string | null; // YYYY-MM-DD
+  classesOnlyToday?: boolean;
   // Her mode: travel/vacation pause & per-subject datesheets
   vacationPaused?: boolean;
   vacationPausedAt?: string | null; // YYYY-MM-DD
@@ -318,6 +319,8 @@ export function parseWorkspaceProfile(
           : undefined;
     const vacationPaused =
       typeof parsed.vacationPaused === 'boolean' ? parsed.vacationPaused : undefined;
+    const classesOnlyToday =
+      typeof parsed.classesOnlyToday === 'boolean' ? parsed.classesOnlyToday : undefined;
     const vacationPausedAt =
       parsed.vacationPausedAt === null
         ? null
@@ -497,6 +500,7 @@ export function parseWorkspaceProfile(
       ...(activeBatchTargetDays !== undefined ? { activeBatchTargetDays } : {}),
       ...(activeBatchStartedAt !== undefined ? { activeBatchStartedAt } : {}),
       ...(vacationPaused !== undefined ? { vacationPaused } : {}),
+      ...(classesOnlyToday !== undefined ? { classesOnlyToday } : {}),
       ...(vacationPausedAt !== undefined ? { vacationPausedAt } : {}),
       ...(semesterExamDate !== undefined ? { semesterExamDate } : {}),
       ...(topicStates ? { topicStates } : {}),
