@@ -2,18 +2,21 @@ import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
+import {
+  BoundBookShell,
+  CelInkSlashText,
+} from '../book/BoundBookPrimitives';
 import { MangaHandTick } from '../manga/MangaHandTick';
 import { MangaHalftoneBand } from '../manga/MangaPrimitives';
 import { triggerHaptic } from '../../core/native/haptics';
 import { TRI_EXAM_TOPICS } from '../../seeds/triExam/triExamSeed';
 import { useExamStore } from '../../stores/useExamStore';
 import { useTokens } from '../../theme/ThemeProvider';
-import { FONTS, GRID, RADIUS } from '../../theme/tokens';
+import { FONTS, GRID } from '../../theme/tokens';
 
 /**
- * Quiet checklist modal opened from Today's `Maths Hero` row (`Topics (X/18)`).
- * Tracks which of the 18 COVERED Arithmetic chapters are finished WITHOUT ever adding
- * Maths subtopic cards to Today or Plan.
+ * Bound-book checklist opened from Today's `Maths Hero` row.
+ * Tracks COVERED Arithmetic chapters without adding Maths subtopic cards to Today or Plan.
  */
 export function MathsHeroTopicSheet({
   visible,
@@ -57,32 +60,26 @@ export function MathsHeroTopicSheet({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.bg }]}>
-        <View style={[styles.header, { borderBottomColor: t.fg }]}>
-          <View style={styles.flex}>
-            <Text style={[styles.title, { color: t.fg }]}>MATHS HERO TOPICS</Text>
-            <Text style={[styles.sub, { color: t.inkMuted }]}>
-              {doneCount} / {coveredTopics.length} COVERED CHAPTERS DONE
-            </Text>
+        <BoundBookShell>
+          <View style={[styles.header, { borderBottomColor: t.fg }]}>
+            <View style={styles.flex}>
+              <Text style={[styles.title, { color: t.fg }]}>MATHS HERO LEDGER</Text>
+              <Text style={[styles.sub, { color: t.inkMuted }]}>
+                {doneCount} / {coveredTopics.length} COVERED CHAPTERS DONE
+              </Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close Maths Hero topics"
+              style={styles.closeBtn}
+            >
+              <X size={22} color={t.fg} strokeWidth={2.2} />
+            </Pressable>
           </View>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close Maths Hero topics"
-            style={styles.closeBtn}
-          >
-            <X size={22} color={t.fg} strokeWidth={2.2} />
-          </Pressable>
-        </View>
-        <MangaHalftoneBand color={t.actionFill} height={8} rows={2} opacity={0.18} />
+          <MangaHalftoneBand color={t.actionFill} height={6} rows={2} opacity={0.2} />
 
-        <ScrollView
-          style={styles.flex}
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: Math.max(insets.bottom, 24) + 12 },
-          ]}
-        >
-          <View style={[styles.segRow, { borderColor: t.fg }]}>
+          <View style={[styles.filterBar, { borderBottomColor: t.fg }]}>
             {(
               [
                 { id: 'ALL', label: `ALL (${coveredTopics.length})` },
@@ -98,22 +95,36 @@ export function MathsHeroTopicSheet({
                     setFilter(opt.id);
                   }}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: sel }}
                   style={[
-                    styles.segBtn,
-                    { backgroundColor: sel ? t.actionFill : t.plane },
+                    styles.filterTab,
+                    sel && { borderBottomWidth: 3, borderBottomColor: t.actionFill },
                   ]}
                 >
-                  <Text style={[styles.segText, { color: sel ? t.onFill : t.fg }]}>
+                  <Text
+                    style={[
+                      styles.filterText,
+                      { color: sel ? t.actionText : t.inkMuted },
+                    ]}
+                  >
                     {opt.label}
                   </Text>
                 </Pressable>
               );
             })}
           </View>
-          <Text style={[styles.helper, { color: t.inkMuted }]}>
-            Tick chapters as your Maths Hero classes cover them. They stay out of Today and Plan cards.
-          </Text>
-          <View style={[styles.listBox, { borderColor: t.fg, backgroundColor: t.plane }]}>
+
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom, 24) + 12 },
+            ]}
+          >
+            <Text style={[styles.helper, { color: t.inkMuted }]}>
+              Tick chapters as your Maths Hero classes cover them. They stay out of Today and Plan cards.
+            </Text>
+
             {visibleTopics.map((tp, idx) => {
               const done = Boolean(doneById.get(tp.id));
               return (
@@ -121,7 +132,8 @@ export function MathsHeroTopicSheet({
                   key={tp.id}
                   style={[
                     styles.row,
-                    idx > 0 && { borderTopWidth: 1, borderTopColor: t.hairline },
+                    idx === 0 && { borderTopWidth: 1, borderTopColor: t.fg },
+                    { borderBottomColor: t.hairline },
                     done && { backgroundColor: t.accentSoft },
                   ]}
                 >
@@ -142,17 +154,14 @@ export function MathsHeroTopicSheet({
                     }}
                     style={styles.rowBody}
                   >
-                    <Text
-                      style={[
-                        styles.rowTitle,
-                        {
-                          color: done ? t.inkMuted : t.fg,
-                          textDecorationLine: done ? 'line-through' : 'none',
-                        },
-                      ]}
+                    <CelInkSlashText
+                      slashed={done}
+                      color={done ? t.inkMuted : t.fg}
+                      slashColor={t.actionFill}
+                      style={styles.rowTitle}
                     >
                       {tp.title}
-                    </Text>
+                    </CelInkSlashText>
                     <Text style={[styles.rowMeta, { color: t.inkMuted }]}>
                       {tp.moduleLabel.toUpperCase()} · {tp.beyondSyllabusNote}
                     </Text>
@@ -160,8 +169,8 @@ export function MathsHeroTopicSheet({
                 </View>
               );
             })}
-          </View>
-        </ScrollView>
+          </ScrollView>
+        </BoundBookShell>
       </SafeAreaView>
     </Modal>
   );
@@ -174,27 +183,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: GRID.outerMargin,
-    minHeight: 58,
+    paddingLeft: GRID.outerMargin + 6,
+    paddingRight: GRID.outerMargin,
+    minHeight: 60,
     paddingVertical: 10,
-    borderBottomWidth: 1,
+    borderBottomWidth: 2,
     gap: 8,
   },
-  title: { fontFamily: FONTS.bold, fontSize: 22, lineHeight: 28 },
-  sub: { fontFamily: FONTS.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
-  closeBtn: { width: 42, minHeight: 42, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: GRID.outerMargin, gap: 12, paddingBottom: 32 },
-  segRow: { flexDirection: 'row', borderWidth: 1, borderRadius: RADIUS.control, overflow: 'hidden' },
-  segBtn: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
-  segText: { fontFamily: FONTS.semibold, fontSize: 12 },
-  helper: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19 },
-  listBox: { borderWidth: 1, borderRadius: RADIUS.card, overflow: 'hidden' },
+  title: { fontFamily: FONTS.condensed, fontSize: 28, lineHeight: 32, letterSpacing: 0.6 },
+  sub: { fontFamily: FONTS.bold, fontSize: 10, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
+  closeBtn: {
+    width: GRID.touchMin,
+    minHeight: GRID.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterBar: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    paddingLeft: GRID.outerMargin + 6,
+    paddingRight: GRID.outerMargin,
+    gap: 20,
+  },
+  filterTab: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 2 },
+  filterText: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6, fontVariant: ['tabular-nums'] },
+  content: {
+    paddingLeft: GRID.outerMargin + 6,
+    paddingRight: GRID.outerMargin,
+    paddingTop: 12,
+  },
+  helper: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, marginBottom: 12 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 4,
-    paddingRight: 12,
+    paddingLeft: 2,
+    paddingRight: 8,
     minHeight: 54,
+    borderBottomWidth: 1,
   },
   rowBody: { flex: 1, paddingVertical: 10, gap: 2 },
   rowTitle: { fontFamily: FONTS.semibold, fontSize: 14, lineHeight: 19 },
